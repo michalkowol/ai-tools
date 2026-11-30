@@ -19,7 +19,8 @@ same command. Run independent sources in parallel. A source that fails or is not
   re-review after changes (a `CHANGES_REQUESTED` review from you followed by new commits or comments), size,
   whether it blocks someone (mentions in Slack, the daily, sprint priority of the linked Jira issue),
   discussions in `last_comments`. Skip drafts unless you were asked directly. Bot PRs (`author_is_bot`, e.g.
-  Renovate) block no person: group them in one line unless they are security fixes. Team PRs with no reviewer at all
+  Renovate) block no person: group them in one line unless they are security fixes. The group is one `code_review`
+  item with every PR in `links` (`plan-schema.md`), so each PR gets its own link. Team PRs with no reviewer at all
   and older than a day are worth one line.
 - `my_prs`: list the ones with `review_decision` `CHANGES_REQUESTED`, `ci` `failing`, or waiting for review
   for more than a day.

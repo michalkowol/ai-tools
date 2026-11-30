@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="html-spec" content="1">
+  <title>Plan page: a separate link for every PR in a group</title>
+  <link rel="stylesheet" href="assets/style.css">
+  <script defer src="assets/global-components.js"></script>
+  <script defer src="assets/local-components.js"></script>
+</head>
+<body>
+<main>
+
+  <spec-header date="2026-11-30" status="implemented">
+    <h1>Plan page: a separate link for every PR in a group</h1>
+    <p>A plan item that names several PRs (e.g. a group of Renovate PRs in Code review) gets a separate link to each of them instead of one link to the first.</p>
+  </spec-header>
+
+  <section id="context">
+    <h2>Context</h2>
+    <p>Morning collects bot PRs (e.g. Renovate) into one item in the Code review section. Such an item names several PRs in its title, but on the plan page it is one link to the first of them, so the others have to be reached by hand.</p>
+    <p>Every PR named in an item is to be a separate link.</p>
+  </section>
+
+  <section id="facts">
+    <h2>Facts</h2>
+    <ul>
+      <li>Morning groups bot PRs: "Bot PRs (<code>author_is_bot</code>, e.g. Renovate) block no person: group them in one line unless they are security fixes". <cite><code>plugins/daily-workflow/skills/morning/references/sources.md</code>, GitHub</cite></li>
+      <li>An item in <code>code_review</code> has the fields <code>title</code>, <code>repo</code>, <code>number</code>, <code>url</code>, <code>author</code>, <code>waiting</code> and <code>reason</code>. The page makes one link from it: the text <code>repo#number title</code>, the address <code>url</code>. <cite><code>skills/morning/references/plan-schema.md</code>; <code>scripts/wl/plan.py</code> <code>render</code> → <code>review</code></cite></li>
+      <li>All plan text is escaped. Only the fields that hold an address (<code>url</code>, <code>source.url</code>, <code>event_url</code>) become links, and only <code>http(s)</code>. "#409" in a title or in <code>reason</code> stays plain text. <cite><code>plan.py</code> <code>e</code>, <code>safe_url</code>, <code>link</code>; the file header: "data, never markup"</cite></li>
+      <li><code>worklog github</code> returns <code>repo</code>, <code>number</code>, <code>title</code>, <code>url</code>, <code>author_is_bot</code> and <code>ci</code> for every PR, so Morning knows the address and the CI state of every PR in a group. <cite><code>scripts/wl/github.py</code> <code>slim</code></cite></li>
+      <li>In 4 of the 5 stored plans Code review holds an item that names 2-4 bot PRs in its title. The link leads to the first PR (3 times) or to the PR list of the repo (once). One group names a PR from a second repo. <cite>the user's plans in <code>~/.ai/worklog/plans</code>, counts only</cite></li>
+      <li>In 4 of the 5 plans PR numbers also appear as plain text in other fields: <code>reason</code> in Code review, the title in Outside the limit, the text in Resolved and Needs attention, the card name in Notion changes. <cite>the user's plans, counts only</cite></li>
+      <li>The key of an item is the section and the address, or the label when there is no address. The tick and the note for AI hang on the key, so a group has one checkbox and one note for all its PRs. <cite><code>plan.py</code> <code>item_key</code>, <code>item_label</code></cite></li>
+      <li>The page already knows sub-items: the agenda points under a meeting are separate <code>&lt;plan-item&gt;</code> elements in <code>.sub</code>, each with its own checkbox and note. <cite><code>plan.py</code> <code>render</code> → <code>meeting</code>, <code>bullets</code>; <code>all_items</code></cite></li>
+      <li>The agenda points under a meeting and the lists in For the daily and After the daily are plain strings in the JSON, not objects, so they have no place for a list of links. A ticked one is stored by its key in <code>done_items</code>. <cite><code>plan-schema.md</code>; <code>plan.py</code> <code>bullets</code>, <code>mark_done</code></cite></li>
+      <li>Code review is a list that can be reordered by drag and drop. Resolved and Notion changes are plain bulleted lists without checkboxes. <cite><code>plan.py</code> <code>SORTABLE</code>, <code>info</code></cite></li>
+      <li>Inbox does not group: every bot PR is a separate card. <cite><code>skills/inbox/references/capture.md</code>, GitHub</cite></li>
+    </ul>
+  </section>
+
+  <section id="out-of-scope">
+    <h2>Out of scope</h2>
+    <ul>
+      <li>The Inbox page.</li>
+      <li>Rewriting the JSON files of plans stored before the change.</li>
+      <li>Links to Jira tickets and Slack threads named in the text of an item.</li>
+    </ul>
+  </section>
+
+  <section id="decisions">
+    <h2>Decision log</h2>
+
+    <spec-decision did="D1" round="1" from="Q1" topic="Data">
+      <p class="q">How does the page know which PRs to link?</p>
+      <spec-option value="A" label="A list of links in the item" recommended chosen>The item gets a list of links: a label, an address and an optional remark (e.g. "CI failing"). The page makes a separate link from each. Morning stores full addresses, so it also works for a PR from another repo, and the renderer still guesses nothing.</spec-option>
+      <spec-option value="B" label="Automatic linking of #N">The renderer turns every "#N" in the text of an item that has the repo field into a link to the PR in that repo. No change to the JSON, it also works in old plans and in the reason field, but it cannot handle a PR from another repo or items without repo.</spec-option>
+      <spec-option value="C" label="No grouping">Every bot PR is a separate item in Code review, with its own link, checkbox and note. The fewest code changes, but the list grows by 2-4 rows.</spec-option>
+      <spec-option value="D" label="Links in the text">The plan text may hold links written as [label](https://…), which the renderer turns into links in any field, also in the middle of a sentence. The plan text then stops being plain text, and it also comes from emails and Slack.</spec-option>
+      <p class="why">Recommended option accepted: the item holds a list of links with full addresses, so the renderer guesses nothing and a PR from another repo works too.</p>
+    </spec-decision>
+
+    <spec-decision did="D2" round="1" from="Q2" topic="Data">
+      <p class="q">Which items can have the list of links?</p>
+      <spec-option value="A" label="Every plan item" recommended chosen>The list works in every section, and Morning fills it wherever an item names more than one PR. One rule for the whole plan, but more links on the page.</spec-option>
+      <spec-option value="B" label="Code review and My pull requests">Links only where the item is about PRs. Mentions in the other sections stay plain text.</spec-option>
+      <spec-option value="C" label="Only bot groups in Code review">The smallest change, exactly the case from the example.</spec-option>
+      <p class="why">Recommended option accepted: the list works in every section, and Morning fills it where an item names more than one PR.</p>
+    </spec-decision>
+
+    <spec-decision did="D3" round="1" from="Q3" topic="Page">
+      <p class="q">A group of PRs: one checkbox or a separate one for every PR?</p>
+      <spec-option value="A" label="One for the group" recommended chosen>The group stays one row with links: "org/shop Renovate: #412 marked · #409 TypeScript v7 · #405 recharts v3 (CI failing) · #399 eslint v10". A single PR cannot be ticked off.</spec-option>
+      <spec-option value="B" label="A separate one for every PR">The PRs stand under the group heading as sub-items with their own checkbox and note, like the agenda points under a meeting. The group takes as many rows as it has PRs.</spec-option>
+      <p class="why">Recommended option accepted: the group stays one row with one checkbox and one note, and the PRs are links in that row.</p>
+    </spec-decision>
+
+    <spec-decision did="D4" round="1" from="Q4" topic="Page">
+      <p class="q">Where does the group heading lead (the repo and the name, e.g. "org/shop Renovate")?</p>
+      <spec-option value="A" label="Nowhere, plain text" recommended chosen>Only the PRs are links, so a click on the row does not open an arbitrary PR.</spec-option>
+      <spec-option value="B" label="To the list of open PRs">The heading opens the list of the bot's PRs in the repo, and the links next to it lead to the single PRs. Morning stores the address of the list.</spec-option>
+      <p class="why">Recommended option accepted: only the PRs are links, the group heading is plain text.</p>
+    </spec-decision>
+
+    <spec-decision did="D5" round="2" from="Q5" topic="Data">
+      <p class="q">Should the items that are plain strings today get the list of links too?</p>
+      <spec-option value="A" label="No, they stay plain text" recommended>The format of these lists does not change. "Yesterday: review #412 and #415" in For the daily stays without links.</spec-option>
+      <spec-option value="B" label="Yes, an item can be an object" chosen>An item is a string or an object with the text and the list of links. Links are then everywhere, but these lists get a second item format that Morning and the saving of ticks have to handle.</spec-option>
+      <p class="why">Links are to work in every section (<a href="#D2">D2</a>), so an agenda point and an item of For the daily or After the daily can be an object with the text and the list of links. A plain string stays valid.</p>
+    </spec-decision>
+
+    <spec-decision did="D6" round="2" from="Q6" topic="Page">
+      <p class="q">Where do the links stand in an item that also has text?</p>
+      <spec-option value="A" label="Right after the title" recommended chosen>"Title: #412 · #415 · #418", then the text and the source. The links are in the same place in every item, as in a group.</spec-option>
+      <spec-option value="B" label="At the end of the item">First the title, the text and the source, and the links on a separate line under them. The sentence reads without a break, but the links are further from the title.</spec-option>
+      <p class="why">Recommended option accepted: the links follow the title in every item, as in a group.</p>
+    </spec-decision>
+
+    <spec-decision did="D7" after-implementation="2026-11-30" topic="Data">
+      <p class="q">What is the list called and what does one link hold?</p>
+      <p class="choice"><code>links</code> on any object item. Every entry has <code>label</code>, <code>url</code> and an optional <code>note</code>. Only an <code>http(s)</code> address becomes a link, an entry with any other address shows its label as plain text. The item's own <code>url</code> still makes its title a link.</p>
+      <p class="why"><a href="#D1">D1</a> named the parts of a link but not the field. The address rule is the one every other link on the page follows, and an item such as the recurring code review card keeps its link to the review list next to the links to the PRs.</p>
+    </spec-decision>
+
+    <spec-decision did="D8" after-implementation="2026-11-30" topic="Data">
+      <p class="q">How is a group of bot PRs stored in Code review?</p>
+      <p class="choice">As one item with <code>repo</code>, a short <code>title</code> that stays the same all day (e.g. "Renovate") and the PRs in <code>links</code>, without <code>number</code> and <code>url</code>. Its key and label are the repo and the title: <code>org/shop Renovate</code>.</p>
+      <p class="why">Without an address of its own the heading is plain text (<a href="#D4">D4</a>). A key that holds no PR numbers keeps the tick and the note of the group (<a href="#D3">D3</a>) when a PR joins or leaves it during the day.</p>
+    </spec-decision>
+
+    <spec-decision did="D9" after-implementation="2026-11-30" topic="Data">
+      <p class="q">What does a point that is an object look like, and how is its tick stored?</p>
+      <p class="choice"><code>{"text": "…", "links": […]}</code>, with the links after the text. Its key is the list and the text, the same as for the string form. A tick on it is stored as <code>done: true</code> on the object, and a tick stored earlier in <code>done_items</code> still counts.</p>
+      <p class="why"><a href="#D5">D5</a> allowed the object but did not say how ticks follow it. With the same key a point stays ticked when Morning rewrites a string as an object with links.</p>
+    </spec-decision>
+  </section>
+
+  <section id="prompt">
+    <h2>Prompt</h2>
+    <spec-prompt file=".agents/docs/specs/2026-11-30-plan-page-pr-links.html"></spec-prompt>
+  </section>
+
+</main>
+</body>
+</html>

@@ -48,6 +48,7 @@ Tell the user it takes a few minutes, then work through the steps.
    `my_prs`, and `daily_update` (Yesterday from the Worklog, Today from the plan, Blockers).
 8. Notion changes: build the list, see "Notion changes". Put it into `notion_changes` as `proposed`.
 9. Write `~/.ai/worklog/plans/<today>.json` (schema in `plan-schema.md`) and run `worklog render-plan` on it.
+   Wherever an item names more than one PR, list them in its `links`, so each PR is a separate link on the page.
 10. Answer in chat, briefly: the 3-4 tasks, the first reviews, anything in Needs attention, the `open …` command
     printed by `render-plan` (the user runs it on the host), then ask for approval of the Notion changes with
     AskUserQuestion. Apply the approved ones, mark them `applied` or `rejected`, re-render.

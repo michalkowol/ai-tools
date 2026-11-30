@@ -1,6 +1,6 @@
 /*
  * daily-workflow plan page: style.
- * Plan page format 5
+ * Plan page format 6
  *
  * Copied into ~/.ai/worklog/plans/assets/ by `worklog render-plan` on every render. Do not edit the copy.
  * Tokens copied from the html-spec style (Claude style), like inbox.css. No dark mode.
@@ -78,6 +78,9 @@ plan-page > main > .note { margin: 4px 2px; }
   padding: 2px 8px; border-radius: 6px; margin-right: 8px; vertical-align: 1px; }
 .k.deep { background: var(--clay); color: var(--ivory); }
 .k.ok { background: var(--olive); color: var(--ivory); }
+
+/* the PRs an item names: separate links right after the title; a link and its remark stay on one line */
+.links a, .links .note { white-space: nowrap; }
 
 /* information (Resolved, Notion changes): a plain bulleted list, nothing to tick or note */
 .info { padding-left: 20px; }

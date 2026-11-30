@@ -49,7 +49,8 @@ Open the plan on the host with the printed command, e.g. `open ~/.ai/worklog/pla
 the three acts of the day stay in a left column, the sections are cards with a "2/3" counter. Every item has a
 checkbox and, on hover, a "+ note" button for a note for AI in free text (e.g. "set the reminder to 1 Dec", "move to
 Waiting for"); the last card holds one more field for a note about the whole plan. Resolved and Notion changes are
-information, so they are plain bulleted lists without checkboxes and notes. In the task lists the items can be
+information, so they are plain bulleted lists without checkboxes and notes. An item that names several PRs, e.g. a
+group of Renovate PRs in the review order, links to each of them separately. In the task lists the items can be
 reordered: drag the handle that shows on hover to the left of an item, or focus it and press the arrow keys. Ticks,
 notes and the order are kept in the browser, and "Copy prompt" in the bottom bar copies a prompt that marks the
 ticked items done in the plan and in Notion, carries out the notes and writes the new order into the plan, so

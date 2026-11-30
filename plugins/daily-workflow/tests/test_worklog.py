@@ -385,6 +385,75 @@ class PlanChecksTest(WorklogTestCase):
         self.assertNotIn('key="notion_changes|', page)
         self.assertEqual(page.count('<ul class="info">'), 2)
 
+    def links_data(self):
+        pr = "https://github.com/org/shop/pull/"
+        two = [{"label": "#412", "url": pr + "412"}, {"label": "#415", "url": pr + "415"}]
+        return {
+            "date": "2026-11-26", "mode": "work",
+            "code_review": [{"title": "Renovate", "repo": "org/shop", "author": "renovate", "waiting": "20-60 h",
+                             "reason": "Bot PRs.",
+                             "links": [{"label": "#420 TypeScript v7", "url": pr + "420"},
+                                       {"label": "#418 recharts <v3>", "url": pr + "418", "note": "CI failing"},
+                                       {"label": "lib#7 geoip2", "url": "https://github.com/org/lib/pull/7"},
+                                       {"label": "#417 unsafe", "url": "javascript:alert(1)"}, "junk", {}]}],
+            "outside_limit": [{"title": "Code review", "kind": "recurring",
+                               "url": "https://github.com/pulls/review-requested", "links": two}],
+            "resolved": [{"title": "Merged today", "text": "All green.", "links": two}],
+            "meetings": [{"start": "15:00", "end": "15:30", "title": "1:1 Alice",
+                          "agenda": ["Promotion plan", {"text": "Import PRs", "links": two}]}],
+            "daily_update": {"yesterday": [{"text": "Reviewed the import PRs", "links": two}], "today": ["Ship it"]},
+        }
+
+    def test_every_pr_an_item_names_is_a_separate_link(self):
+        path = self.write_plan(self.links_data())
+        page = plan.render_file(path, "plans/2026-11-26.json").read_text()
+        pr = "https://github.com/org/shop/pull/"
+        two = f'<span class="links">: <a href="{pr}412">#412</a> · <a href="{pr}415">#415</a></span>'
+        # A group of bot PRs: the heading is plain text, every PR its own link, one item for the whole group.
+        self.assertIn('<plan-item key="code_review|org/shop Renovate" label="org/shop Renovate">', page)
+        self.assertIn(
+            '<span class="t">org/shop Renovate</span><span class="links">: '
+            f'<a href="{pr}420">#420 TypeScript v7</a> · '
+            f'<a href="{pr}418">#418 recharts &lt;v3&gt;</a> <span class="note">(CI failing)</span> · '
+            '<a href="https://github.com/org/lib/pull/7">lib#7 geoip2</a> · #417 unsafe</span>', page)
+        self.assertNotIn("javascript:", page)
+        self.assertNotIn("junk", page)
+        # The links follow the title; an item's own URL still links its title.
+        self.assertIn('<span class="t"><a href="https://github.com/pulls/review-requested">Code review</a></span>' + two, page)
+        self.assertIn('<span class="t">Merged today</span>' + two + " All green.", page)
+        # Points of plain lists can be objects with the same key as the string form.
+        self.assertIn('<plan-item key="daily_update.yesterday|Reviewed the import PRs" label="Reviewed the import PRs">'
+                      '<div class="cbody">Reviewed the import PRs' + two, page)
+        self.assertIn('<plan-item key="agenda|15:00 1:1 Alice|Import PRs" label="Import PRs">'
+                      '<div class="cbody">Import PRs' + two, page)
+        self.assertIn('<plan-item key="agenda|15:00 1:1 Alice|Promotion plan"', page)
+        self.assertEqual(page.count('<span class="links">'), 5)
+
+    def test_ticks_on_a_group_and_on_points_with_links(self):
+        data = self.links_data()
+        data["done_items"] = ["daily_update.today|Ship it"]
+        data["daily_update"]["today"] = [{"text": "Ship it", "links": data["resolved"][0]["links"]}]
+        path = self.write_plan(data)
+        lines = "\n".join([
+            json.dumps({"key": "code_review|org/shop Renovate", "label": "org/shop Renovate", "done": True}),
+            json.dumps({"key": "daily_update.yesterday|Reviewed the import PRs", "label": "Reviewed", "done": True}),
+        ])
+        out = self.run_cli("plan-apply", "plans/2026-11-26.json", stdin=lines)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        result = json.loads(out.stdout)
+        self.assertEqual([d["key"] for d in result["done"]],
+                         ["code_review|org/shop Renovate", "daily_update.yesterday|Reviewed the import PRs"])
+        self.assertEqual(result["unknown"], [])
+        stored = json.loads(path.read_text())
+        self.assertTrue(stored["code_review"][0]["done"])
+        self.assertTrue(stored["daily_update"]["yesterday"][0]["done"])
+        self.assertEqual(stored["done_items"], ["daily_update.today|Ship it"])
+        page = path.with_suffix(".html").read_text()
+        self.assertIn('<plan-item key="code_review|org/shop Renovate" label="org/shop Renovate" done>', page)
+        self.assertIn('<plan-item key="daily_update.yesterday|Reviewed the import PRs" label="Reviewed the import PRs" done>', page)
+        # A point ticked as a string stays ticked after it became an object with links.
+        self.assertIn('<plan-item key="daily_update.today|Ship it" label="Ship it" done>', page)
+
     def test_plan_apply_marks_items_and_rerenders(self):
         path = self.write_plan(self.plan_data())
         lines = "\n".join([

@@ -33,7 +33,10 @@ only `http(s)` URLs become links. Write in English.
                 "start": "11:00", "end": "13:00", "note": "Created after the daily.", "event_url": ""},
   "code_review": [
     {"title": "Batch processing for events", "repo": "org/shop", "number": 412, "url": "https://…",
-     "author": "alice", "waiting": "26 h", "reason": "Direct request, author blocked on it, small diff."}
+     "author": "alice", "waiting": "26 h", "reason": "Direct request, author blocked on it, small diff."},
+    {"title": "Renovate", "repo": "org/shop", "author": "renovate", "waiting": "20-60 h", "reason": "Bot PRs, block nobody.",
+     "links": [{"label": "#420 TypeScript v7", "url": "https://…"},
+               {"label": "#418 recharts v3", "url": "https://…", "note": "CI failing"}]}
   ],
   "my_prs": [
     {"title": "Retry policy", "url": "https://…", "state": "changes-requested", "note": "2 comments from Bob."}
@@ -51,7 +54,8 @@ only `http(s)` URLs become links. Write in English.
   ],
   "tomorrow_prep": [{"title": "Agenda for the planning", "text": "You run it at 10:00 …", "source": {"label": "on your calendar", "url": ""}}],
   "follow_ups": [{"title": "Ping Erin about the contract", "text": "Waiting for since Thursday …", "source": {"label": "Notion", "url": "https://…"}}],
-  "daily_update": {"yesterday": ["…"], "today": ["…"], "blockers": ["…"]},
+  "daily_update": {"yesterday": ["…", {"text": "Reviewed the import PRs", "links": [{"label": "#412", "url": "https://…"}, {"label": "#415", "url": "https://…"}]}],
+                   "today": ["…"], "blockers": ["…"]},
   "post_daily": {"plan_changes": ["…"], "team_blockers": ["…"], "needs_help": ["…"], "agreed": ["…"], "decisions": ["…"]},
   "notion_changes": [{"card": "PROJ-1250 retry policy", "change": "New card: Work, Estimate None, Reminder 2026-11-23, Due 2026-11-25, URL Jira", "status": "proposed", "url": ""}],
   "ai_notes": [{"id": 1, "key": "follow_ups|https://…", "label": "Ping Erin about the contract", "text": "set the reminder to 1 Dec", "result": "applied: Reminder 2026-12-01", "at": "2026-11-23T10:12:00+01:00"}],
@@ -73,6 +77,17 @@ only `http(s)` URLs become links. Write in English.
 - `my_prs[].state`: `waiting-review`, `changes-requested`, `ci-failing`, `approved`, `pending-ci`.
 - `notion_changes[].status`: `proposed`, `applied` or `rejected`.
 - `missing_sources`: one line per source that did not respond.
+- `links` (on any object item, in every section): the PRs the item names, as `{"label", "url", "note"}`. The page
+  shows each as a separate link right after the title, `note` in parentheses after its link, then the text and the
+  source of the item: `Title: #412 batch import · #415 retry policy (CI failing)`. Fill it wherever an item names
+  more than one PR. `label` is `#number` and a few words (`repo#number` for a PR from another repo than the item's),
+  `url` the address of the PR, `note` only what stands out (e.g. `CI failing`). Do not repeat in the title, text or
+  reason what the links already say. An item's own `url` still makes its title a link.
+- A group of bot PRs in `code_review` (see `sources.md`) is one item with `repo`, a short `title` that stays the same
+  all day (e.g. `Renovate`) and every PR in `links`. It has no `number` and no `url`, so the heading
+  (`org/shop Renovate`) is plain text and only the PRs are links. It has one checkbox and one note for the whole group.
+- Agenda points and the points of `daily_update` and `post_daily` are strings. A point that names more than one PR
+  is an object instead: `{"text": "…", "links": […]}`. Both forms have the same key (the text).
 - `done` (on any object item) and `done_items` (top level, keys of plain-text items such as agenda points and daily
   bullets): written only by `worklog plan-apply` from the page's "Copy prompt" prompt. Keep them when rewriting the
   plan (`update`), so ticked items stay ticked.

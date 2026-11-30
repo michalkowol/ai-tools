@@ -4,6 +4,7 @@
 
 | Date | Title | Status | File |
 |------|-------|--------|------|
+| 2026-11-30 | Plan page: a separate link for every PR in a group | implemented | [2026-11-30-plan-page-pr-links.html](specs/2026-11-30-plan-page-pr-links.html) |
 | 2026-11-27 | html-spec: updating a spec after implementation | implemented | [2026-11-27-html-spec-update-after-implementation.html](specs/2026-11-27-html-spec-update-after-implementation.html) |
 | 2026-11-27 | Inbox: Slack To-dos as a source, a reading list and a local knowledge base | implemented | [2026-11-27-inbox-slack-todos-triage.html](specs/2026-11-27-inbox-slack-todos-triage.html) |
 | 2026-11-27 | Plan page: reorder items by drag and drop | implemented | [2026-11-27-plan-page-drag-and-drop-order.html](specs/2026-11-27-plan-page-drag-and-drop-order.html) |

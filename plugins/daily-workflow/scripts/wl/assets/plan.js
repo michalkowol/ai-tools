@@ -1,6 +1,6 @@
 /*
  * daily-workflow plan page: components.
- * Plan page format 5
+ * Plan page format 6
  *
  * Copied into ~/.ai/worklog/plans/assets/ by `worklog render-plan` on every render. Do not edit the copy.
  * Light DOM custom elements (no shadow DOM), styled by plan.css. The renderer writes the content:
@@ -8,7 +8,8 @@
  *     <header class="rail">eyebrow, headline, the three acts</header>
  *     <main>
  *       <plan-section name [class="deep"] [sortable]><h2>title</h2>
- *         <div class="items"><plan-item key label [url] [done]><div class="cbody">…</div>
+ *         <div class="items"><plan-item key label [url] [done]>
+ *           <div class="cbody">title[<span class="links">: one link per PR the item names</span>] text</div>
  *           [<div class="reqs" data-key><div class="req" data-text>stored note for AI and its result</div></div>]
  *           [<div class="sub">…</div>]</plan-item></div>
  *       </plan-section>

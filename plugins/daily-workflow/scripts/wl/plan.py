@@ -10,6 +10,11 @@ the "Copy prompt" bar. The key is section + URL, or the text when there is no UR
 localStorage survive a re-render. Resolved and Notion changes are information, not tasks: a plain
 <ul class="info"> without items, so nothing in them can be ticked or noted.
 
+An item that names several PRs carries them in `links` (label, url, optional note): every one is a separate link
+right after the title. A group of bot PRs in Code review is such an item with `repo` and a title but no number and no
+URL of its own, so its heading is plain text. An agenda point and a point of the daily lists is a string, or an
+object with `text` and `links`; both forms have the same key.
+
 `apply_lines` writes what was pasted back from the page into the JSON: `done: true` on object items (the key in
 `done_items` for plain-text items), the notes for AI in `ai_notes` and the order of the lists the user rearranged by
 drag and drop (`manual_order` names them); `set_results` stores what became of each note. The page shows the stored
@@ -26,7 +31,7 @@ from . import core
 
 ASSETS_DIR = Path(__file__).resolve().parent / "assets"
 ASSETS = ("plan.css", "plan.js")
-PAGE_FORMAT = "5"
+PAGE_FORMAT = "6"
 # Key of the note for the whole plan (item keys always contain "|").
 GENERAL_KEY = "plan"
 GENERAL_LABEL = "Whole plan"
@@ -63,6 +68,23 @@ def note(r: dict[str, Any], tag: str = "span") -> str:
     return f' <{tag} class="note">{e(r.get("note"))}</{tag}>' if r.get("note") else ""
 
 
+def links(r: Any) -> str:
+    """The links an item names (`links`: label, url, optional note), each a separate link, right after the title."""
+    rows = r.get("links") if isinstance(r, dict) else None
+    out = []
+    for x in rows if isinstance(rows, list) else []:
+        if not isinstance(x, dict) or not (x.get("label") or safe_url(x.get("url"))):
+            continue
+        remark = f' <span class="note">({e(x.get("note"))})</span>' if x.get("note") else ""
+        out.append(f'{link(x.get("label") or x.get("url"), x.get("url"))}{remark}')
+    return f'<span class="links">: {" · ".join(out)}</span>' if out else ""
+
+
+def bullet(v: Any) -> str:
+    """A point of a plain list: a string, or an object with `text` and `links`."""
+    return f"{e(v.get('text'))}{links(v)}" if isinstance(v, dict) else e(v)
+
+
 def item_url(r: dict[str, Any]) -> str:
     src = r.get("source") if isinstance(r.get("source"), dict) else {}
     return safe_url(r.get("url")) or safe_url(src.get("url")) or safe_url(r.get("event_url")) or ""
@@ -73,9 +95,11 @@ def item_label(r: Any) -> str:
         return str(r)
     if r.get("repo") and r.get("number"):
         return f"{r['repo']}#{r['number']} {r.get('title') or ''}".strip()
+    if r.get("repo"):  # a group of PRs has no number of its own
+        return f"{r['repo']} {r.get('title') or ''}".strip()
     if r.get("start") and r.get("title"):
         return f"{r['start']} {r['title']}"
-    return str(r.get("title") or r.get("card") or r.get("task") or "")
+    return str(r.get("title") or r.get("card") or r.get("task") or r.get("text") or "")
 
 
 def item_key(section: str, r: Any) -> str:
@@ -139,7 +163,7 @@ class Checks:
         values = [v for v in values or [] if v]
         if not values:
             return ""
-        return '<div class="items">' + "".join(self.item(section, v, e(v)) for v in values) + "</div>"
+        return '<div class="items">' + "".join(self.item(section, v, bullet(v)) for v in values) + "</div>"
 
 
 def info(rows: list[dict[str, Any]], render) -> str:
@@ -156,7 +180,7 @@ def section(name: str, title: str, body: str, cls: str = "") -> str:
 def titled(r: dict[str, Any]) -> str:
     title = link(r.get("title"), r.get("url")) if r.get("url") else e(r.get("title"))
     text = f" {e(r.get('text'))}" if r.get("text") else ""
-    return f'<span class="t">{title}</span>{text}{source(r.get("source"))}'
+    return f'<span class="t">{title}</span>{links(r)}{text}{source(r.get("source"))}'
 
 
 def render(plan: dict[str, Any], file_label: str = "") -> str:
@@ -189,7 +213,7 @@ def render(plan: dict[str, Any], file_label: str = "") -> str:
         cls = "ok" if status == "scheduled" else "deep"
         content = (
             f'<span class="k {cls}">{e(label)}</span>'
-            f'<span class="t">{e(dw.get("task"))}</span> {e(when)}'
+            f'<span class="t">{e(dw.get("task"))}</span>{links(dw)} {e(when)}'
             f"{note(dw, 'div')}"
             f"{(' ' + link('event', dw.get('event_url'))) if safe_url(dw.get('event_url')) else ''}"
         )
@@ -210,20 +234,22 @@ def render(plan: dict[str, Any], file_label: str = "") -> str:
     )))
 
     def review(r: dict[str, Any]) -> str:
-        head = link(f"{r.get('repo', '')}#{r.get('number', '')} {r.get('title', '')}".strip(), r.get("url"))
+        ref = f"{r.get('repo', '')}#{r.get('number')}" if r.get("number") else str(r.get("repo") or "")
+        head = link(f"{ref} {r.get('title', '')}".strip(), r.get("url"))
         meta = " · ".join(x for x in (r.get("author"), r.get("waiting")) if x)
-        return f'<span class="t">{head}</span> <span class="note">{e(meta)}</span><div>{e(r.get("reason"))}</div>'
+        return (f'<span class="t">{head}</span>{links(r)} <span class="note">{e(meta)}</span>'
+                f'<div>{e(r.get("reason"))}</div>')
 
     out.append(section("code_review", "Code review order", items("code_review", plan.get("code_review"), review)))
     out.append(section("my_prs", "My pull requests", items(
         "my_prs", plan.get("my_prs"),
         lambda r: f'<span class="k">{e(r.get("state"))}</span>'
-        f'<span class="t">{link(r.get("title"), r.get("url"))}</span>{note(r)}',
+        f'<span class="t">{link(r.get("title"), r.get("url"))}</span>{links(r)}{note(r)}',
     )))
     out.append(section("needs_attention", "Needs attention", items("needs_attention", plan.get("needs_attention"), titled)))
 
     def meeting(r: dict[str, Any]) -> str:
-        return f'<span class="t">{e(r.get("start"))}–{e(r.get("end"))} {e(r.get("title"))}</span>{note(r)}'
+        return f'<span class="t">{e(r.get("start"))}–{e(r.get("end"))} {e(r.get("title"))}</span>{links(r)}{note(r)}'
 
     out.append(section("meetings", "Meetings", items(
         "meetings", plan.get("meetings"), meeting,
@@ -251,7 +277,7 @@ def render(plan: dict[str, Any], file_label: str = "") -> str:
     out.append(section("notion_changes", "Notion changes", info(
         plan.get("notion_changes"),
         lambda r: f'<span class="k {"ok" if r.get("status") == "applied" else ""}">{e(r.get("status"))}</span>'
-        f'<span class="t">{link(r.get("card"), r.get("url"))}</span> {e(r.get("change"))}',
+        f'<span class="t">{link(r.get("card"), r.get("url"))}</span>{links(r)} {e(r.get("change"))}',
     )))
     # The note for the whole plan, and stored notes whose item is no longer in the plan.
     general = checks.requests(GENERAL_KEY)
