@@ -342,6 +342,7 @@ class PlanChecksTest(WorklogTestCase):
             "code_review": [{"title": "Batch", "repo": "org/shop", "number": 412, "url": "https://github.com/org/shop/pull/412"}],
             "meetings": [{"start": "15:00", "end": "15:30", "title": "1:1 Alice", "agenda": ["Promotion plan"]}],
             "daily_update": {"today": ["Ship it"]},
+            "resolved": [{"title": "Outage <1>", "text": "Closed.", "source": {"label": "in #alerts", "url": "https://slack.com/r"}}],
             "notion_changes": [{"card": "Card", "change": "Reminder today", "status": "applied", "url": ""}],
         }
 
@@ -356,10 +357,9 @@ class PlanChecksTest(WorklogTestCase):
         page = plan.render_file(path, "plans/2026-11-26.json").read_text()
         for key in ("priorities|https://www.notion.so/a", "priorities|https://jira.test/PROJ-1",
                     "deep_work|https://calendar.google.com/e", "code_review|https://github.com/org/shop/pull/412",
-                    "meetings|15:00 1:1 Alice", "agenda|15:00 1:1 Alice|Promotion plan", "daily_update.today|Ship it",
-                    "notion_changes|Card"):
+                    "meetings|15:00 1:1 Alice", "agenda|15:00 1:1 Alice|Promotion plan", "daily_update.today|Ship it"):
             self.assertIn(f'<plan-item key="{key}"', page)
-        self.assertEqual(page.count("<plan-item "), 8)
+        self.assertEqual(page.count("<plan-item "), 7)
         self.assertIn('label="Task &quot;B&quot; &lt;x&gt;"', page)
         self.assertIn('<plan-page file="plans/2026-11-26.json">', page)
         self.assertIn('<plan-section name="deep_work" class="deep">', page)
@@ -373,13 +373,25 @@ class PlanChecksTest(WorklogTestCase):
         for name in plan.ASSETS:
             self.assertEqual((core.plans_dir() / "assets" / name).read_bytes(), (plan.ASSETS_DIR / name).read_bytes())
 
+    def test_resolved_and_notion_changes_are_plain_lists(self):
+        path = self.write_plan(self.plan_data())
+        page = plan.render_file(path, "plans/2026-11-26.json").read_text()
+        self.assertIn('<plan-section name="resolved"><h2>Resolved</h2><ul class="info"><li>'
+                      '<span class="t">Outage &lt;1&gt;</span> Closed.', page)
+        self.assertIn('href="https://slack.com/r"', page)
+        self.assertIn('<plan-section name="notion_changes"><h2>Notion changes</h2><ul class="info"><li>'
+                      '<span class="k ok">applied</span><span class="t">Card</span> Reminder today</li></ul>', page)
+        self.assertNotIn('key="resolved|', page)
+        self.assertNotIn('key="notion_changes|', page)
+        self.assertEqual(page.count('<ul class="info">'), 2)
+
     def test_plan_apply_marks_items_and_rerenders(self):
         path = self.write_plan(self.plan_data())
         lines = "\n".join([
             "/daily-workflow:morning apply plans/2026-11-26.json",
             json.dumps({"key": "priorities|https://www.notion.so/a", "label": "Task A", "done": True}),
             json.dumps({"key": "agenda|15:00 1:1 Alice|Promotion plan", "label": "Promotion plan", "done": True}),
-            json.dumps({"key": "resolved|gone", "label": "Gone", "done": True}),
+            json.dumps({"key": "resolved|https://slack.com/r", "label": "Outage <1>", "done": True}),
             json.dumps({"key": "priorities|https://jira.test/PROJ-1", "label": "Not ticked"}),
         ])
         out = self.run_cli("plan-apply", "plans/2026-11-26.json", stdin=lines)
@@ -388,7 +400,7 @@ class PlanChecksTest(WorklogTestCase):
         self.assertEqual(result["done"][0], {"key": "priorities|https://www.notion.so/a", "label": "Task A",
                                              "url": "https://www.notion.so/a"})
         self.assertEqual(result["done"][1]["url"], "")
-        self.assertEqual(result["unknown"], ["resolved|gone"])
+        self.assertEqual(result["unknown"], ["resolved|https://slack.com/r"])
         self.assertTrue(result["open"].startswith("open ") and result["open"].endswith("2026-11-26.html"))
         data = json.loads(path.read_text())
         self.assertTrue(data["priorities"][0]["done"])

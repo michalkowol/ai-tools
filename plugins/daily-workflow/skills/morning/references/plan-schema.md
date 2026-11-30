@@ -85,7 +85,9 @@ only `http(s)` URLs become links. Write in English.
   and drop; `worklog plan-apply` then writes the lists in that order and names them in `manual_order` (top level).
   Keep `manual_order` and the order of the items in those lists when rewriting the plan (`update`); new items go
   where they fit.
-- The page puts a checkbox and a "+ note" button on every item. The item key is the section plus the item URL
+- `resolved` and `notion_changes` are information: the page shows them as plain bulleted lists, with nothing to
+  tick or note.
+- The page puts a checkbox and a "+ note" button on every other item. The item key is the section plus the item URL
   (`url`, `source.url` or `event_url`), or its title when there is no URL, so ticks and notes kept in the browser
   survive a re-render. Keep titles and
   URLs stable between the morning plan and `update`.

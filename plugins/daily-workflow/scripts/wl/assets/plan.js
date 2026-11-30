@@ -1,6 +1,6 @@
 /*
  * daily-workflow plan page: components.
- * Plan page format 4
+ * Plan page format 5
  *
  * Copied into ~/.ai/worklog/plans/assets/ by `worklog render-plan` on every render. Do not edit the copy.
  * Light DOM custom elements (no shadow DOM), styled by plan.css. The renderer writes the content:
@@ -12,6 +12,8 @@
  *           [<div class="reqs" data-key><div class="req" data-text>stored note for AI and its result</div></div>]
  *           [<div class="sub">…</div>]</plan-item></div>
  *       </plan-section>
+ *       <plan-section name><h2>title</h2><ul class="info"><li>…</li></ul></plan-section>
+ *         information (Resolved, Notion changes): plain bullets, no items, so no checkbox, counter or note
  *       <plan-section name="ai_notes" class="general">the note for the whole plan and its stored notes</plan-section>
  *     </main>
  *   </plan-page>

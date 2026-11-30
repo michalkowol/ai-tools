@@ -7,7 +7,8 @@ The page is light DOM custom elements with the content inside (readable without 
 <plan-page file> holds the header and <main>, every section is a <plan-section name>, every item a
 <plan-item key label [url] [done]>. `assets/plan.js` adds the checkboxes, the section counters, the notes for AI and
 the "Copy prompt" bar. The key is section + URL, or the text when there is no URL, so ticks and notes kept in
-localStorage survive a re-render.
+localStorage survive a re-render. Resolved and Notion changes are information, not tasks: a plain
+<ul class="info"> without items, so nothing in them can be ticked or noted.
 
 `apply_lines` writes what was pasted back from the page into the JSON: `done: true` on object items (the key in
 `done_items` for plain-text items), the notes for AI in `ai_notes` and the order of the lists the user rearranged by
@@ -25,7 +26,7 @@ from . import core
 
 ASSETS_DIR = Path(__file__).resolve().parent / "assets"
 ASSETS = ("plan.css", "plan.js")
-PAGE_FORMAT = "4"
+PAGE_FORMAT = "5"
 # Key of the note for the whole plan (item keys always contain "|").
 GENERAL_KEY = "plan"
 GENERAL_LABEL = "Whole plan"
@@ -141,6 +142,12 @@ class Checks:
         return '<div class="items">' + "".join(self.item(section, v, e(v)) for v in values) + "</div>"
 
 
+def info(rows: list[dict[str, Any]], render) -> str:
+    """A plain bulleted list for information: no checkbox, no counter and no note for AI."""
+    rows = [r for r in rows or [] if r]
+    return '<ul class="info">' + "".join(f"<li>{render(r)}</li>" for r in rows) + "</ul>" if rows else ""
+
+
 def section(name: str, title: str, body: str, cls: str = "") -> str:
     attrs = f' name="{e(name)}"' + (f' class="{e(cls)}"' if cls else "") + (" sortable" if name in SORTABLE else "")
     return f"<plan-section{attrs}><h2>{e(title)}</h2>{body}</plan-section>" if body else ""
@@ -240,9 +247,9 @@ def render(plan: dict[str, Any], file_label: str = "") -> str:
     out.append(section("post_daily", "After the daily", post_body))
     out.append(section("tomorrow_prep", "Prep for tomorrow", items("tomorrow_prep", plan.get("tomorrow_prep"), titled)))
     out.append(section("follow_ups", "Follow-ups", items("follow_ups", plan.get("follow_ups"), titled)))
-    out.append(section("resolved", "Resolved", items("resolved", plan.get("resolved"), titled)))
-    out.append(section("notion_changes", "Notion changes", items(
-        "notion_changes", plan.get("notion_changes"),
+    out.append(section("resolved", "Resolved", info(plan.get("resolved"), titled)))
+    out.append(section("notion_changes", "Notion changes", info(
+        plan.get("notion_changes"),
         lambda r: f'<span class="k {"ok" if r.get("status") == "applied" else ""}">{e(r.get("status"))}</span>'
         f'<span class="t">{link(r.get("card"), r.get("url"))}</span> {e(r.get("change"))}',
     )))
@@ -283,8 +290,9 @@ POST_DAILY = (
     ("Plan changes", "plan_changes"), ("Team blockers", "team_blockers"),
     ("Who needs help", "needs_help"), ("Agreed", "agreed"), ("Decisions", "decisions"),
 )
+# Lists whose items can be ticked and noted; Resolved and Notion changes are information and are not here.
 LIST_SECTIONS = ("priorities", "outside_limit", "code_review", "my_prs", "needs_attention", "meetings",
-                 "tomorrow_prep", "follow_ups", "resolved", "notion_changes")
+                 "tomorrow_prep", "follow_ups")
 
 
 def all_items(plan: dict[str, Any]):

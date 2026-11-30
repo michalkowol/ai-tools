@@ -1,6 +1,6 @@
 /*
  * daily-workflow plan page: style.
- * Plan page format 4
+ * Plan page format 5
  *
  * Copied into ~/.ai/worklog/plans/assets/ by `worklog render-plan` on every render. Do not edit the copy.
  * Tokens copied from the html-spec style (Claude style), like inbox.css. No dark mode.
@@ -78,6 +78,11 @@ plan-page > main > .note { margin: 4px 2px; }
   padding: 2px 8px; border-radius: 6px; margin-right: 8px; vertical-align: 1px; }
 .k.deep { background: var(--clay); color: var(--ivory); }
 .k.ok { background: var(--olive); color: var(--ivory); }
+
+/* information (Resolved, Notion changes): a plain bulleted list, nothing to tick or note */
+.info { padding-left: 20px; }
+.info li { padding: 3px 0; }
+.info li::marker { color: var(--gray-500); }
 
 /* checkboxes (added by plan.js); a ticked item is struck through and grayed, it stays in place */
 .cbx { appearance: none; width: 18px; height: 18px; flex: none; margin-top: 2px; border: 1.5px solid var(--gray-300);
