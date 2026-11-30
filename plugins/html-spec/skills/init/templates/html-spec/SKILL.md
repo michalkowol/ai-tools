@@ -1,6 +1,6 @@
 ---
 name: html-spec
-description: Use when planning a change before implementation, or when the user asks for a plan, spec, design decisions or a "grill" in an HTML file - run the whole planning phase inside .agents/docs/specs/YYYY-MM-DD-short-name.html, where the user answers questions in the browser and pastes a generated prompt back into the session
+description: Use when planning a change before implementation, or when the user asks for a plan, spec, design decisions or a "grill" in an HTML file - run the whole planning phase inside .agents/docs/specs/YYYY-MM-DD-short-name.html, where the user answers questions in the browser and pastes a generated prompt back into the session. Also use when the user asks to update a spec after its implementation (/html-spec Update, "update the spec") - record what changed in the session as new decisions
 ---
 
 # HTML Spec
@@ -9,7 +9,7 @@ The planning phase happens in an HTML file instead of in the chat. The file hold
 
 The result is a spec (what and why), not a step-by-step plan. It holds no tasks, steps or progress. Work tracked outside the implementation is referenced with `ticket` on a decision.
 
-This skill only plans. It never implements in the same turn. The implementation starts when the user pastes the final prompt.
+This skill only plans. It never implements in the same turn. The implementation starts when the user pastes the final prompt. After the implementation the skill updates the spec when the user asks (step 5).
 
 ## Files
 
@@ -30,7 +30,7 @@ Do not edit this skill in the project, change it in ai-tools and re-run the init
 
 ## Open command
 
-Every answer that points the user to a spec (a new draft, the next round, the finalized spec) ends with the command that opens it, in its own code block, with the path relative to the repo root:
+Every answer that points the user to a spec (a new draft, the next round, the finalized spec, an update after the implementation) ends with the command that opens it, in its own code block, with the path relative to the repo root:
 
 ```
 open .agents/docs/specs/YYYY-MM-DD-short-name.html
@@ -112,7 +112,36 @@ When no open questions are left:
 
 ### 4. After implementation
 
-Whoever implements the spec sets `status="implemented"` in the file and in `INDEX.md`. Do not change decisions at this point. If the implementation had to deviate, add a new decision that supersedes the old one.
+Whoever implements the spec sets `status="implemented"` in the file and in `INDEX.md` and, in the same turn, adds a decision for:
+
+- every deviation from a decision: the new decision supersedes or amends the old one (`superseded-by`, or `amended-by` / `amends`, as in step 2);
+- every choice the implementation had to make that no decision covers (e.g. where a state file lives).
+
+Bug fixes and refactorings get no decision. Existing decisions are never edited or deleted. The implementer lists the added decisions in the answer.
+
+A decision added after the implementation has `after-implementation="YYYY-MM-DD"` (the day it was added) instead of `round` and `from`, and `<p class="choice">` instead of options, because the user was not asked. It gets the next `Dn` number and is written in the language of the spec:
+
+```html
+<spec-decision did="D3" after-implementation="2026-11-30">
+  <p class="q">What is the default page size?</p>
+  <p class="choice">50, the same as the offset endpoint used.</p>
+  <p class="why">No decision covered it; clients that send no size keep getting the same number of orders.</p>
+</spec-decision>
+```
+
+After that the spec is left alone while the work goes on in the session: do not update it after every change. When a later change no longer matches the spec (it contradicts an active decision, or adds behaviour or a choice that no decision covers), end the answer with one sentence saying the spec needs an update. Change the spec only when the user asks (step 5).
+
+### 5. Update after implementation
+
+The user asks with `/html-spec Update <file>` or in their own words (e.g. "update the spec"). Without a file it is the spec implemented in this session.
+
+The code as it is now is the reference: the spec is brought in line with it, never the other way round. Go through what changed in the session since the implementation:
+
+1. Add a decision, in the form from step 4 with today's date, for every change that contradicts an active decision (link them with `superseded-by`, or `amended-by` / `amends`) and for every new behaviour or choice that no decision covers. Bug fixes and refactorings get no decision.
+2. Decisions are never deleted, so a repeated update only adds new ones. A decision added after the implementation that no longer holds is superseded like any other.
+3. If an Out of scope item was done after all, remove it from Out of scope and say in the new decision that it was out of scope at planning.
+4. Leave the rest as it is: Context, Facts and the status, which stays `implemented`. Do not add sections, and do not record limits, things that were not checked or lessons for the future.
+5. Write the changes to the file right away, without asking first. Then list in the answer what was added and end with the open command; the user sends corrections as a normal message. When nothing needs a decision, say so and leave the file unchanged.
 
 ## Questions
 
@@ -221,14 +250,14 @@ Light DOM custom elements, so `style.css` styles them directly. Answers are save
 `<spec-option value="A" label="Short label" [recommended]>Description</spec-option>`
 : One option. `recommended` is preselected and tagged.
 
-`<spec-decision did="D1" round="1" [from="Q1"] [topic="…"] [ticket="DARCH-123|https://…"] [superseded-by="D3"] [amended-by="D4"] [amends="D2"] [outcome="deferred|dropped|out-of-scope"]>`
-: Children: `<p class="q">` question, every `<spec-option>` of the question with `chosen` on the picked ones, optional `<p class="note">` user's note, `<p class="why">` rationale. Renders the chosen options with a check mark and the alternatives muted below them. Gets `id="D1"` for links. With `superseded-by` it is struck through and links to the newer decision. `amended-by` / `amends` show linked pills and keep the decision active. With `outcome` it shows the outcome pill and is not an active decision. `ticket` holds one Jira key (shown as a tag) or one URL, e.g. another team's ticket or a Slack thread (shown as a link); set it only for decisions whose work is tracked outside this implementation. The older form with `<p class="choice">` instead of options still renders.
+`<spec-decision did="D1" round="1" [from="Q1"] [after-implementation="YYYY-MM-DD"] [topic="…"] [ticket="DARCH-123|https://…"] [superseded-by="D3"] [amended-by="D4"] [amends="D2"] [outcome="deferred|dropped|out-of-scope"]>`
+: Children: `<p class="q">` question, every `<spec-option>` of the question with `chosen` on the picked ones, optional `<p class="note">` user's note, `<p class="why">` rationale. Renders the chosen options with a check mark and the alternatives muted below them. Gets `id="D1"` for links. With `superseded-by` it is struck through and links to the newer decision. `amended-by` / `amends` show linked pills and keep the decision active. With `outcome` it shows the outcome pill and is not an active decision. `ticket` holds one Jira key (shown as a tag) or one URL, e.g. another team's ticket or a Slack thread (shown as a link); set it only for decisions whose work is tracked outside this implementation. With `after-implementation` (used instead of `round` and `from`) the header shows "after implementation" and the date: the decision was added after the implementation (steps 4 and 5). Such a decision holds `<p class="choice">` instead of options; specs from before the options use the same form.
 
 `<spec-prompt file=".agents/docs/specs/….html">`
 : Textarea with Copy and Reset answers buttons. The text is generated from the page:
   - open questions present: `/html-spec Round N answers for <file>` and one `Qn: A — Label` line per visible question (several picks joined with `; `, "Other" as plain `other`), with notes;
   - no questions, status `draft`: `/html-spec Finalize <file>`;
-  - status `decided` or `implemented`: implementation prompt with active decisions (with notes, amendments and tickets) and a "Not decided" block (decisions with `outcome`).
+  - status `decided` or `implemented`: implementation prompt with active decisions (with notes, amendments and tickets), a "Not decided" block (decisions with `outcome`) and the rules of step 4.
 
 ## local-components.js
 

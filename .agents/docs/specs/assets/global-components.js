@@ -11,6 +11,7 @@
  *     <spec-option value label [recommended]>     one answer option
  *   <spec-decision did round [from] [topic] [ticket] [superseded-by] [amended-by] [amends] [outcome]>
  *     <spec-option value label [recommended] [chosen]>  all options, chosen marked
+ *   <spec-decision did after-implementation="YYYY-MM-DD" …>  added after the implementation, <p class="choice"> instead of options
  *   <spec-prompt file>                            prompt to paste back into the session
  *
  * Load with <script defer src="..."> so all markup is parsed before upgrade.
@@ -164,7 +165,11 @@
       const amendedBy = this.getAttribute('amended-by');
       const amends = this.getAttribute('amends');
       const outcome = this.outcome;
-      const meta = [`Round ${this.getAttribute('round') || 1}`, from ? `from ${from}` : null].filter(Boolean).join(' · ');
+      // A decision added after the implementation shows that and its date instead of the round and the question.
+      const after = this.getAttribute('after-implementation');
+      const meta = (after != null
+        ? ['after implementation', after.trim()]
+        : [`Round ${this.getAttribute('round') || 1}`, from ? `from ${from}` : null]).filter(Boolean).join(' · ');
       this.prepend(h('div', { class: 'head' },
         h('span', { class: this.active ? 'tag positive' : 'tag' }, did || 'D?'),
         h('span', { class: 'eyebrow' }, meta),
@@ -290,6 +295,8 @@
         ...(undecided.length ? ['', 'Not decided (do not implement):', ...undecided.map((d) => `- ${d.summary}`)] : []),
         '',
         'When done, set the spec status to implemented in the file and in .agents/docs/INDEX.md.',
+        'For every deviation from a decision (set superseded-by="Dn" on the old one) and every choice you had to make that no decision covers, add <spec-decision did="Dn" after-implementation="YYYY-MM-DD"> (today\'s date) with <p class="q">, <p class="choice"> and <p class="why"> to the Decision log, and list these decisions in your answer.',
+        `After that, when a change in this session no longer matches the spec, do not edit the spec until asked (/html-spec Update ${file}): end your answer with one sentence saying the spec needs an update.`,
       ].join('\n');
     }
 

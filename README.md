@@ -36,6 +36,8 @@ Plugin commands are namespaced, e.g. `/mk:commit`.
 
 The init also copies the global `style.css` and `global-components.js` to `.agents/docs/specs/assets/`, so specs open from the repo without a server or internet access. Re-running the init upgrades the skills and the assets and migrates existing specs to the current spec format (see `plugins/html-spec/skills/init/MIGRATIONS.md`).
 
+A spec follows the code after the implementation too. The implementer adds its own choices to the Decision log as decisions marked "after implementation", and `/html-spec Update <file>` records what changed later in the session, so the active decisions keep describing the code.
+
 ## Plugin `daily-workflow`
 
 Work Logger hooks that record work from parallel Claude Code sessions into a local Worklog (`~/.ai/worklog`), plus `/daily-workflow:morning` and `/daily-workflow:worklog`. Setup and usage: [plugins/daily-workflow/README.md](plugins/daily-workflow/README.md).

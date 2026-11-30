@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="html-spec" content="1">
+  <title>html-spec: updating a spec after implementation</title>
+  <link rel="stylesheet" href="assets/style.css">
+  <script defer src="assets/global-components.js"></script>
+  <script defer src="assets/local-components.js"></script>
+</head>
+<body>
+<main>
+
+  <spec-header date="2026-11-27" status="implemented">
+    <h1>html-spec: updating a spec after implementation</h1>
+    <p>When changes continue in the session after the implementation, the spec can be reconciled with the code at the end: the changes go to the Decision log as new decisions.</p>
+  </spec-header>
+
+  <section id="context">
+    <h2>Context</h2>
+    <p>The user pointed to a Slack conversation about working with specs and wants to add its outcome to html-spec.</p>
+    <p>The conversation asked what happens when all the questions are answered and the implementation is ready, but its result does not fit: are the changes continued in the spec session, and is the spec updated when it drifts from the code. The user answered that they continue the changes in the current session and, once the result fits, want the spec updated from those changes, at the very end. A “final thoughts” rubric in the spec was proposed, and the user accepted it.</p>
+  </section>
+
+  <section id="facts">
+    <h2>Facts</h2>
+    <ul>
+      <li>The user continues changes after the implementation in the same session and wants the spec updated at the very end, once the result fits. In that conversation they also accepted the proposal of a “final thoughts” rubric; in the end there will be no separate section (<a href="#D1">D1</a>). <cite>private Slack conversation, 2026-11-27</cite></li>
+      <li>The skill ends with the step “After implementation”: the implementer sets the status <code>implemented</code> in the file and in <code>INDEX.md</code>, does not change decisions, and when the implementation had to deviate from a decision, adds a new one that supersedes the old one. The skill does not describe changes made later in the session. <cite><code>plugins/html-spec/skills/init/templates/html-spec/SKILL.md</code>:113-115</cite></li>
+      <li>The page of a finalized spec has the sections Context, Facts, Out of scope, Decision log and Prompt. Other sections may be added with plain HTML. <cite><code>SKILL.md</code>, “Page skeleton”</cite></li>
+      <li><code>&lt;spec-prompt&gt;</code> shows the same implementation prompt for the statuses <code>decided</code> and <code>implemented</code>, ending with the sentence about setting the status <code>implemented</code>. <cite><code>skills/init/assets/global-components.js</code>:275-293</cite></li>
+      <li><code>&lt;spec-decision&gt;</code> shows “Round N · from Qn” in its header; <code>from</code> is optional. Decisions are linked with <code>superseded-by</code>, <code>amended-by</code> and <code>amends</code>. <cite><code>global-components.js</code>, <code>SpecDecision</code></cite></li>
+      <li>The html-spec skill loads on <code>/html-spec</code>. The implementation prompt starts with “Implement the spec &lt;file&gt;.” and does not invoke the skill, so in an implementing session the agent knows from html-spec only the prompt text and the note in <code>AGENTS.md</code> / <code>CLAUDE.md</code>. <cite><code>global-components.js</code>:275-293; <code>skills/init/SKILL.md</code>, step 7</cite></li>
+      <li>The note the init appends to <code>AGENTS.md</code> / <code>CLAUDE.md</code> says three things: where the specs are, to check the index before working on a feature, and how to create new ones. It says nothing about what to do after the implementation. This repo's <code>AGENTS.md</code> holds that note. <cite><code>skills/init/SKILL.md</code>:47-53; <code>AGENTS.md</code></cite></li>
+      <li>Spec statuses are <code>draft</code>, <code>decided</code> and <code>implemented</code>. <cite><code>global-components.js</code>:20</cite></li>
+      <li>The spec format has number 1 and there are no migrations yet. A change that keeps old specs rendering correctly does not bump the format. <cite><code>skills/init/MIGRATIONS.md</code></cite></li>
+      <li>The skill and the assets in a project are copies installed by <code>/html-spec:init</code>. In this repo the copies in <code>.claude/skills/html-spec/</code> and <code>.agents/docs/specs/assets/</code> are identical to the plugin sources today. The plugin version is 1.0.1. <cite><code>diff</code> of the sources against the copies; <code>plugins/html-spec/.claude-plugin/plugin.json</code></cite></li>
+      <li>The skill installed in a project says not to edit it there: a change goes into the plugin sources and re-running the init brings it to the project. For a file that already exists and differs, the init shows the difference and asks whether to keep, merge or overwrite it; <code>style.css</code> and <code>global-components.js</code> are replaced without asking. <cite><code>templates/html-spec/SKILL.md</code>:29; <code>skills/init/SKILL.md</code>, “Existing files”</cite></li>
+      <li>Example of the gap: after the implementation of the spec <code>2026-11-27-inbox-slack-todos-triage</code>, four choices made beyond the spec were listed only in the answer in the session; the spec file does not have them. <cite>session of 2026-11-27; the spec file</cite></li>
+      <li>Apart from this one, the repo has 14 specs, all with the status <code>implemented</code>. <cite><code>.agents/docs/INDEX.md</code></cite></li>
+    </ul>
+  </section>
+
+  <section id="out-of-scope">
+    <h2>Out of scope</h2>
+    <ul>
+      <li>Updating the spec after every change during the session: the user wants the update at the very end.</li>
+      <li>Changing the code to match the spec: the reference point is the code after the session's changes; the spec is what gets updated.</li>
+      <li>The Context and Facts sections of an implemented spec: they stay as they were at planning.</li>
+      <li>Backfilling specs implemented earlier.</li>
+      <li>A “Final thoughts” section, and recording limits, unchecked things and lessons for the future in the spec (<a href="#D1">D1</a>).</li>
+      <li>A separate update prompt generated by the spec page (<a href="#D6">D6</a>).</li>
+      <li>A new spec status after the update (<a href="#D10">D10</a>).</li>
+    </ul>
+  </section>
+
+  <section id="decisions">
+    <h2>Decision log</h2>
+
+    <spec-decision did="D1" round="1" from="Q1" topic="Recording">
+      <p class="q">Where to record what changed after the implementation?</p>
+      <spec-option value="A" label="In both places" recommended>A change that contradicts a decision goes to the Decision log as a new decision that supersedes or amends the old one, so the active decisions and the implementation prompt keep describing the code. The rest (things no decision covered, limits, lessons) goes to a “Final thoughts” section.</spec-option>
+      <spec-option value="B" label="Only in the Final thoughts section">The Decision log stays the history of planning, and one section describes all the differences, with links to the decisions the code departed from. Simpler, but the active decisions may no longer match the code.</spec-option>
+      <spec-option value="C" label="Only in the Decision log" chosen>Every change becomes a new decision, with no new section. There is no place for limits and lessons.</spec-option>
+      <p class="why">Changes after the implementation become new decisions, and the page gets no new section. Limits and lessons do not go into the spec. Which changes get a decision is settled in <a href="#D11">D11</a>.</p>
+    </spec-decision>
+
+    <spec-decision did="D2" round="1" from="Q2" topic="Recording" outcome="dropped">
+      <p class="q">What should the Final thoughts section contain?</p>
+      <spec-option value="A" label="Changes after the implementation" recommended>What you changed in the session after the first implementation and why, with links to the decisions it concerns.</spec-option>
+      <spec-option value="B" label="The implementer's choices" recommended>Things the spec did not settle and the implementation had to choose (e.g. where the state file lives).</spec-option>
+      <spec-option value="C" label="Limits and what was not checked" recommended>What was not done or not tested.</spec-option>
+      <spec-option value="D" label="Lessons for the future">What the questions missed and what to do differently in the next spec.</spec-option>
+      <p class="why">The question was hidden: after <a href="#D1">D1</a> there is no “Final thoughts” section.</p>
+    </spec-decision>
+
+    <spec-decision did="D3" round="1" from="Q3" topic="Recording">
+      <p class="q">How to mark a decision added after the implementation?</p>
+      <spec-option value="A" label="A separate marker" recommended chosen>The decision gets an attribute (e.g. <code>after-implementation</code>), and the page shows “after implementation” next to it instead of “Round N · from Qn”. It is clear at once what was settled at planning and what came out in the code. Needs a small change in the component.</spec-option>
+      <spec-option value="B" label="The next round, no component change">The decision gets the next round number and has no <code>from</code>; only the rationale says where it came from.</spec-option>
+      <p class="why">Recommended option accepted. The page shows at once what was settled at planning and what came out in the code.</p>
+    </spec-decision>
+
+    <spec-decision did="D4" round="1" from="Q4" topic="Recording" outcome="dropped">
+      <p class="q">When are the first entries of the section written?</p>
+      <spec-option value="A" label="Already at implementation" recommended>The agent that implements the spec writes down its choices beyond the spec and what it did not check right when it sets the status <code>implemented</code>. A later update adds the changes from the session. Nothing is lost when nobody asks for an update.</spec-option>
+      <spec-option value="B" label="Only on your request">After the implementation the spec gets only the status; everything goes into the section at once, at the very end.</spec-option>
+      <p class="why">The question was hidden, because it was about entries in a section that will not exist (<a href="#D1">D1</a>). The same question for decisions was asked as Q12 (<a href="#D12">D12</a>).</p>
+    </spec-decision>
+
+    <spec-decision did="D5" round="1" from="Q5" topic="Recording" outcome="dropped">
+      <p class="q">What happens on the next update of the same spec?</p>
+      <spec-option value="A" label="Appends dated entries" recommended>Earlier entries stay, new ones are added under a new date. The history of changes is visible.</spec-option>
+      <spec-option value="B" label="Rewrites the section">The section always describes the current state; the previous version stays only in the git history.</spec-option>
+      <spec-option value="other" label="Other" chosen></spec-option>
+      <p class="note">I don't understand the question</p>
+      <p class="why">The question was unclear, and after <a href="#D1">D1</a> there is no section to append to or rewrite. What was left of it was asked again more simply as Q13 (<a href="#D13">D13</a>).</p>
+    </spec-decision>
+
+    <spec-decision did="D6" round="1" from="Q6" topic="Trigger">
+      <p class="q">How do you ask for the spec update?</p>
+      <spec-option value="A" label="With a prompt from the page" recommended>For an <code>implemented</code> spec the Prompt section shows a ready prompt <code>/html-spec Final thoughts for &lt;file&gt;</code> instead of the implementation prompt, which is no longer needed. It also works typed by hand or in your own words.</spec-option>
+      <spec-option value="B" label="Only with a command in the session" chosen>The page keeps showing the implementation prompt; you ask for the update by typing a command or in your own words.</spec-option>
+      <p class="why">The page gets no separate update prompt: for an <code>implemented</code> spec it keeps showing the implementation prompt. The user asks for the update in the session. The command is settled in <a href="#D15">D15</a>.</p>
+    </spec-decision>
+
+    <spec-decision did="D7" round="1" from="Q7" topic="Trigger">
+      <p class="q">Should the agent remind about the update?</p>
+      <spec-option value="A" label="Yes, in one sentence" recommended chosen>When, after the implementation, it makes a change that does not match the spec, it ends its answer with one sentence saying the spec needs an update. It changes nothing in the spec by itself.</spec-option>
+      <spec-option value="B" label="No">The agent does not mention the spec until you ask.</spec-option>
+      <p class="why">Recommended option accepted. The agent only reminds; after the implementation the spec changes only when the user asks.</p>
+    </spec-decision>
+
+    <spec-decision did="D8" round="1" from="Q8" topic="Trigger">
+      <p class="q">Does the agent show the spec changes before writing them?</p>
+      <spec-option value="A" label="Writes and summarises" recommended chosen>It writes the update to the file right away and lists in its answer what it added; you send corrections as a normal message.</spec-option>
+      <spec-option value="B" label="Asks first">It lists the proposed entries in the session and waits for approval, and only then changes the file.</spec-option>
+      <p class="why">Recommended option accepted. The update takes one turn; the user sends corrections as a normal message.</p>
+    </spec-decision>
+
+    <spec-decision did="D9" round="1" from="Q9" topic="Page" outcome="dropped">
+      <p class="q">Where on the page does the Final thoughts section go?</p>
+      <spec-option value="A" label="After the Decision log, before the Prompt" recommended>In reading order: context, decisions, and at the end what came out in practice.</spec-option>
+      <spec-option value="B" label="At the top, right after the header">Whoever opens an implemented spec first sees how the code differs from the decisions.</spec-option>
+      <p class="why">The question was hidden: after <a href="#D1">D1</a> there is no “Final thoughts” section.</p>
+    </spec-decision>
+
+    <spec-decision did="D10" round="1" from="Q10" topic="Page">
+      <p class="q">Does the spec status change after the update?</p>
+      <spec-option value="A" label="No" recommended chosen>The spec stays <code>implemented</code>; the dated entries show that it was updated.</spec-option>
+      <spec-option value="B" label="A new status">E.g. <code>final</code> in the header and in <code>INDEX.md</code>, so the index shows which specs were reconciled with the code. Needs a change in the header component and in the description of statuses.</spec-option>
+      <p class="why">Recommended option accepted. The spec stays <code>implemented</code>, so the header and the description of statuses do not change. After <a href="#D1">D1</a> the entries are decisions; they carry a date (<a href="#D13">D13</a>).</p>
+    </spec-decision>
+
+    <spec-decision did="D11" round="2" from="Q11" topic="Recording">
+      <p class="q">Which changes become decisions?</p>
+      <spec-option value="A" label="Also what the spec did not settle" recommended chosen>New behaviour and a choice that no decision covered also get a decision, e.g. where the state file lives or what happens to the card after saving. Bug fixes and refactorings do not get a decision.</spec-option>
+      <spec-option value="B" label="Only those that contradict decisions">The Decision log stays short, but what went beyond the spec still lives only in the session.</spec-option>
+      <spec-option value="C" label="Every change">Bug fixes and small corrections too. Nothing is lost, but the log grows fast and the important decisions are harder to find in it.</spec-option>
+      <p class="why">Recommended option accepted. A change that contradicts an active decision always gets a new decision that supersedes or amends the old one; new behaviour and choices that no decision covered get a decision too. Bug fixes and refactorings stay out of the log.</p>
+    </spec-decision>
+
+    <spec-decision did="D12" round="2" from="Q12" topic="Recording">
+      <p class="q">Does the agent that implements the spec record its own choices right away?</p>
+      <spec-option value="A" label="Yes, together with the status implemented" recommended chosen>When it sets the status, it adds them as decisions marked “after implementation” (<a href="#D3">D3</a>) and lists them in its answer. Nothing is lost when nobody asks for an update.</spec-option>
+      <spec-option value="B" label="No, only at the update">After the implementation the spec gets only the status. The choices go into the spec together with the session's changes, when you ask for the update.</spec-option>
+      <p class="why">Recommended option accepted. The choices the implementation had to make beyond the spec no longer live only in the answer in the session.</p>
+    </spec-decision>
+
+    <spec-decision did="D13" round="2" from="Q13" topic="Recording">
+      <p class="q">Should a decision added after the implementation carry a date?</p>
+      <spec-option value="A" label="Yes, the date in the marker" recommended chosen>The attribute from <a href="#D3">D3</a> carries the date, e.g. <code>after-implementation="2026-11-30"</code>, and the page shows “after implementation · 2026-11-30”. It is visible which decisions were added in which update.</spec-option>
+      <spec-option value="B" label="No, the marker alone">The page shows only “after implementation”. The git history says when the decision was added.</spec-option>
+      <p class="why">Recommended option accepted. Decisions are never deleted, so a second update of the same spec just adds new ones; the date shows which update each of them came from. This replaces Q5 (<a href="#D5">D5</a>).</p>
+    </spec-decision>
+
+    <spec-decision did="D14" round="2" from="Q14" topic="Recording">
+      <p class="q">What happens to an Out of scope item that was done in the session after all?</p>
+      <spec-option value="A" label="It leaves Out of scope" recommended chosen>The new decision describes what was done and says that it was out of scope at planning. The item leaves the list, so the page does not say two things at once.</spec-option>
+      <spec-option value="B" label="It stays on the list">Out of scope stays as it was at planning. Only the new decision says that the thing was built after all.</spec-option>
+      <p class="why">Recommended option accepted. The implementation prompt tells the implementer to respect Out of scope, so the list must not contradict an active decision.</p>
+    </spec-decision>
+
+    <spec-decision did="D15" round="2" from="Q15" topic="Trigger">
+      <p class="q">What is the update command?</p>
+      <spec-option value="A" label="Update" recommended chosen><code>/html-spec Update &lt;file&gt;</code>, in the same style as <code>/html-spec Finalize &lt;file&gt;</code>. Without a file it means the spec implemented in this session.</spec-option>
+      <spec-option value="B" label="Final thoughts"><code>/html-spec Final thoughts &lt;file&gt;</code>: the name from the conversation this spec started from, although there will be no separate section. Without a file as in A.</spec-option>
+      <spec-option value="C" label="No fixed command">The skill describes only a request in your own words, e.g. “update the spec”.</spec-option>
+      <p class="note">But you can also use your own words, e.g. “update the spec”.</p>
+      <p class="why">Recommended option accepted. The command is <code>/html-spec Update &lt;file&gt;</code>; a request in the user's own words starts the same update.</p>
+    </spec-decision>
+
+    <spec-decision did="D16" round="2" from="Q16" topic="Trigger">
+      <p class="q">How does the agent in an implementing session know these rules?</p>
+      <spec-option value="A" label="From the implementation prompt" recommended><code>&lt;spec-prompt&gt;</code> adds one or two sentences to the prompt. Works in every session started from the prompt, also for old specs, because the page generates the prompt.</spec-option>
+      <spec-option value="B" label="From the note in AGENTS.md / CLAUDE.md">The init adds the rules to the note it installs. The agent has them in context also in a session that did not start from the prompt, but every project's instructions file gets longer.</spec-option>
+      <spec-option value="C" label="From both places" chosen>The prompt and the note say the same.</spec-option>
+      <p class="why">The rules reach the agent both in a session started from the prompt and in one that was not. The prompt and the note say the same.</p>
+    </spec-decision>
+
+    <spec-decision did="D17" after-implementation="2026-11-30" topic="Recording">
+      <p class="q">What does a decision added after the implementation contain?</p>
+      <p class="choice"><code>&lt;p class="q"&gt;</code>, <code>&lt;p class="choice"&gt;</code> and <code>&lt;p class="why"&gt;</code>, with <code>after-implementation</code> instead of <code>round</code> and <code>from</code>, and no options.</p>
+      <p class="why">No decision covered the form. The user was not asked, so there are no options to keep, and the <code>choice</code> form already rendered: the component needed only the marker from <a href="#D3">D3</a> and <a href="#D13">D13</a>.</p>
+    </spec-decision>
+
+    <spec-decision did="D18" after-implementation="2026-11-30" topic="Trigger">
+      <p class="q">What does the init do with a note installed by an earlier version?</p>
+      <p class="choice">It does not append a second note. It shows the difference and, when merging, adds only the missing sentences and keeps what the project added to the section.</p>
+      <p class="why"><a href="#D16">D16</a> puts the rules into the note, and until now the init only appended it. A project may have added its own rules to that section, so replacing it could delete them.</p>
+    </spec-decision>
+
+    <spec-decision did="D19" after-implementation="2026-11-30">
+      <p class="q">Are the copies installed in this repo updated in the same change?</p>
+      <p class="choice">Yes: <code>.agents/docs/specs/assets/global-components.js</code>, the note in <code>AGENTS.md</code> and the local copy of the skill in <code>.claude/skills/html-spec/</code> (not tracked by git) match the plugin sources again. The spec format stays 1 and the plugin version is 1.1.0.</p>
+      <p class="why">This is what re-running the init would do here. Old specs render as before, so there is no migration.</p>
+    </spec-decision>
+
+  </section>
+
+  <section id="prompt">
+    <h2>Prompt</h2>
+    <spec-prompt file=".agents/docs/specs/2026-11-27-html-spec-update-after-implementation.html"></spec-prompt>
+  </section>
+
+</main>
+</body>
+</html>

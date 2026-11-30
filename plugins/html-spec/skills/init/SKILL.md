@@ -50,11 +50,16 @@ Source files, relative to this skill directory:
    ## Specs
 
    Plans and design decisions are kept as HTML specs in `.agents/docs/specs/`, listed in `.agents/docs/INDEX.md`. Before working on a feature, check the index for a related spec and follow its decisions. Create new specs with `/html-spec`, extract repeated markup with `/html-spec-extract`.
+
+   After implementing a spec, set its status to `implemented` in the file and in the index. For every deviation from a decision and every choice you had to make that no decision covers, add a decision marked `after-implementation="YYYY-MM-DD"` to its Decision log and list these decisions in your answer. After that, when a change in the session no longer matches the spec, do not edit the spec until asked (`/html-spec Update <file>`): end your answer with one sentence saying the spec needs an update.
    ```
+
+   The second paragraph repeats what the implementation prompt of a spec says, for sessions that do not start from that prompt. Keep the two in sync.
 
    - If `CLAUDE.md` and/or `AGENTS.md` exist, append the note to each of them.
    - If `CLAUDE.md` only contains `@AGENTS.md`, append the note to `AGENTS.md` only.
    - If neither exists, create only `AGENTS.md` with the note. Claude Code reads `AGENTS.md` when there is no `CLAUDE.md`.
+   - If a file already holds the note from an earlier version (a `## Specs` section), do not append a second one. Treat it as an existing file (below): show the difference and, when merging, add only the missing sentences and keep what the project added to the section.
 
 ## Existing files
 
@@ -64,7 +69,7 @@ Exception: `style.css` and `global-components.js` in `.agents/docs/specs/assets/
 
 ## Upgrade
 
-Re-running the init is how a project picks up a newer version. Besides updating the skills and the assets:
+Re-running the init is how a project picks up a newer version. Besides updating the skills, the assets and the note in the agent instructions file:
 
 1. Find the project's current format: the `html-spec format N` header in `.agents/docs/specs/assets/global-components.js`.
 2. Read every `.agents/docs/specs/*.html` and its format: `<meta name="html-spec" content="N">`. A spec without the tag was not created from the template: show it to the user instead of migrating it.
