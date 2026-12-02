@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="html-spec" content="1">
+  <title>Remove the english-csv command from mk</title>
+  <link rel="stylesheet" href="assets/style.css">
+  <script defer src="assets/global-components.js"></script>
+  <script defer src="assets/local-components.js"></script>
+</head>
+<body>
+<main>
+
+  <spec-header date="2026-12-02" status="implemented">
+    <h1>Remove the english-csv command from mk</h1>
+    <p>Drop <code>/mk:english-csv</code> (the Anki CSV builder) from the mk plugin.</p>
+  </spec-header>
+
+  <section id="context">
+    <h2>Context</h2>
+    <p>The user no longer wants the <code>/mk:english-csv</code> command in the mk plugin.</p>
+  </section>
+
+  <section id="facts">
+    <h2>Facts</h2>
+    <ul>
+      <li>The command is one file and nothing else in the repo names it: no README, skill or other command. <cite><code>plugins/mk/commands/english-csv.md</code>; <code>grep -rn english-csv</code></cite></li>
+      <li>mk is at version 2.0.0. Removing the html-spec-init skill from mk bumped it from 1.6.8 to 2.0.0. <cite><code>plugins/mk/.claude-plugin/plugin.json</code>; commit 73b719d</cite></li>
+      <li>The other English commands (<code>english-braindump</code>, <code>english-check-command</code>) stay. <cite><code>plugins/mk/commands/</code></cite></li>
+    </ul>
+  </section>
+
+  <section id="out-of-scope">
+    <h2>Out of scope</h2>
+    <ul>
+      <li>The other English commands.</li>
+      <li>Older specs that name the command.</li>
+    </ul>
+  </section>
+
+  <section id="decisions">
+    <h2>Decision log</h2>
+
+    <spec-decision did="D1" round="1" from="Q1" topic="Version">
+      <p class="q">How is the mk version bumped (2.0.0 today)?</p>
+      <spec-option value="A" label="3.0.0" recommended chosen>Major, as when html-spec-init was removed (1.6.8 → 2.0.0): whoever loses the command sees it in the number.</spec-option>
+      <spec-option value="B" label="2.1.0">Minor: a smaller step, but removing a command breaks compatibility for its users.</spec-option>
+      <spec-option value="C" label="2.0.1">Patch: the smallest step, but it suggests a fix, not a removed feature.</spec-option>
+      <p class="why">Recommended option accepted: removing a command is a breaking change, and the repo already used a major bump for the same kind of change.</p>
+    </spec-decision>
+  </section>
+
+  <section id="prompt">
+    <h2>Prompt</h2>
+    <spec-prompt file=".agents/docs/specs/2026-12-02-remove-english-csv-command.html"></spec-prompt>
+  </section>
+
+</main>
+</body>
+</html>
