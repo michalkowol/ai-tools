@@ -295,7 +295,7 @@
         ...(undecided.length ? ['', 'Not decided (do not implement):', ...undecided.map((d) => `- ${d.summary}`)] : []),
         '',
         'When done, set the spec status to implemented in the file and in .agents/docs/INDEX.md.',
-        'For every deviation from a decision (set superseded-by="Dn" on the old one) and every choice you had to make that no decision covers, add <spec-decision did="Dn" after-implementation="YYYY-MM-DD"> (today\'s date) with <p class="q">, <p class="choice"> and <p class="why"> to the Decision log, and list these decisions in your answer.',
+        'For every deviation from a decision (set superseded-by="Dn" on the old one, or amended-by="Dn" on the old one and amends="Dm" on the new one when only a part changes) and every choice you had to make that no decision covers, add <spec-decision did="Dn" after-implementation="YYYY-MM-DD"> (today\'s date) with <p class="q">, <p class="choice"> and <p class="why"> to the Decision log, and list these decisions in your answer. Bug fixes and refactorings get no decision.',
         `After that, when a change in this session no longer matches the spec, do not edit the spec until asked (/html-spec Update ${file}): end your answer with one sentence saying the spec needs an update.`,
       ].join('\n');
     }
