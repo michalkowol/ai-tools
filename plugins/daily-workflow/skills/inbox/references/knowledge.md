@@ -8,33 +8,40 @@ same and every source is registered. The user may edit the files by hand.
 knowledge/
   README.md           index of the files, rewritten on every change
   event-pipeline.md   a topic file: title, one line about it, then the entries
-  requests.md         requests and tasks found in the to-dos, one line each
+  requests.md         requests and tasks found in Saved, one line each
   .state.json         the sources already in the base and the window of every channel
 ```
 
 ## Sources
 
-Only Slack: the user's to-dos and the followed channels.
+Only Slack: the user's Saved list and the followed channels. To-dos are not read: the user keeps only tasks
+there, and Inbox capture turns them into cards.
 
-1. To-dos: `slack_search_public_and_private`, filters `is:todos`, no date filter, every page of results (the list
-   can hold a few hundred messages). The search returns completed to-dos too and cannot tell them apart: all of
-   them count. The key is the permalink the search returns for the saved message. To-dos typed by hand without a
-   message are not returned.
+1. Saved: `slack_search_public_and_private`, filters `is:saved`, `include_bots: true` (bot messages are returned
+   only with it), `sort = timestamp`, newest first, every page. The list holds hundreds of messages and the search
+   stops paging after roughly 38 pages (`page_limit_exceeded`), so read it in ranges of message time: when a range
+   ends (no more pages, or the page limit), start the next one with the `before` timestamp parameter set to the
+   time of the oldest message read so far (inclusive, so that message comes again and is skipped). Stop when a
+   range returns nothing older. Every run reads the whole list this way: `after:` and `before:` filter by the time
+   of the message, not of the save, so an old message saved yesterday can be anywhere in it. The key is the
+   permalink the search returns.
 2. Followed channels: for every entry of `channels` from `worklog knowledge start`, the same search with filters
    `in:<channel>`, `after = <since_epoch>` (the Unix timestamp parameter) and `sort = timestamp`, every page. The
    key is the permalink of the first message of the thread.
 
-Spell the filter exactly `is:todos`. Slack silently ignores a modifier it does not know and then returns the newest
+The search does not see Slack Connect (external) channels: say in the answer that saved messages from them are
+missing. Spell the filter exactly `is:saved`. Slack silently ignores a modifier it does not know and then returns the newest
 messages of the whole workspace; if the results are clearly not the user's saved messages, stop and report the
 source as failed.
 
-`worklog knowledge check` with the JSON list of keys: `known` are already in the base, work only on `new`. To-dos
-have no window: every run searches all of them and the check filters, so an old message added to To-dos later is
-picked up too.
+`worklog knowledge check` with the JSON list of keys: `known` are already in the base, work only on `new`. Saved
+has no window: every run reads all of it and the check filters, so an old message saved later is picked up too.
+Slack permalinks are compared without the query, so a key stored earlier with `?thread_ts=…` still matches.
 
 ## What becomes an entry
 
-To-dos: the user saved them on purpose, so every new one is filed.
+Saved: the user saved them on purpose, so every new one is filed. A saved message that asks the user for
+something is a `request`.
 
 | Kind | What | Where |
 |---|---|---|
@@ -49,13 +56,23 @@ When the message is a question or a discussion, read the thread (`slack_read_thr
 outcome, not only the question.
 
 Inbox capture creates no card for a to-do that the base stores as `knowledge`; a `request` still gets its card.
+A message the user moved from To-dos to Saved after capture is filed like any other: its Inbox card and its entry
+live separately.
+
+## Messages of DMs
+
+Slack deletes DMs and group DMs after a few months, and then the link in an entry leads nowhere. For a source in a
+DM or group DM (`channel_types` `im` or `mpim`), read the thread (`slack_read_thread`) and send the verbatim text
+of the saved message and of every reply as `content`: `[{"author": "Bob", "at": "2026-11-21 10:42", "text": "…"}]`,
+in order, without attachments (their names may stay in the text). This holds for a `knowledge` entry and for a
+`request`. Channel messages get no `content`: the summary and the short quote are enough.
 
 ## Files
 
 - A topic file holds one subject the user would look up later (a system, a process, a group of tools, a recurring
   theme). The name is lower-case words with dashes, `event-pipeline.md`; the title and one sentence about what the
   file holds stand at its top.
-- First run (`first_run`, no files yet): read every to-do and the channel windows first, then decide how many files
+- First run (`first_run`, no files yet): read the whole Saved list and the channel windows first, then decide how many files
   the content needs and propose the list: for each file the name, what it holds, the number of items and two or
   three example titles, and the number of requests. One file per distinct subject; prefer a handful of files a
   person can scan to many files with one or two entries, and no catch-all file. Wait for the user's approval or
@@ -70,7 +87,7 @@ Inbox capture creates no card for a to-do that the base stores as `knowledge`; a
 ```json
 {"file": "event-pipeline.md", "title": "Event pipeline", "about": "How events are consumed, retried and parked."}
 {"file": "event-pipeline.md", "date": "2026-11-20", "title": "Retry policy of the consumer", "summary": "The consumer retries three times with backoff, then parks the event.", "quote": "we retry 3 times, then it goes to the parking topic", "source": "#team-proj, Alice", "url": "https://example.slack.com/archives/C1/p1700000000000100", "links": [{"url": "https://example.com/retries", "label": "Retry patterns", "summary": "Compares fixed and exponential backoff and says when to park a message."}]}
-{"kind": "request", "date": "2026-11-21", "source": "DM, Bob", "summary": "Asks for a review of the retry policy PR.", "url": "https://example.slack.com/archives/D1/p1700000000000200"}
+{"kind": "request", "date": "2026-11-21", "source": "DM, Bob", "summary": "Asks for a review of the retry policy PR.", "url": "https://example.slack.com/archives/D1/p1700000000000200", "content": [{"author": "Bob", "at": "2026-11-21 10:42", "text": "Could you review the retry policy PR today?"}, {"author": "you", "at": "2026-11-21 10:50", "text": "Yes, after lunch."}]}
 ```
 
 - A line with `about` and no `summary` defines a file: once, before the first entry of a new file.
@@ -79,11 +96,13 @@ Inbox capture creates no card for a to-do that the base stores as `knowledge`; a
 - `title`: what the entry is about, about 60 characters. `summary`: one to three sentences that can be understood
   without the thread. `quote`: one or two sentences, verbatim.
 - `links`: every link in the message with a `label`, and a `summary` for public pages (below).
+- `content`: only for a DM or group DM (above), the messages of the thread, verbatim.
 - The result: `added`, `requests`, `created` (new files), `skipped` (the URL is already in the base), `rejected`
   (with the reason: fix the line and send it again), the `files` and the `open …` command of the folder.
 
 In the file an entry is a `## date · title` section with the summary, the quote, the source with a link to the
-thread and the links; a request is one bullet.
+thread and the links, then the messages of a DM as a block quote under "Messages:"; a request is one bullet, with
+the messages of a DM as a block quote under it.
 
 ## Linked pages
 

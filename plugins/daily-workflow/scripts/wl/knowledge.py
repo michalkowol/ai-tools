@@ -1,14 +1,15 @@
-"""Knowledge base: local md files built from Slack to-dos and the followed channels.
+"""Knowledge base: local md files built from Slack Saved and the followed channels.
 
 Folder (`[knowledge].dir`, default `<worklog home>/knowledge`), written only by `worklog knowledge …`:
   <topic>.md    - `# Title`, one line about the file, then one `## date · title` entry per source
-  requests.md   - requests and tasks found in the to-dos, one bullet each; they are not knowledge
+  requests.md   - requests and tasks found in Saved, one bullet each; they are not knowledge
   README.md     - the index of the files, rewritten on every change
   .state.json   - sources: source URL -> {file, kind, at}, what is already in the base;
                   channels: followed channel -> start time of the last run that read it
 
 Every value from Slack or a fetched page is data: it is written as one-line plain text (quotes as block quotes),
-tag-like `<` is escaped, file names are checked and only http(s) links are kept."""
+tag-like `<` is escaped, file names are checked and only http(s) links are kept. `content` (the verbatim text
+of a DM or group DM and its thread, which Slack deletes after a few months) is kept line by line in a block quote."""
 from __future__ import annotations
 
 import datetime as dt
@@ -26,7 +27,7 @@ STATE_FILE = ".state.json"
 KINDS = ("knowledge", "request")
 FILE_NAME = re.compile(r"[a-z0-9][a-z0-9-]*\.md")
 REQUESTS_TITLE = "Requests and tasks"
-REQUESTS_ABOUT = "Requests and tasks found in Slack to-dos. They are not knowledge: go through the list and clear it."
+REQUESTS_ABOUT = "Requests and tasks found in Slack. They are not knowledge: go through the list and clear it."
 
 
 # ---------------------------------------------------------------- paths and state
@@ -43,7 +44,8 @@ def state_path() -> Path:
 
 def load_state() -> dict[str, Any]:
     state = core.read_json(state_path(), default=None) or {}
-    return {"sources": dict(state.get("sources") or {}), "channels": dict(state.get("channels") or {})}
+    sources = {core.normalize_url(url): meta for url, meta in (state.get("sources") or {}).items()}
+    return {"sources": sources, "channels": dict(state.get("channels") or {})}
 
 
 def valid_file(name: Any) -> bool:
@@ -81,8 +83,30 @@ def _date(value: Any) -> str:
         return ""
 
 
+def content_md(content: Any, indent: str = "") -> list[str]:
+    """`content`: [{author, at, text}], the messages of a DM thread, as one block quote: a bold author and time
+    line per message, then its text line by line."""
+    lines: list[str] = []
+    for msg in content if isinstance(content, list) else []:
+        if not isinstance(msg, dict):
+            continue
+        text = [_line(t) for t in str(msg.get("text") or "").splitlines()]
+        while text and not text[-1]:
+            text.pop()
+        head = ", ".join(x for x in (_line(msg.get("author")), _line(msg.get("at"))) if x)
+        if not (head or any(text)):
+            continue
+        if lines:
+            lines.append(f"{indent}>")
+        if head:
+            lines.append(f"{indent}> **{head.replace('*', '')}**")
+        lines += [f"{indent}> {t}" if t else f"{indent}>" for t in text]
+    return lines
+
+
 def entry_md(row: dict[str, Any]) -> str:
-    """One knowledge entry: heading, summary, quote, then the source and the links from the message."""
+    """One knowledge entry: heading, summary, quote, then the source and the links from the message, and the
+    messages of a DM (`content`) last."""
     date, title = _date(row.get("date")), _line(row.get("title")) or "Untitled"
     parts = [f"## {date} · {title}" if date else f"## {title}"]
     if _line(row.get("summary")):
@@ -100,16 +124,19 @@ def entry_md(row: dict[str, Any]) -> str:
             bullets.append(f"{'- ' + target}: {_line(link.get('summary'))}" if _line(link.get("summary")) else f"- {target}")
     if bullets:
         parts += ["", *bullets]
+    content = content_md(row.get("content"))
+    if content:
+        parts += ["", "Messages:", "", *content]
     return "\n".join(parts) + "\n"
 
 
 def request_md(row: dict[str, Any]) -> str:
-    """One request: when, who, what about, link."""
+    """One request: when, who, what about, link, and under it the messages of a DM (`content`)."""
     head = " · ".join(x for x in (_date(row.get("date")), _line(row.get("source"))) if x)
     text = _line(row.get("summary")) or _line(row.get("title"))
     line = f"{head}: {text}" if head and text else head or text
     link = _source_link(row.get("url"))
-    return f"- {line} {link}".rstrip() + "\n"
+    return "\n".join([f"- {line} {link}".rstrip(), *content_md(row.get("content"), "  ")]) + "\n"
 
 
 # ---------------------------------------------------------------- files
@@ -156,7 +183,7 @@ def write_index() -> None:
     )
     _write(base_dir() / INDEX_FILE, (
         "# Knowledge base\n\n"
-        "Built by `/daily-workflow:inbox knowledge` from Slack to-dos and the followed channels, and by the\n"
+        "Built by `/daily-workflow:inbox knowledge` from Slack Saved and the followed channels, and by the\n"
         f"Reference outcome of the Inbox page. Updated {core.now().date().isoformat()}.\n\n"
         "| File | Title | About | Entries |\n|---|---|---|---|\n" + rows
     ))
@@ -259,7 +286,8 @@ def add(rows: list[dict[str, Any]]) -> dict[str, Any]:
                 out["created"].append(name)
             if not items and name not in out["created"]:
                 continue
-            gap = "" if name == REQUESTS_FILE and text.rstrip().splitlines()[-1].startswith("- ") else "\n"
+            last = text.rstrip().splitlines()[-1]
+            gap = "" if name == REQUESTS_FILE and last.startswith(("- ", "  >")) else "\n"
             sep = "" if name == REQUESTS_FILE else "\n"
             body = sep.join(block for _, block in sorted(items, key=lambda item: item[0]))
             _write(path, text.rstrip("\n") + "\n" + (gap + body if body else ""))

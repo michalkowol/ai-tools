@@ -14,24 +14,30 @@ parameter, not the day filter) and `sort = timestamp`. Page through results unti
 3. Followed channels: for every channel in `[slack].channels`, filters `in:<channel>`. Keep only threads that ask
    the user something, need their decision, or are addressed to a group the user belongs to and nobody answered.
    Announcements and FYI posts are not inbox items.
-4. Slack To-dos: filters `is:todos after:<todos_after>`, without the `after` timestamp parameter: the to-dos whose
-   message is at most 30 days old, whatever the cursor says. Older to-dos stay in Slack; the `knowledge` mode
-   reads all of them.
+4. Slack To-dos: filters `is:todos after:<todos_after>` and `include_bots: true` (alerts and other bot messages
+   are returned only with it), without the `after` timestamp parameter: the to-dos whose message is at most 30
+   days old, whatever the cursor says. Older to-dos stay in Slack. Capture never reads Saved: the user keeps
+   material there, and only the `knowledge` mode reads it (`knowledge.md`).
 
 Before keeping a message from 1-3, open its thread once (`slack_read_thread`). Drop it when the user replied after
 it or added any reaction to it. Several messages in one thread make one candidate: the thread permalink is the key.
 
 To-dos (4):
 
-- Every to-do in the window is a candidate, also when it asks nothing of the user: an article, a recording or a
-  piece of information the user saved. Processing decides what it is.
-- The key is the permalink the search returns for the saved message. A to-do in a thread that is already a
-  candidate from 1-3 is the same candidate.
+- The user keeps only tasks in To-dos (something to do, or someone waiting on the user), so every to-do in the
+  window is a candidate. When one asks nothing of the user after all (an article, a piece of information),
+  processing still decides what it is.
+- The key is the permalink the search returns for the saved message. The registry compares Slack permalinks
+  without the query, so `?thread_ts=…` does not matter. A to-do in a thread that is already a candidate from 1-3
+  is the same candidate.
 - The search returns completed to-dos too and cannot filter by state. Drop a to-do only when its thread shows that
   the user already dealt with it (their later reply closes the ask).
 - Spell the filter exactly `is:todos`. Slack silently ignores a modifier it does not know and then returns the
   newest messages of the whole workspace; if the results are clearly not the user's saved messages, report the
   source as failed instead of capturing them. To-dos typed by hand without a message are not returned.
+- The search does not see Slack Connect (external) channels, so their to-dos are never captured. Every capture
+  that read To-dos adds `{"source": "Slack To-dos (Slack Connect)", "reason": "not visible to the API"}` to
+  `missing_sources` of the page JSON and says so in the answer.
 - `worklog inbox check` lists under `knowledge` the URLs that the knowledge base already stores as knowledge
   (`knowledge.md`): such a to-do gets no card. A to-do the base lists as a request still gets one.
 
@@ -85,6 +91,11 @@ One card per thread, PR or email.
     message by Bob, 2026-11-20` / `PR org/shop#412 by alice, waiting 26 h, 7 files (+120/−30)` (PRs always end with
     the size from `size`) / `Email from Carol <carol@…>, 2026-11-23 09:10`
   - a short verbatim quote (one or two sentences) of the ask; for a to-do that asks nothing, of what it says
+  - for a to-do in a DM or group DM instead of the quote: the messages (below)
   - the link again, and for a to-do the links from the message
+- Messages of a DM to-do: Slack deletes DMs and group DMs after a few months, and then the link leads nowhere. A
+  card made from a to-do in a DM or group DM keeps the verbatim text of the saved message and of every reply in its
+  thread (`slack_read_thread`), one paragraph per message: `Bob, 2026-11-21 10:42: <text>`. No attachments, only
+  their names. This is the one exception to "quote briefly".
 - A to-do that is not a request gets a title that names it instead of an action: "Article: retry patterns for event
   consumers", "Note: staging deploys are frozen until Monday".

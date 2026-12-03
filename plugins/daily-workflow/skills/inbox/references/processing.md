@@ -100,8 +100,9 @@ order in the file does not matter.
 - Project only from existing options, empty when nothing fits. The page shows it read-only; the user changes it
   through the note.
 - Agenda: `agenda` is the exact name of an Agenda card from `agenda_cards`, or empty when unsure.
-- Slack to-dos (source line `Slack to-do: …`) are one of three things. A request or a task gets a task outcome as
-  any other entry. Material the user wants to read or watch later is `reading`. Information to remember is
+- Slack to-dos (source line `Slack to-do: …`) are tasks: the user keeps material in Saved, which capture does not
+  read. A request or a task gets a task outcome as any other entry. A to-do that is material after all is one of
+  the two other things. Material the user wants to read or watch later is `reading`. Information to remember is
   `reference`. Other entries can be `reading` or `reference` too when they fit.
 - `reading` and `reference`: the title names the material or the information, it is not an action ("Retry patterns
   for event consumers", "Staging deploys are frozen until Monday"). No Estimate, priority, dates or project.
@@ -154,7 +155,9 @@ card. Look up the entry by `id` in the page JSON, ignore unknown ids.
   report that the page address is missing in the config.
 - `reference`: build one knowledge entry from the card and its source (format and the rules for threads and linked
   pages in `knowledge.md`): `file` from the line, `url` = the source URL, and for a file that does not exist yet a
-  file line first. Pipe it into `worklog knowledge add`, then move the Inbox card to Trash, also when `add` skipped
+  file line first. A source in a DM or group DM also gets `content`: the messages of its thread, read again with
+  `slack_read_thread`, or taken from the card body when Slack no longer has them. Pipe it into
+  `worklog knowledge add`, then move the Inbox card to Trash, also when `add` skipped
   the entry because the URL is already in the base. Empty `file` or a rejected entry: skip the card and report it.
 - `trash`: `notion-delete-pages` with `user_confirmed: true` (the pasted line is the user's explicit request); the page
   can be restored from Trash.

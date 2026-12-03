@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="html-spec" content="1">
+  <title>Inbox: Slack To-dos for tasks only, Saved for material</title>
+  <link rel="stylesheet" href="assets/style.css">
+  <script defer src="assets/global-components.js"></script>
+  <script defer src="assets/local-components.js"></script>
+</head>
+<body>
+<main>
+
+  <spec-header date="2026-12-03" status="implemented">
+    <h1>Inbox: Slack To-dos for tasks only, Saved for material</h1>
+    <p>Capture, processing and the <code>knowledge</code> mode of daily-workflow stop treating Slack To-dos as one mixed source: To-dos are tasks, Saved is material worth keeping.</p>
+  </spec-header>
+
+  <section id="context">
+    <h2>Context</h2>
+    <p>The user now uses two Slack lists on purpose: To-dos only for tasks (something to do or someone waiting on the user), Saved only for material (articles, recordings, explanations, decisions, PRs and tickets with content, also casual items worth keeping).</p>
+    <p>On 2026-12-03 the user cleaned up both lists by hand: 105 open and 641 completed to-dos moved to Saved, the rest was completed or cleared. To-dos is empty now and Saved holds about 750 messages. The plugin still treats Slack To-dos as one mixed source.</p>
+  </section>
+
+  <section id="facts">
+    <h2>Facts</h2>
+
+    <h3>The plugin today</h3>
+    <ul>
+      <li>Capture takes to-dos with the filter <code>is:todos after:&lt;todos_after&gt;</code>: messages from the last 30 days, whatever the cursor says. Every to-do is a candidate, also when it asks for nothing; processing decides what it is. <cite><code>skills/inbox/references/capture.md</code>, Slack 4; <code>scripts/wl/inbox.py</code> <code>TODOS_DAYS</code>, <code>start</code></cite></li>
+      <li>Capture drops a to-do only when its thread shows that the user already dealt with it. <cite><code>capture.md</code>, To-dos</cite></li>
+      <li>The key of a to-do is the permalink from the search. The registry compares URLs with their query and fragment, because Slack thread permalinks differ only there; it keeps them for 30 days. <cite><code>scripts/wl/core.py</code> <code>normalize_url</code>; <code>inbox.py</code> <code>REGISTRY_DAYS</code></cite></li>
+      <li><code>worklog inbox check</code> returns <code>known</code> (registry), <code>knowledge</code> (stored in the base as knowledge: the to-do gets no card) and <code>new</code>. <cite><code>inbox.py</code> <code>check</code>; <code>knowledge.py</code> <code>stored_as_knowledge</code></cite></li>
+      <li>Processing: a to-do is a task, <code>reading</code> (a bullet on the <code>[notion].reading_list</code> page, the card goes to Trash) or <code>reference</code> (an entry in a knowledge base file through <code>worklog knowledge add</code>, the card goes to Trash). <cite><code>skills/inbox/references/processing.md</code></cite></li>
+      <li>The <code>knowledge</code> mode reads every to-do (<code>is:todos</code>, no date, every page) and the followed channels since the last run. Every new to-do is filed: knowledge to a topic file, requests to <code>requests.md</code>. <cite><code>skills/inbox/references/knowledge.md</code>; <code>SKILL.md</code>, Knowledge</cite></li>
+      <li>Ground rule: "Slack to-dos are only read: never complete or clear one". The only change capture makes without approval is the <code>notion</code> label on an email that got a card. <cite><code>skills/inbox/SKILL.md</code>, Ground rules and Capture 5</cite></li>
+      <li>Morning also reads <code>is:todos after:&lt;since&gt;</code>, as candidates for Needs attention. <cite><code>skills/morning/references/sources.md</code>, Slack 4</cite></li>
+      <li><code>[slack]</code> in the config has only <code>channels</code> and <code>user_id</code>. The plugin uses no browser anywhere. <cite><code>config.example.toml</code>; <code>grep -rn playwright</code></cite></li>
+      <li>daily-workflow is at version 0.7.0. The tests of <code>worklog inbox</code> and <code>knowledge</code> are in <code>tests/test_worklog.py</code> (among them the to-do day filter and <code>check</code> with <code>knowledge</code>). <cite><code>.claude-plugin/plugin.json</code>; <code>tests/test_worklog.py</code></cite></li>
+      <li>The decisions of the spec that introduced to-dos (30 days, the <code>reading</code>/<code>reference</code> outcomes, the <code>knowledge</code> mode) are recorded there. <cite><code>.agents/docs/specs/2026-11-27-inbox-slack-todos-triage.html</code></cite></li>
+      <li>A knowledge base entry has a summary (1-3 sentences) and a verbatim quote (1-2 sentences); an Inbox card body has a short quote. Ground rule: "Quote only verbatim and briefly". <cite><code>knowledge.md</code>, Entry lines; <code>capture.md</code>, Card; <code>SKILL.md</code>, Ground rules</cite></li>
+      <li>DM messages are deleted from Slack after 3 or 5 months. <cite>the user's note on <a href="#D11">D11</a></cite></li>
+    </ul>
+
+    <h3>Slack API (tested on 2026-12-03, <code>slack_search_public_and_private</code>)</h3>
+    <ul>
+      <li><code>is:todos</code> returns open and completed to-dos mixed, with no state. Of the 20 newest, 8 were already completed, and two such to-dos became Inbox cards. <cite>the user's test</cite></li>
+      <li><code>is:saved</code> returns only what is in Saved right now; a new save and a removal show at once. A message is either in To-dos or in Saved: "Move to saved" removes it from <code>is:todos</code>. <cite>the user's test</cite></li>
+      <li>Neither filter sees Slack Connect (external) channels, not even by keyword. <cite>the user's test: 3 to-dos and 1 saved message in a shared channel</cite></li>
+      <li>Bot messages (e.g. alerts) come back only with <code>include_bots: true</code>. <cite>the user's test</cite></li>
+      <li>The search stops paging (<code>page_limit_exceeded</code> around page 38 of 20 results), so a large Saved list cannot be read with one query. <cite>the user's test</cite></li>
+      <li>The connector has no operation to read the state of a to-do or to change To-dos or Saved. <cite>the tool list of the Slack connector</cite></li>
+    </ul>
+
+    <h3>Browser (Playwright MCP on the host, logged in to Slack)</h3>
+    <ul>
+      <li>The view <code>https://app.slack.com/client/&lt;team id&gt;/to-dos</code> splits To-dos into the sections "In progress" (class <code>inProgressSection__…</code>) and "Completed"; the section headers are buttons with <code>aria-label</code> <code>In progress, N</code> and <code>Completed, N</code>. <cite>the user's test</cite></li>
+      <li>A row is <code>[role=listitem]</code> with <code>id="&lt;channel id&gt;-&lt;message ts&gt;_&lt;n&gt;"</code>; items typed by hand or files have other ids. The permalink is <code>https://&lt;workspace&gt;.slack.com/archives/&lt;channel&gt;/p&lt;ts without the dot&gt;</code>. <cite>the user's test</cite></li>
+      <li>Row actions: Mark complete (or Mark incomplete), Add reminder, Clear, More actions; the "⋮" menu has Move to saved, Open in Home, Open in split view, Open in new window and Clear. <cite>the user's test</cite></li>
+      <li>The list is virtualised: reading it needs scrolling <code>[data-qa="later_todos_list_scroller"]</code>. <cite>the user's test</cite></li>
+      <li>The browser sees Slack Connect channels, bot messages and the real In progress / Completed state. The Saved view was not tested. <cite>the user's test</cite></li>
+      <li>The Playwright host is not always available: in this session the <code>playwright-host</code> server did not connect (ECONNREFUSED). <cite>MCP state in the session of 2026-12-03</cite></li>
+    </ul>
+  </section>
+
+  <section id="out-of-scope">
+    <h2>Out of scope</h2>
+    <ul>
+      <li>Moving entries already stored in the knowledge base and lines in <code>requests.md</code>.</li>
+      <li>The manual clean-up of To-dos and Saved (done by the user on 2026-12-03).</li>
+      <li>Sources other than Slack.</li>
+    </ul>
+  </section>
+
+  <section id="decisions">
+    <h2>Decision log</h2>
+
+    <spec-decision did="D1" round="1" from="Q1" topic="Capture">
+      <p class="q">Where does capture take tasks from To-dos from?</p>
+      <spec-option value="A" label="Browser, API as fallback" recommended>When the Playwright host is up and logged in, capture reads only the "In progress" section of the To-dos view. Otherwise <code>is:todos</code> with <code>include_bots: true</code>, as today. No completed to-dos, with Slack Connect and bots, but two paths to maintain.</spec-option>
+      <spec-option value="B" chosen label="API only">Stays <code>is:todos</code>, <code>include_bots: true</code> is added. Completed to-dos still become cards (today 8 of the 20 newest), and Slack Connect is not visible. The fewest changes.</spec-option>
+      <spec-option value="C" label="Browser only">Capture reads only the To-dos view. Without the Playwright host the source goes to <code>missing_sources</code> and no to-dos are captured. One path, but capture depends on a logged-in browser.</spec-option>
+      <p class="why">Capture stays with <code>is:todos</code> plus <code>include_bots: true</code>, without the browser. Completed to-dos can still become cards and Slack Connect is not visible; in return capture does not depend on the Playwright host.</p>
+    </spec-decision>
+
+    <spec-decision did="D2" round="1" from="Q2" topic="Capture" outcome="dropped">
+      <p class="q">Which to-dos from "In progress" does capture take?</p>
+      <spec-option value="A" label="All open ones" recommended>The "In progress" section is exactly the task list, so capture takes every open to-do whatever the age of the message. The registry and the Notion query drop those that already have a card. Old messages added to To-dos today reach the Inbox too.</spec-option>
+      <spec-option value="B" label="The last 30 days, as today">The same message age limit as in the API. Both paths behave the same, but an old message added to To-dos today does not reach the Inbox.</spec-option>
+      <p class="why">The question was about the browser path, which is not built (<a href="#D1">D1</a>). To-dos stay with the 30-day limit of today.</p>
+    </spec-decision>
+
+    <spec-decision did="D3" round="1" from="Q3" topic="Capture">
+      <p class="q">What to report when the API captures to-dos and Slack Connect may be missing?</p>
+      <spec-option value="A" chosen label="An entry in missing_sources" recommended>Every capture through the API adds <code>{"source": "Slack To-dos (Slack Connect)", "reason": "not visible to the API"}</code>, so the Inbox page and the answer say that some to-dos may have been missed.</spec-option>
+      <spec-option value="B" label="One sentence in the answer">No entry on the page, only a short remark in the answer after capture.</spec-option>
+      <spec-option value="C" label="Nothing">The limit is described in the README and not repeated on every run.</spec-option>
+      <p class="why">Recommended option accepted: every capture through the API records in <code>missing_sources</code> that to-dos from Slack Connect may have been missed.</p>
+    </spec-decision>
+
+    <spec-decision did="D4" round="1" from="Q4" topic="Saved">
+      <p class="q">Does capture read Saved?</p>
+      <spec-option value="A" chosen label="No, Saved only for knowledge" recommended>Capture reads only To-dos, so the Inbox is tasks. Saved goes to the knowledge base in the <code>knowledge</code> mode; articles and recordings are material there with a summary of the page (as to-dos today). The reading list in Notion gets nothing from Saved.</spec-option>
+      <spec-option value="B" label="Yes, new saves as cards">Capture also takes new messages from Saved and makes Inbox cards of them, and processing proposes only <code>reading</code> or <code>reference</code> for them. Articles reach the reading list, but every save is one more card to go through.</spec-option>
+      <spec-option value="C" label="Yes, without cards">Capture reads new messages from Saved and files them in the knowledge base right away, without a card and without asking. Fast, but nothing is reviewed on the Inbox page.</spec-option>
+      <p class="why">Recommended option accepted: the Inbox holds tasks from To-dos, Saved goes only to the knowledge base in the <code>knowledge</code> mode.</p>
+    </spec-decision>
+
+    <spec-decision did="D5" round="1" from="Q5" topic="Saved" outcome="dropped">
+      <p class="q">Which outcomes can a card from Saved get?</p>
+      <spec-option value="A" label="Only reading and reference" recommended>Processing proposes <code>reading</code> or <code>reference</code>; the user can pick a task outcome by hand on the page.</spec-option>
+      <spec-option value="B" label="Any outcome">A card from Saved is like any other; the AI may also propose a task.</spec-option>
+      <p class="why">Capture does not read Saved (<a href="#D4">D4</a>), so there are no cards from Saved.</p>
+    </spec-decision>
+
+    <spec-decision did="D6" round="1" from="Q6" topic="Knowledge">
+      <p class="q">Where does the knowledge mode take Slack messages from?</p>
+      <spec-option value="A" chosen label="Saved and channels" recommended>The source of material is <code>is:saved</code> (with <code>include_bots: true</code>) plus the channels in <code>[slack].channels</code>. To-dos are tasks, so they are not read. Entries already in the base stay.</spec-option>
+      <spec-option value="B" label="Saved, To-dos and channels">As A, but To-dos are still read. Nothing is lost when someone saves material in To-dos, but tasks (to <code>requests.md</code>) and completed to-dos reach the base too.</spec-option>
+      <p class="why">Recommended option accepted: knowledge reads <code>is:saved</code> with <code>include_bots: true</code> and the followed channels; To-dos are no longer read.</p>
+    </spec-decision>
+
+    <spec-decision did="D7" round="1" from="Q7" topic="Knowledge">
+      <p class="q">What about a message in Saved that is a request or a task?</p>
+      <spec-option value="A" chosen label="A line in requests.md" recommended>As with to-dos today: the request goes to <code>requests.md</code> so that it is not lost. The list gets new lines only from Saved.</spec-option>
+      <spec-option value="B" label="Skip it">Saved holds no tasks by definition; a request in Saved is skipped and counted in the answer. <code>requests.md</code> keeps its existing lines.</spec-option>
+      <p class="why">Recommended option accepted: a request found in Saved goes to <code>requests.md</code> so that it is not lost.</p>
+    </spec-decision>
+
+    <spec-decision did="D8" round="1" from="Q8" topic="Knowledge" amended-by="D21">
+      <p class="q">How to read the whole Saved list despite the search page limit?</p>
+      <spec-option value="A" chosen label="Ranges of message dates" recommended>Every run reads the whole Saved list in ranges (e.g. by month, <code>is:saved after:… before:…</code>), each below the page limit, and <code>worklog knowledge check</code> drops the known ones. It also catches old messages saved later, at the cost of a few dozen calls per run.</spec-option>
+      <spec-option value="B" label="A cursor on the message date">The first run reads in ranges, later runs only messages newer than the previous run. Fast, but an old message saved later never reaches the base.</spec-option>
+      <spec-option value="C" label="The Saved view in the browser">Reading the Saved list in the browser, scrolling to the first known message. Sees Slack Connect, but this view was not tested, and without the Playwright host ranges as in A are needed.</spec-option>
+      <p class="why">Recommended option accepted: every run reads the whole Saved list in ranges of message dates below the page limit, and <code>worklog knowledge check</code> drops the known ones.</p>
+    </spec-decision>
+
+    <spec-decision did="D9" round="1" from="Q9" topic="Rules">
+      <p class="q">May the plugin change To-dos and Saved in Slack?</p>
+      <spec-option value="A" chosen label="No, read only" recommended>The rule stays without exceptions. After the card is processed the to-do stays in "In progress", so it comes back on every capture and is dropped by the registry and Notion; the user cleans To-dos up by hand.</spec-option>
+      <spec-option value="B" label="After an approved apply line">When an apply line takes a card out of the Inbox (any outcome but Keep), apply changes the to-do the card came from in the browser. The pasted prompt is the consent, as for Trash. To-dos stays clean, but the plugin clicks in Slack for the first time.</spec-option>
+      <spec-option value="C" label="Already at capture">When capture creates a card, it marks the to-do as complete, like the <code>notion</code> label in Gmail. To-dos is empty at once, but without any consent for the card.</spec-option>
+      <p class="why">Recommended option accepted: the plugin only reads To-dos and Saved; the user cleans the lists up by hand.</p>
+    </spec-decision>
+
+    <spec-decision did="D10" round="1" from="Q10" topic="Rules" outcome="dropped">
+      <p class="q">What exactly happens to the to-do?</p>
+      <spec-option value="A" label="Mark complete" recommended>Always only "Mark complete": the to-do moves to "Completed" and can be restored with "Mark incomplete". Nothing but that one to-do changes.</spec-option>
+      <spec-option value="B" label="Move to saved for material">The <code>reading</code> and <code>reference</code> outcomes move the to-do to Saved, any other outcome does "Mark complete". Saved then also collects material from the Inbox.</spec-option>
+      <spec-option value="C" label="Clear">The to-do is removed from the list. The cleanest, but it cannot be restored with one click.</spec-option>
+      <p class="why">The plugin does not change To-dos (<a href="#D9">D9</a>).</p>
+    </spec-decision>
+
+    <spec-decision did="D11" round="1" from="Q11" topic="Registry">
+      <p class="q">What key does a to-do have in the registry and the knowledge base?</p>
+      <spec-option value="A" chosen label="Permalink without the query" recommended>For <code>…slack.com/archives/…</code> URLs the registry and the knowledge base compare the channel and <code>p&lt;ts&gt;</code>, without the query. Both sources give the same key, and entries already stored with <code>thread_ts</code> still match.</spec-option>
+      <spec-option value="B" label="Permalink from the API">For every row the browser asks the API for the permalink (a search by channel and time). The key as today, but one more call per to-do.</spec-option>
+      <p class="note">Remember to store the content if they are DMs, because after some time (3 or 5 months) they are deleted.</p>
+      <p class="why">Recommended option accepted: for <code>…slack.com/archives/…</code> URLs the registry and the knowledge base compare the channel and <code>p&lt;ts&gt;</code> without the query. The note adds a requirement: DM messages disappear after a few months, so their content has to be stored, not only the link; the details are in the round 2 questions.</p>
+    </spec-decision>
+
+    <spec-decision did="D12" round="1" from="Q12" topic="Registry">
+      <p class="q">What about an Inbox card whose message the user moved from To-dos to Saved?</p>
+      <spec-option value="A" chosen label="Nothing, separate" recommended>The card lives in Notion like any other, and the <code>knowledge</code> mode files the message from Saved in the knowledge base. The same permalink can be a card and an entry in the base.</spec-option>
+      <spec-option value="B" label="Knowledge skips such messages">A message in Saved that already has a card (Inbox registry) does not reach the knowledge base. No duplicate, but material moved to Saved after capture does not reach the base.</spec-option>
+      <spec-option value="C" label="Processing proposes reference">When processing a card whose source is in Saved, the AI proposes <code>reference</code>. Needs a Saved check for every card from Slack.</spec-option>
+      <p class="why">Recommended option accepted: the card and the knowledge base entry live separately, the same permalink can be both.</p>
+    </spec-decision>
+
+    <spec-decision did="D13" round="1" from="Q13" topic="Config" outcome="dropped">
+      <p class="q">How does the browser know which Slack to open?</p>
+      <spec-option value="A" label="[slack].team_id and workspace_url" recommended>Two optional fields in <code>config.toml</code>. An empty <code>team_id</code> turns the browser path off. Explicit, but they have to be filled in once.</spec-option>
+      <spec-option value="B" label="From the API permalinks">The workspace URL from the search permalinks, the team id from the address after opening <code>app.slack.com/client</code>. No config, but guessing with several workspaces.</spec-option>
+      <p class="why">The question was about the browser path, which is not built (<a href="#D1">D1</a>).</p>
+    </spec-decision>
+
+    <spec-decision did="D14" round="1" from="Q14" topic="Config" outcome="dropped">
+      <p class="q">How to tell that the Playwright host is not logged in?</p>
+      <spec-option value="A" label="No list within a few seconds" recommended>If <code>[data-qa="later_todos_list_scroller"]</code> does not appear after opening the To-dos view (e.g. within 15 s) or the address redirects to the sign-in, the browser path is skipped and recorded in <code>missing_sources</code>.</spec-option>
+      <spec-option value="B" label="Ask and wait">Capture asks the user to sign in on the host and waits for the answer. More precise, but capture no longer runs without stops.</spec-option>
+      <p class="why">The question was about the browser path, which is not built (<a href="#D1">D1</a>).</p>
+    </spec-decision>
+
+    <spec-decision did="D15" round="1" from="Q15" topic="Morning">
+      <p class="q">What about to-dos in Morning?</p>
+      <spec-option value="A" chosen label="No change" recommended>Morning takes only fresh to-dos and checks the thread, so completed to-dos rarely get through. It does not depend on the browser.</spec-option>
+      <spec-option value="B" label="The same source as capture">Morning uses the same path as capture (browser or API), with the same day filter.</spec-option>
+      <spec-option value="C" label="No to-dos">Morning stops reading To-dos; tasks reach the plan through the cards from the Inbox.</spec-option>
+      <p class="why">Recommended option accepted: Morning keeps reading fresh to-dos through <code>is:todos</code>.</p>
+    </spec-decision>
+
+    <spec-decision did="D16" round="1" from="Q16" topic="Version">
+      <p class="q">How is the daily-workflow version bumped (0.7.0 today)?</p>
+      <spec-option value="A" chosen label="0.8.0" recommended>Minor: new sources and changed behaviour of capture and knowledge, the plugin is before 1.0.</spec-option>
+      <spec-option value="B" label="1.0.0">Major: what reaches the Inbox and the knowledge base changes.</spec-option>
+      <spec-option value="C" label="0.7.1">Patch: the smallest step, but it suggests a fix.</spec-option>
+      <p class="why">Recommended option accepted: minor, the plugin is before 1.0.</p>
+    </spec-decision>
+
+    <spec-decision did="D17" round="2" from="Q17" topic="Retention">
+      <p class="q">Which messages get their content stored, because they may disappear from Slack?</p>
+      <spec-option value="A" chosen label="DMs and group DMs" recommended>The full content only for <code>im</code> and <code>mpim</code>. Channels keep the summary and the short quote, as today.</spec-option>
+      <spec-option value="B" label="Every Slack message">The full content from channels too. Nothing depends on retention, but the files of the base grow several times.</spec-option>
+      <p class="why">Recommended option accepted: only DMs and group DMs are deleted after a few months (note on <a href="#D11">D11</a>), so only they get the full content.</p>
+    </spec-decision>
+
+    <spec-decision did="D18" round="2" from="Q18" topic="Retention">
+      <p class="q">Where is the content of such a message stored?</p>
+      <spec-option value="A" chosen label="In the knowledge base entry" recommended>An entry from Saved (and the <code>reference</code> outcome in the Inbox) gets the content of the message next to the summary. The base is local, so the content does not leave the Worklog.</spec-option>
+      <spec-option value="B" chosen label="In the requests.md line" recommended>A request from a DM (<a href="#D7">D7</a>) gets the content under its line, so it can be done after the message is gone.</spec-option>
+      <spec-option value="C" chosen label="In the Inbox card body">A card from a to-do in a DM gets the content in its body instead of the short quote. The content then reaches Notion.</spec-option>
+      <p class="why">All three places: a DM message that the user kept or that became a card stays readable after Slack deletes it, wherever it ended up. The Inbox card body is in Notion, so the content leaves the local Worklog there.</p>
+    </spec-decision>
+
+    <spec-decision did="D19" round="2" from="Q19" topic="Retention">
+      <p class="q">How much content is stored?</p>
+      <spec-option value="A" chosen label="The message and the thread replies" recommended>The verbatim text of the saved message and of the thread under it (author, time, text), without attachments. A question without its answer loses its meaning, so the thread too.</spec-option>
+      <spec-option value="B" label="Only the saved message">The verbatim text of one message. Less, but the answer in the thread is lost with the DM.</spec-option>
+      <spec-option value="C" label="A longer summary">No verbatim text, only a summary that can be understood without the thread, plus the quote as today.</spec-option>
+      <p class="why">Recommended option accepted: the verbatim message and its thread replies (author, time, text), without attachments. This is an exception to "Quote only verbatim and briefly" for DMs and group DMs.</p>
+    </spec-decision>
+
+    <spec-decision did="D20" after-implementation="2026-12-03" topic="Registry">
+      <p class="q">Which URLs are keyed without the query, and what about keys stored before?</p>
+      <p class="choice">Every Slack message permalink (<code>slack.com</code> or <code>*.slack.com</code>, path <code>/archives/…</code>) loses its query and fragment in <code>core.normalize_url</code>, whatever the source: the to-dos, DMs, mentions and channels of capture and the entries of the knowledge base. Other URLs keep their query and fragment (Gmail threads). The registry and the knowledge base state normalize their stored keys again when they are loaded.</p>
+      <p class="why"><code>p&lt;ts&gt;</code> already names one message in every source, so one rule is simpler than a rule for to-dos only. Normalizing on load lets keys stored with <code>thread_ts</code> match without a migration; in the user's base 6 of 1007 keys turned out to be the same message stored twice.</p>
+    </spec-decision>
+
+    <spec-decision did="D21" after-implementation="2026-12-03" topic="Knowledge" amends="D8">
+      <p class="q">How are the ranges of message dates chosen?</p>
+      <p class="choice">Newest first (<code>sort = timestamp</code>), every page; when a range ends (no more pages or the page limit), the next one starts with the <code>before</code> timestamp parameter set to the time of the oldest message read so far (inclusive, the repeated message is skipped). The run stops when a range returns nothing older. No fixed months.</p>
+      <p class="why">The search takes <code>before</code> as a Unix timestamp, so ranges can follow the data instead of the calendar: no need to know the oldest save, and a busy month cannot exceed the page limit.</p>
+    </spec-decision>
+
+    <spec-decision did="D22" after-implementation="2026-12-03" topic="Retention">
+      <p class="q">What do the stored messages of a DM look like?</p>
+      <p class="choice">A knowledge line gets <code>content</code>: <code>[{"author", "at", "text"}]</code> in thread order. A topic entry shows it last, under "Messages:", as a block quote with a bold "author, time" line per message and the text line by line; a request shows the same block quote indented under its bullet. An Inbox card body gets one paragraph per message, <code>Bob, 2026-11-21 10:42: &lt;text&gt;</code>, instead of the short quote. Attachments are left out, only their names may stay in the text. The <code>reference</code> outcome reads the thread again, or takes the messages from the card body when Slack no longer has them.</p>
+      <p class="why"><a href="#D18">D18</a> and <a href="#D19">D19</a> said where and how much, not the format. One field keeps the text plain and escaped like the rest of the base, and the card body is the last copy when a DM is gone before the card is processed.</p>
+    </spec-decision>
+
+    <spec-decision did="D23" after-implementation="2026-12-03" topic="Knowledge">
+      <p class="q">What does the knowledge mode say about Slack Connect?</p>
+      <p class="choice">The answer after a run says that saved messages from Slack Connect channels are missing. There is no page, so there is no <code>missing_sources</code> entry.</p>
+      <p class="why"><a href="#D3">D3</a> covered capture only; <code>is:saved</code> has the same blind spot.</p>
+    </spec-decision>
+  </section>
+
+  <section id="prompt">
+    <h2>Prompt</h2>
+    <spec-prompt file=".agents/docs/specs/2026-12-03-inbox-slack-todos-saved-split.html"></spec-prompt>
+  </section>
+
+</main>
+</body>
+</html>

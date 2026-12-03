@@ -11,7 +11,7 @@ Personal Claude Code plugin with three parts that share one local Worklog:
   own PRs that need action and important email into the Notion GTD Inbox, then renders the whole Inbox as an HTML
   page that shows one entry at a time with the AI proposal already chosen. PRs under 10 changed files waiting for review get no card:
   a recurring code review card in Notion covers them. `/daily-workflow:inbox knowledge` keeps a local knowledge
-  base: md files built from every Slack to-do and from the followed channels.
+  base: md files built from Slack Saved and from the followed channels.
 
 ## Setup
 
@@ -62,20 +62,23 @@ proposal; `j` / `→` accepts it and moves on, so only change what is wrong: cli
 After the last entry the summary holds the prompt to paste into the session. Progress survives a page reload.
 Capture creates new Inbox cards without asking. Every other Notion change comes from the pasted prompt.
 
-Slack to-dos: capture takes the to-dos whose message is at most 30 days old (the search is `is:todos`; Slack has no
-API for them, so completed ones cannot be told apart and to-dos typed by hand are not found). On the page a to-do
-is a task like any other entry, or one of two outcomes with nothing to do: "Reading list" appends a bullet with the
+Slack To-dos and Saved: keep tasks in To-dos and material in Saved. Capture takes the to-dos whose message is at
+most 30 days old (the search is `is:todos`; Slack has no API for them, so completed ones cannot be told apart,
+to-dos typed by hand are not found and to-dos in Slack Connect channels are not visible, which every capture
+reports). Saved is never captured. On the page a to-do is a task like any other entry, or one of two outcomes with nothing to do: "Reading list" appends a bullet with the
 link to one Notion page, "Reference" appends an entry to a file of the knowledge base. Both move the Inbox card to
 Trash. Nothing is ever changed in Slack.
 
 The knowledge base (`open ~/.ai/worklog/knowledge`) is a folder of md files: topic files with one entry per
 source (date, summary, a short quote, the source and its links, with a summary of public pages behind them) and
-`requests.md`, a list of the requests and tasks found in the to-dos. `/daily-workflow:inbox knowledge` reads every
-to-do and the followed channels (`[slack].channels`: the last 30 days the first time, or the number of days given,
+`requests.md`, a list of the requests and tasks found in Saved. `/daily-workflow:inbox knowledge` reads the whole
+Saved list (in ranges of message time, because the search stops paging after a few hundred results) and the
+followed channels (`[slack].channels`: the last 30 days the first time, or the number of days given,
 then only what is new), proposes the list of files on the first run and waits for your approval, and later adds
 only what is not in the base yet; it asks before it creates a new file. Summaries are in English, quotes in the
-original. Links to company systems are never fetched. Capture creates no card for a to-do the base already holds
-as knowledge.
+original. Slack deletes DMs after a few months, so an entry, a request or an Inbox card from a DM keeps the
+verbatim text of its thread. Links to company systems are never fetched. Capture creates no card for a to-do the
+base already holds as knowledge.
 
 ## Worklog layout
 

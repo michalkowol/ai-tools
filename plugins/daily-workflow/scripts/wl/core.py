@@ -273,14 +273,18 @@ def truncate(text: str | None, limit: int) -> str:
 
 
 def normalize_url(url: str) -> str:
-    """Registry key: no trailing slash, lower-case scheme and host. Query and fragment stay: Slack thread
-    permalinks and Gmail thread URLs differ only there."""
+    """Registry key: no trailing slash, lower-case scheme and host. Query and fragment stay (Gmail thread URLs
+    differ only there), except for a Slack message permalink: `…slack.com/archives/<channel>/p<ts>` names one
+    message, so `?thread_ts=…` is dropped and the search and the message link give the same key."""
     url = (url or "").strip()
     parts = urlsplit(url)
     if not parts.scheme:
         return url
+    host = parts.netloc.lower()
     path = parts.path.rstrip("/") or parts.path
-    return urlunsplit((parts.scheme.lower(), parts.netloc.lower(), path, parts.query, parts.fragment))
+    if (host == "slack.com" or host.endswith(".slack.com")) and path.startswith("/archives/"):
+        return urlunsplit((parts.scheme.lower(), host, path, "", ""))
+    return urlunsplit((parts.scheme.lower(), host, path, parts.query, parts.fragment))
 
 
 JIRA_KEY = re.compile(r"\b([A-Z][A-Z0-9]{1,9}-\d+)\b")

@@ -637,8 +637,31 @@ class InboxTest(WorklogTestCase):
             "https://team.slack.com/archives/C1/p1?thread_ts=9.9",
             "https://mail.google.com/mail/u/0/#all/abc",
         ])).stdout)
-        self.assertEqual(checked["known"], ["https://github.com/org/shop/pull/412"])
-        self.assertEqual(len(checked["new"]), 2)
+        self.assertEqual(checked["known"], ["https://github.com/org/shop/pull/412",
+                                            "https://team.slack.com/archives/C1/p1?thread_ts=9.9"])
+        self.assertEqual(checked["new"], ["https://mail.google.com/mail/u/0/#all/abc"])
+
+    def test_slack_permalinks_are_keyed_without_the_query(self):
+        self.assertEqual(core.normalize_url("https://Team.slack.com/archives/C1/p17/?thread_ts=1.2&cid=C1"),
+                         "https://team.slack.com/archives/C1/p17")
+        self.assertEqual(core.normalize_url("https://mail.google.com/mail/u/0/#all/abc"),
+                         "https://mail.google.com/mail/u/0#all/abc")
+        self.assertEqual(core.normalize_url("https://example.com/a?x=1"), "https://example.com/a?x=1")
+
+    def test_keys_stored_with_thread_ts_still_match(self):
+        core.ensure_home()
+        stamp = core.now().isoformat(timespec="seconds")
+        inbox.state_path().parent.mkdir(parents=True, exist_ok=True)
+        inbox.state_path().write_text(json.dumps(
+            {"cursor": "", "seen": {"https://team.slack.com/archives/C1/p5?thread_ts=4.0": stamp}}))
+        knowledge.state_path().parent.mkdir(parents=True, exist_ok=True)
+        knowledge.state_path().write_text(json.dumps({"sources": {
+            "https://team.slack.com/archives/C1/p6?thread_ts=4.0": {"file": "a.md", "kind": "knowledge", "at": stamp}}}))
+        checked = inbox.check(["https://team.slack.com/archives/C1/p5", "https://team.slack.com/archives/C1/p6"])
+        self.assertEqual(checked["known"], ["https://team.slack.com/archives/C1/p5"])
+        self.assertEqual(checked["knowledge"], ["https://team.slack.com/archives/C1/p6"])
+        self.assertEqual(knowledge.check(["https://team.slack.com/archives/C1/p6"])["known"],
+                         ["https://team.slack.com/archives/C1/p6"])
 
     def test_record_without_cursor_keeps_window(self):
         self.run_cli("inbox", "record", "--cursor", "2026-11-23T09:30:00+01:00", stdin="[]")
@@ -859,6 +882,27 @@ class KnowledgeTest(WorklogTestCase):
         week = json.loads(self.run_cli("knowledge", "start", "--days", "7").stdout)
         self.assertTrue(week["channels"][0]["since"].startswith((core.now().date() - dt.timedelta(days=7)).isoformat()))
         self.assertEqual(week["channels"][0]["since_epoch"], int(core.parse_ts(week["channels"][0]["since"]).timestamp()))
+
+    def test_messages_of_a_dm_are_kept_verbatim(self):
+        content = [{"author": "Bob", "at": "2026-11-21 10:42", "text": "Could you check <b>this</b>?\n\n# not a heading"},
+                   {"author": "you", "at": "2026-11-21 10:50", "text": "Yes, after lunch."}]
+        out = knowledge.add([
+            {"file": "event-pipeline.md", "title": "Retry policy", "summary": "Three retries.",
+             "url": "https://team.slack.com/archives/D1/p1", "content": content},
+            {"kind": "request", "summary": "Asks for a check.", "url": "https://team.slack.com/archives/D1/p2",
+             "source": "DM, Bob", "content": content},
+            {"kind": "request", "summary": "Asks for a review.", "url": "https://team.slack.com/archives/D1/p3"},
+        ])
+        self.assertEqual((out["added"], out["requests"]), (1, 2))
+        topic = (self.home / "knowledge" / "event-pipeline.md").read_text()
+        self.assertIn("Messages:\n\n> **Bob, 2026-11-21 10:42**\n> Could you check &lt;b>this&lt;/b>?\n>\n"
+                      "> # not a heading\n>\n> **you, 2026-11-21 10:50**\n> Yes, after lunch.\n", topic)
+        requests = (self.home / "knowledge" / "requests.md").read_text()
+        self.assertIn("- DM, Bob: Asks for a check. [thread](https://team.slack.com/archives/D1/p2)\n"
+                      "  > **Bob, 2026-11-21 10:42**\n", requests)
+        self.assertIn("  > Yes, after lunch.\n- Asks for a review.", requests)
+        listed = {f["file"]: f["entries"] for f in knowledge.files()}
+        self.assertEqual(listed, {"event-pipeline.md": 1, "requests.md": 2})
 
     def test_record_moves_only_the_channels_that_were_read(self):
         out = self.run_cli("knowledge", "record", "--cursor", "2026-11-27T09:00:00+01:00", "#team-proj")

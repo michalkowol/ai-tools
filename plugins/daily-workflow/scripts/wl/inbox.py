@@ -46,7 +46,11 @@ normalize_url = core.normalize_url
 
 def load_state() -> dict[str, Any]:
     state = core.read_json(state_path(), default=None) or {}
-    return {"cursor": state.get("cursor") or "", "seen": dict(state.get("seen") or {})}
+    seen: dict[str, str] = {}
+    for url, ts in (state.get("seen") or {}).items():  # keys stored before a change of normalize_url still match
+        key = normalize_url(url)
+        seen[key] = max(seen.get(key, ""), str(ts or ""))
+    return {"cursor": state.get("cursor") or "", "seen": seen}
 
 
 def prune(seen: dict[str, str], now: dt.datetime) -> dict[str, str]:
@@ -84,7 +88,7 @@ def start() -> dict[str, Any]:
 
 def check(urls: list[str]) -> dict[str, list[str]]:
     """`known`: captured in the last REGISTRY_DAYS days. `knowledge`: not captured, but stored as knowledge in the
-    knowledge base, so a to-do with that URL needs no card. `new`: the rest."""
+    knowledge base, so a to-do with that URL needs no card. A Slack permalink matches with or without `thread_ts`. `new`: the rest."""
     seen = prune(load_state()["seen"], core.now())
     stored = knowledge.stored_as_knowledge()
     new, known, filed = [], [], []
