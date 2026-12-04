@@ -534,7 +534,7 @@ def cmd_write(prepared_json):
             sys.exit(6)
         did = col.decks.id(DECK)  # creates the deck when it does not exist
         have = deck_words(lambda sql, args=(): col.db.all(sql, *args), did)
-        added, skipped, new_cards = [], list(data.get("skipped", [])), []
+        added, skipped = [], list(data.get("skipped", []))
         for n in data["notes"]:
             if plain(n["word"]).lower() in have:
                 skipped.append(n["word"])
@@ -548,11 +548,7 @@ def cmd_write(prepared_json):
                 note.add_tag(t)
             col.add_note(note, did)
             have.add(plain(n["word"]).lower())
-            new_cards += sorted(note.card_ids(), key=lambda cid: col.get_card(cid).ord)
             added.append({"word": n["word"], "audio": n["audio"], "tags": n["tags"]})
-        if new_cards:
-            col.sched.reposition_new_cards(card_ids=new_cards, starting_from=0, step_size=1,
-                                           randomize=False, shift_existing=True)
     finally:
         col.close()
     print(json.dumps({"added": added, "skipped_duplicates": skipped, "backup": backup}, ensure_ascii=False, indent=1))

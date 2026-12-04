@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="html-spec" content="1">
+  <title>anki-add-words: write never changes existing cards</title>
+  <link rel="stylesheet" href="assets/style.css">
+  <script defer src="assets/global-components.js"></script>
+  <script defer src="assets/local-components.js"></script>
+</head>
+<body>
+<main>
+
+  <spec-header date="2026-12-04" status="implemented">
+    <h1>anki-add-words: write never changes existing cards</h1>
+    <p><code>write</code> stops repositioning new cards, because the repositioning shifts every other new card in the collection.</p>
+  </spec-header>
+
+  <section id="context">
+    <h2>Context</h2>
+    <p>Adding one word (2 cards) with <code>write</code> changed about 17,000 existing cards: only their <code>due</code> and <code>mod</code>, but every sync then uploads thousands of cards. The skill is meant to add notes and leave the rest of the collection alone.</p>
+  </section>
+
+  <section id="facts">
+    <h2>Facts</h2>
+    <ul>
+      <li><code>write</code> calls <code>col.sched.reposition_new_cards(card_ids=new_cards, starting_from=0, step_size=1, randomize=False, shift_existing=True)</code> after adding the notes. <cite><code>plugins/mk/skills/anki-add-words/scripts/anki_add.py</code>, <code>cmd_write</code></cite></li>
+      <li><code>shift_existing=True</code> adds the number of moved cards to <code>due</code> of every other new card in the collection, which also sets their <code>mod</code>. <cite>the user's check: 1 word, about 17,000 cards changed</cite></li>
+      <li>SKILL.md step 5 says <code>write</code> "moves the new cards to the front of the new card queue (EN → PL, then PL → EN for each word)". The Rules say "Never change existing notes or existing note types", not cards. <cite><code>plugins/mk/skills/anki-add-words/SKILL.md</code></cite></li>
+      <li>mk is at version 3.2.1, pushed. <cite><code>plugins/mk/.claude-plugin/plugin.json</code>; <code>git status</code></cite></li>
+    </ul>
+  </section>
+
+  <section id="out-of-scope">
+    <h2>Out of scope</h2>
+    <ul>
+      <li>Undoing the shift of <code>due</code> on cards already changed by earlier runs.</li>
+      <li>The settings, the note type and the audio sources.</li>
+    </ul>
+  </section>
+
+  <section id="decisions">
+    <h2>Decision log</h2>
+
+    <spec-decision did="D1" round="1" from="Q1" topic="Position">
+      <p class="q">Where do the new cards go in the new card queue?</p>
+      <spec-option value="A" label="Anki's default position" recommended chosen>Remove the <code>reposition_new_cards</code> call. New cards keep the position Anki gives them when they are added (the end of the new card queue). No existing card changes.</spec-option>
+      <spec-option value="B" label="Front, without shifting">Keep the call with <code>shift_existing=False</code>. The new cards get positions 0, 1, … and share them with existing cards; nothing else changes, but the order among cards with the same position is up to Anki.</spec-option>
+      <spec-option value="C" label="Front, shifting the rest">As today. The new cards come first, but every other new card in the collection changes.</spec-option>
+      <p class="why">The skill must not change existing cards; a sync then uploads only the new notes. The new words wait at the end of the new card queue.</p>
+    </spec-decision>
+
+    <spec-decision did="D2" round="1" from="Q2" topic="Position">
+      <p class="q">What about the EN → PL, then PL → EN order per word?</p>
+      <spec-option value="A" label="Keep it if Anki's default does not" recommended chosen>When Anki's default does not already show EN → PL before PL → EN for each word, set the order on the new cards only.</spec-option>
+      <spec-option value="B" label="Leave it to Anki">No handling of the order at all.</spec-option>
+      <p class="why">The order per word stays as the skill promised, without touching other cards.</p>
+    </spec-decision>
+
+    <spec-decision did="D3" round="1" from="Q3" topic="Docs">
+      <p class="q">What does SKILL.md say?</p>
+      <spec-option value="A" label="Step 5 and Rules" recommended chosen>Step 5 no longer says the new cards move to the front of the new card queue. The Rules say existing cards are never changed, including their position.</spec-option>
+      <p class="why">The docs describe what <code>write</code> does now and make the rule explicit.</p>
+    </spec-decision>
+
+    <spec-decision did="D4" round="1" from="Q4" topic="Version">
+      <p class="q">How is the mk version bumped (3.2.1 today)?</p>
+      <spec-option value="A" label="3.2.2" recommended chosen>Patch: a fix.</spec-option>
+      <spec-option value="B" label="3.3.0">Minor: the position of new cards changes.</spec-option>
+      <p class="why">It is a fix of unwanted changes to the collection.</p>
+    </spec-decision>
+
+    <spec-decision did="D5" round="1" from="Q5" topic="Verify">
+      <p class="q">How is the fix checked?</p>
+      <spec-option value="A" label="Compare a copy before and after" recommended chosen>Copy a collection, run <code>write</code> with one note and compare every card: only the new cards differ.</spec-option>
+      <p class="why">It shows directly that no existing card changes.</p>
+    </spec-decision>
+  </section>
+
+  <section id="prompt">
+    <h2>Prompt</h2>
+    <spec-prompt file=".agents/docs/specs/2026-12-04-anki-add-words-keep-existing-cards.html"></spec-prompt>
+  </section>
+
+</main>
+</body>
+</html>

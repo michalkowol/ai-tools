@@ -4,6 +4,7 @@
 
 | Date | Title | Status | File |
 |------|-------|--------|------|
+| 2026-12-04 | anki-add-words: write never changes existing cards | implemented | [2026-12-04-anki-add-words-keep-existing-cards.html](specs/2026-12-04-anki-add-words-keep-existing-cards.html) |
 | 2026-12-04 | anki-add-words for every Anki user | implemented | [2026-12-04-anki-add-words-generic.html](specs/2026-12-04-anki-add-words-generic.html) |
 | 2026-12-04 | Move the anki-add-words skill into mk | implemented | [2026-12-04-anki-add-words-skill-in-mk.html](specs/2026-12-04-anki-add-words-skill-in-mk.html) |
 | 2026-12-03 | Inbox: Slack To-dos for tasks only, Saved for material | implemented | [2026-12-03-inbox-slack-todos-saved-split.html](specs/2026-12-03-inbox-slack-todos-saved-split.html) |

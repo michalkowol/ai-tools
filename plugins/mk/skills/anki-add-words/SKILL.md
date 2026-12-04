@@ -65,13 +65,13 @@ Do not show the notes for review before writing. Write them and give a summary a
 5. **Write.** Run `python3 $S write <dir>/prepared.json`.
    - Exit code 3 (`anki_open`): `collection.anki2-wal` exists, so Anki is open. Ask the user to close Anki, wait for their confirmation and run `write` again. Never delete the `-wal` file.
    - Exit code 6 (`fields_missing`): the note type lacks some of the configured fields. Show the user its `fields`, ask which field holds each `missing` role, run `config set fields.<role>=<field>...` and `write` again.
-   - Otherwise it copies `collection.anki2` to `agent-backups/<date-time>/`, creates the deck and the default note type if they are missing, adds the notes to the deck, adds the audio through the Anki media API and moves the new cards to the front of the new card queue (EN → PL, then PL → EN for each word).
+   - Otherwise it copies `collection.anki2` to `agent-backups/<date-time>/`, creates the deck and the default note type if they are missing, adds the notes to the deck and adds the audio through the Anki media API. The new cards take the position Anki gives new cards, the end of the new card queue; the EN → PL card of a word comes before its PL → EN card.
 
 6. **Summary.** A table: word, translation, IPA, audio source (Cambridge US / diki US / diki UK / TTS). Then the skipped duplicates, the backup path, and the reminder: open Anki and sync as usual.
 
 ## Rules
 
-- Only the configured deck and note type. Never change existing notes or existing note types; the only new things in the collection are the notes, their media and, when missing, the deck and the default note type.
+- Only the configured deck and note type. Never change existing notes, existing cards (including their position in the new card queue) or existing note types; the only new things in the collection are the notes, their media and, when missing, the deck and the default note type.
 - Never write to the collection by other means than `write`, and never while `collection.anki2-wal` exists.
 - Never write the settings file by other means than `config set`.
 - To read the collection, use the script or an SQLite connection with `?mode=ro&immutable=1`, so no `-wal`/`-shm` files are left behind.
