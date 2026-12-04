@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="html-spec" content="1">
+  <title>Code review on an HTML page</title>
+  <link rel="stylesheet" href="assets/style.css">
+  <script defer src="assets/global-components.js"></script>
+  <script defer src="assets/local-components.js"></script>
+</head>
+<body>
+<main>
+
+  <spec-header date="2026-12-04" status="implemented">
+    <h1>Code review on an HTML page</h1>
+    <p>A command generates an HTML page with a side-by-side diff, LLM comments, the user's own comments and a Viewed mark. The comments go back to the session as a prompt: in PR mode they reach the pull request, in local mode they are changes to make.</p>
+  </spec-header>
+
+  <section id="context">
+    <h2>Context</h2>
+    <p>The user wants an HTML page to help with code review: a side-by-side diff, nicely coloured, with LLM comments in the language of the prompt, using almost the whole screen width and in the html-spec style. On the page the user adds their own comments, which are collected at the bottom into a prompt to copy.</p>
+    <p>Two modes, detected automatically: review of an open PR (comments go to the PR, always in English, without slop and short, in the caveman style) and local review, in which the comments are changes to make. Files can be marked Viewed: without changes they need no second look, and a change removes Viewed and shows what changed. The state is in localStorage, and several reviews work at the same time.</p>
+  </section>
+
+  <section id="facts">
+    <h2>Facts</h2>
+    <ul>
+      <li>daily-workflow renders the plan page with a Python script from JSON and copies <code>plan.css</code> and <code>plan.js</code> next to the page; the browser state (ticks, notes, order) is in localStorage until the prompt is pasted. <cite><code>plugins/daily-workflow/scripts/wl/plan.py</code> <code>ASSETS</code>, <code>copy_assets</code>; <code>assets/plan.js</code></cite></li>
+      <li>The html-spec style is <code>style.css</code> with tokens (ivory, slate, clay, olive) and a 760 px <code>main</code> column; the components are light DOM custom elements with answers in localStorage. <cite><code>plugins/html-spec/skills/init/assets/style.css</code>, <code>global-components.js</code></cite></li>
+      <li><code>pr-review-comments</code> (mk) creates a PENDING review with line comments and no general comment; it checks that each line is inside a diff hunk. The mk hook blocks writes through <code>gh api</code>, so the user runs the command. <cite><code>plugins/mk/skills/pr-review-comments/SKILL.md</code>; <code>plugins/mk/hooks/guard.sh</code></cite></li>
+      <li><code>ai-slop-remove</code> (mk) rewrites text without the usual LLM tells and keeps the language of the input. <cite><code>plugins/mk/skills/ai-slop-remove/SKILL.md</code></cite></li>
+      <li>caveman is an external plugin (Apache 2.0) installed for the user, not part of this repo. <code>caveman-review</code>: one line per finding, location, problem, fix, an optional bug / risk / nit / q prefix, no preambles and no hedging. <cite><code>~/.claude/plugins/cache/caveman/caveman/5.1.0/skills/caveman-review/SKILL.md</code>; <code>LICENSING.md</code></cite></li>
+      <li>Claude Code has a built-in <code>/code-review</code> skill. <cite>the session's skill list</cite></li>
+      <li>In GitHub a file's "Viewed" mark goes away when the file changes after it was marked. <cite>GitHub, Files changed</cite></li>
+      <li>The marketplace has three plugins: mk, html-spec, daily-workflow. Other tools of the repo keep data in <code>~/.ai/</code>. <cite><code>.claude-plugin/marketplace.json</code>; <code>plugins/daily-workflow/README.md</code></cite></li>
+    </ul>
+  </section>
+
+  <section id="out-of-scope">
+    <h2>Out of scope</h2>
+    <ul>
+      <li>Publishing the review, approve and request changes in GitHub: the user does that.</li>
+      <li>Platforms other than GitHub (GitLab, Bitbucket).</li>
+      <li>Changes to the caveman plugin.</li>
+    </ul>
+  </section>
+
+  <section id="decisions">
+    <h2>Decision log</h2>
+
+    <spec-decision did="D1" round="1" from="Q1" topic="Plugin">
+      <p class="q">Where does the tool live?</p>
+      <spec-option value="A" chosen label="A new html-review plugin" recommended>A separate plugin in this marketplace, with its own skill, script and assets, modelled on html-spec. It installs separately, but the style has to be copied from html-spec.</spec-option>
+      <spec-option value="B" label="A skill in mk">Next to <code>pr-review-comments</code> and <code>ai-slop-remove</code>, which it uses. No new plugin, but mk grows by a script and assets.</spec-option>
+      <spec-option value="C" label="A skill in html-spec">Shared style and components from one place. html-spec stops being only about specs, and its assets land in every project through the init.</spec-option>
+      <p class="why">Recommended option accepted: a separate html-review plugin with its own skill, script and assets, styled like html-spec.</p>
+    </spec-decision>
+
+    <spec-decision did="D2" round="1" from="Q2" topic="Plugin" amended-by="D18">
+      <p class="q">What is the command called?</p>
+      <spec-option value="A" chosen label="/html-review" recommended>Matches <code>/html-spec</code> and is not confused with the built-in <code>/code-review</code>.</spec-option>
+      <spec-option value="B" label="/review-page">Says what is produced, but does not connect to html-spec.</spec-option>
+      <p class="why">Recommended option accepted: <code>/html-review</code>.</p>
+    </spec-decision>
+
+    <spec-decision did="D3" round="1" from="Q3" topic="Page">
+      <p class="q">Who builds the page?</p>
+      <spec-option value="A" chosen label="A script from JSON" recommended>A script (Python, like the plan in daily-workflow) computes the diff from git and renders the page; the LLM writes only a JSON with comments on lines. The diff is always exact, and the page looks the same every time.</spec-option>
+      <spec-option value="B" label="The LLM writes HTML">The LLM generates the whole page every time. Less code, but a large diff costs many tokens and may differ from git.</spec-option>
+      <p class="why">Recommended option accepted: the script renders the page and the diff from git, the LLM supplies only the comments as JSON.</p>
+    </spec-decision>
+
+    <spec-decision did="D4" round="1" from="Q4" topic="Page">
+      <p class="q">Where are the generated pages?</p>
+      <spec-option value="A" chosen label="~/.ai/reviews/" recommended>One folder per review, e.g. <code>~/.ai/reviews/&lt;repo&gt;/pr-412/</code> or <code>…/branch-&lt;name&gt;/</code>, with the assets next to it. The repo stays clean, reviews do not overwrite each other.</spec-option>
+      <spec-option value="B" label="In the repo, ignored">E.g. <code>.agents/reviews/</code> in <code>.gitignore</code>. Close to the code, but every repo needs a <code>.gitignore</code> entry.</spec-option>
+      <p class="why">Recommended option accepted: one folder per review under <code>~/.ai/reviews/</code>.</p>
+    </spec-decision>
+
+    <spec-decision did="D5" round="1" from="Q5" topic="Mode">
+      <p class="q">How does the command detect the mode?</p>
+      <spec-option value="A" chosen label="Argument or an open PR" recommended>PR mode when the argument is a PR number or URL, or when the current branch has an open PR (<code>gh pr view</code>). Otherwise local mode. No questions, and the argument always wins.</spec-option>
+      <spec-option value="B" label="Argument only">PR mode only with a number or URL; without an argument always local. Predictable, but on a branch with a PR the number has to be given.</spec-option>
+      <p class="why">Recommended option accepted: the argument, else an open PR of the current branch, else local mode.</p>
+    </spec-decision>
+
+    <spec-decision did="D6" round="1" from="Q6" topic="Mode">
+      <p class="q">What does local mode show?</p>
+      <spec-option value="A" chosen label="The branch and uncommitted changes" recommended>The changes since the merge-base with the default branch plus uncommitted ones, i.e. everything that will go into the PR. The full picture before opening it.</spec-option>
+      <spec-option value="B" label="Only uncommitted">Only <code>git diff HEAD</code>. Short, but without the earlier commits of the branch.</spec-option>
+      <p class="why">Recommended option accepted: everything since the merge-base with the default branch, committed or not.</p>
+    </spec-decision>
+
+    <spec-decision did="D7" round="1" from="Q7" topic="Diff">
+      <p class="q">How is the diff coloured?</p>
+      <spec-option value="A" chosen label="Lines and changes within a line" recommended>Added and removed lines in colours plus highlighted changed fragments within a line. No external libraries, works from <code>file://</code>.</spec-option>
+      <spec-option value="B" label="As A plus syntax">Also syntax highlighting through a copy of highlight.js in the assets. Nicer, but about 100 KB of assets and more code.</spec-option>
+      <spec-option value="C" label="Lines only">Only the colours of added and removed lines. The simplest, but a small change in a long line is hard to see.</spec-option>
+      <p class="why">Recommended option accepted: line colours and word-level changes within a line, without external libraries.</p>
+    </spec-decision>
+
+    <spec-decision did="D8" round="1" from="Q8" topic="Diff">
+      <p class="q">Page layout</p>
+      <spec-option value="A" chosen label="A file list at the side" recommended>A narrow column with the file list (Viewed state, number of comments), next to it the side-by-side diff on the rest of the width. A switch to the unified view for a narrow window.</spec-option>
+      <spec-option value="B" label="No column">Files one under another on the full width, a list at the top. More room for code, but harder to jump between files.</spec-option>
+      <p class="why">Recommended option accepted: a file list at the side, the side-by-side diff on almost the whole width, a unified switch for narrow windows.</p>
+    </spec-decision>
+
+    <spec-decision did="D9" round="1" from="Q9" topic="LLM">
+      <p class="q">What do the LLM comments say?</p>
+      <spec-option value="A" chosen label="Findings and a short summary" recommended>A summary of the PR and of each file in 1-2 sentences plus findings on lines (bug, risk, nit, question). Little text, all of it actionable.</spec-option>
+      <spec-option value="B" label="A walkthrough of the changes">An explanation of every change in order, also the ones without problems. Easier to understand someone else's PR, but a lot of reading.</spec-option>
+      <spec-option value="C" label="Both, walkthrough collapsed">Findings visible, explanations collapsed behind a button. The fullest, but the slowest to generate.</spec-option>
+      <p class="why">Recommended option accepted: short summaries of the PR and each file, and findings on lines.</p>
+    </spec-decision>
+
+    <spec-decision did="D10" round="1" from="Q10" topic="Comments">
+      <p class="q">Where can the user add their own comment?</p>
+      <spec-option value="A" chosen label="Line, range, file, whole review" recommended>Click a line number (shift-click for a range), a button on the file and one field for the whole review. As in GitHub.</spec-option>
+      <spec-option value="B" label="Line only">A comment always on one line. The simplest, but a remark about a whole file has to hang on some line.</spec-option>
+      <p class="why">Recommended option accepted: comments on a line, a range, a file and the whole review.</p>
+    </spec-decision>
+
+    <spec-decision did="D11" round="1" from="Q11" topic="Comments">
+      <p class="q">What happens to an LLM comment on the page?</p>
+      <spec-option value="A" chosen label="Accept, edit, reject" recommended>Every LLM finding has "Accept" (it goes into the prompt like the user's comment), "Edit", or nothing. Only accepted findings and the user's comments go into the prompt.</spec-option>
+      <spec-option value="B" label="Read only">LLM findings are information; only the user's comments go into the prompt, which can be rewritten by hand.</spec-option>
+      <p class="why">Recommended option accepted: an LLM finding goes into the prompt only when accepted, as is or edited.</p>
+    </spec-decision>
+
+    <spec-decision did="D12" round="1" from="Q12" topic="PR mode">
+      <p class="q">How do the comments reach the PR?</p>
+      <spec-option value="A" chosen label="Pending review, as pr-review-comments" recommended>The agent translates to English, removes slop, shortens in the caveman style, shows the final texts and prepares the payload; the user runs <code>gh api</code> and publishes the review in GitHub. Nothing goes out without the user's click.</spec-option>
+      <spec-option value="B" label="A list to approve first">As A, but the agent waits for the user's "ok" after showing the texts, before preparing the payload. Safer, one more round.</spec-option>
+      <p class="why">Recommended option accepted: English, without slop, caveman-short comments in a PENDING review the user creates with <code>gh api</code> and publishes in GitHub.</p>
+    </spec-decision>
+
+    <spec-decision did="D13" round="1" from="Q13" topic="PR mode">
+      <p class="q">Should the existing PR comments be shown?</p>
+      <spec-option value="A" chosen label="Yes, read only" recommended>The PR threads stand at their lines, greyed out; the user does not write the same thing twice. Replies to them are out of scope.</spec-option>
+      <spec-option value="B" label="Yes, with replies">As A, plus a reply to a thread goes into the prompt and to the PR as a reply.</spec-option>
+      <spec-option value="C" label="No">The page shows only the diff and the new comments.</spec-option>
+      <p class="why">Recommended option accepted: existing PR threads at their lines, read only.</p>
+    </spec-decision>
+
+    <spec-decision did="D14" round="1" from="Q14" topic="Local mode">
+      <p class="q">What does the agent do with the prompt in local mode?</p>
+      <spec-option value="A" chosen label="Makes the changes and refreshes the page" recommended>The agent changes the code according to the comments, then generates a new version of the page; changed files lose Viewed. A review → changes → review loop.</spec-option>
+      <spec-option value="B" label="Only proposes">The agent describes the changes and waits for approval before editing.</spec-option>
+      <p class="why">Recommended option accepted: the agent makes the changes and generates a new version of the page.</p>
+    </spec-decision>
+
+    <spec-decision did="D15" round="1" from="Q15" topic="Viewed">
+      <p class="q">How does the page know what changed since Viewed?</p>
+      <spec-option value="A" chosen label="Versions saved by the script" recommended>Every generation is a new version in the review folder; the page knows the earlier versions of the diff. localStorage keeps which version of a file was marked Viewed. When the file's diff changed, Viewed goes away and the page shows the difference between the viewed version and the current one. No localStorage size limit.</spec-option>
+      <spec-option value="B" label="Everything in localStorage">On Viewed the page saves the file's diff in localStorage and compares on the next open. No history on disk, but large PRs may exceed the roughly 5 MB of localStorage.</spec-option>
+      <spec-option value="C" label="Only a hash">localStorage keeps a hash of the diff; a change removes Viewed with a "changed since viewed" note, without showing what exactly.</spec-option>
+      <p class="why">Recommended option accepted: the script keeps every version of the diff, localStorage keeps only which version was viewed, and the page shows the difference.</p>
+    </spec-decision>
+
+    <spec-decision did="D16" round="1" from="Q16" topic="Storage">
+      <p class="q">How is the state of several reviews kept apart in localStorage?</p>
+      <spec-option value="A" chosen label="A review key" recommended>A key from the repo and the PR (<code>html-review:org/shop#412</code>) or the repo and the branch (<code>html-review:org/shop@feature-x</code>). The same page opened again has the same state, different reviews do not mix.</spec-option>
+      <spec-option value="B" label="The page file path">A key from the HTML path, as in html-spec. Simple, but moving the folder loses the state.</spec-option>
+      <p class="why">Recommended option accepted: one localStorage key per review, from the repo and the PR or the branch.</p>
+    </spec-decision>
+
+    <spec-decision did="D17" round="1" from="Q17" topic="Storage">
+      <p class="q">What happens to the comments after the prompt is copied?</p>
+      <spec-option value="A" chosen label="They stay as sent" recommended>Comments get a "sent" mark and leave the next prompts; a "Clear sent" button removes them. Nothing is lost by an accidental copy.</spec-option>
+      <spec-option value="B" label="They go away on copy">The prompt takes the comments; the page is empty for the next round. Simpler, but copying without pasting loses the comments.</spec-option>
+      <p class="why">Recommended option accepted: copied comments are marked sent and kept until "Clear sent".</p>
+    </spec-decision>
+
+    <spec-decision did="D18" after-implementation="2026-12-04" topic="Plugin" amends="D2">
+      <p class="q">What is the command called inside the plugin?</p>
+      <p class="choice"><code>/html-review:review</code>: the plugin <code>html-review</code> with the skill <code>review</code>. The prompt from the page starts with <code>/html-review:review apply &lt;folder&gt;</code>.</p>
+      <p class="why">Plugin skills are always namespaced (<code>/mk:commit</code>), so a bare <code>/html-review</code> is not possible from a plugin; the namespace keeps the html-review name.</p>
+    </spec-decision>
+
+    <spec-decision did="D19" after-implementation="2026-12-04" topic="Page">
+      <p class="q">What is in a review folder, and when is a new version made?</p>
+      <p class="choice"><code>review.json</code> (mode, repo, PR or branch, key, versions), <code>v&lt;N&gt;.json</code> (files, hunks, side-by-side rows with the changed words, a hash per file), <code>v&lt;N&gt;.patch</code> (the raw diff for the LLM), <code>llm-v&lt;N&gt;.json</code> (written by the agent), <code>payload-v&lt;N&gt;.json</code>, <code>index.html</code> and <code>assets/</code>. <code>start</code> makes a new version only when the head commit or the file list with their hashes changed; the hash covers the hunk lines without line numbers, so lines that only moved keep Viewed. The folder is <code>~/.ai/reviews/&lt;owner&gt;/&lt;repo&gt;/pr-&lt;n&gt;</code> or <code>…/branch-&lt;name&gt;</code> (<code>local/&lt;folder&gt;</code> for a repo without a remote); <code>HTML_REVIEW_HOME</code> overrides the root for tests.</p>
+      <p class="why"><a href="#D3">D3</a>, <a href="#D4">D4</a> and <a href="#D15">D15</a> set the script, the place and the versions, not the files or when a version counts as new.</p>
+    </spec-decision>
+
+    <spec-decision did="D20" after-implementation="2026-12-04" topic="LLM">
+      <p class="q">Which LLM comments does a new version show?</p>
+      <p class="choice">For each file, the comments from the newest <code>llm-v&lt;N&gt;.json</code> written for a version in which the file had the same content. <code>start</code> lists the files without such comments in <code>needs_llm</code>, and the agent writes comments for those files only. The summary of the whole change is the newest one written. Findings without a line, or on a line outside the diff, show under the file; an unknown <code>kind</code> becomes <code>note</code>.</p>
+      <p class="why">After changes in local mode (<a href="#D14">D14</a>) only the changed files need a new look; findings on a file whose diff changed may point at lines that no longer exist.</p>
+    </spec-decision>
+
+    <spec-decision did="D21" after-implementation="2026-12-04" topic="Viewed">
+      <p class="q">How is "what changed since Viewed" shown?</p>
+      <p class="choice">localStorage keeps the file's content hash at the time it was marked Viewed. <code>render</code> embeds, for every earlier content of the file, a diff between that version's patch and the current one; the page shows it open above the file with a "changed since viewed" tag, and the file list marks such files. Marking Viewed again stores the current hash and collapses the file.</p>
+      <p class="why"><a href="#D15">D15</a> chose versions on disk and the viewed version in localStorage, not the form of the difference.</p>
+    </spec-decision>
+
+    <spec-decision did="D22" after-implementation="2026-12-04" topic="PR mode">
+      <p class="q">How do file and whole-review comments reach the PR, and who checks the lines?</p>
+      <p class="choice"><code>html_review.py payload &lt;folder&gt;</code> takes the rewritten comments, checks every line (and range) against the hunks of the current version, lists rejected ones with the reason and writes a payload with only <code>commit_id</code> and line comments. A file comment is attached to the first changed line of the file. A whole-review comment is not posted: the agent gives its English text for the user to add when finishing the review in GitHub.</p>
+      <p class="why"><a href="#D12">D12</a> follows <code>pr-review-comments</code>, which never posts a general comment (it cannot be deleted later), and GitHub rejects line comments outside the diff.</p>
+    </spec-decision>
+
+    <spec-decision did="D23" after-implementation="2026-12-04" topic="PR mode">
+      <p class="q">Where do the rules for the English PR comments come from?</p>
+      <p class="choice">From the skill itself: English, one point per comment, the problem, the why when not obvious and the fix or a question, no greeting, praise, hedging or "I noticed", names in backticks, no em or en dashes, no Oxford comma, no emojis. The skill does not call <code>mk:ai-slop-remove</code> or caveman.</p>
+      <p class="why">The plugin installs separately (<a href="#D1">D1</a>) and cannot assume mk or the external caveman plugin; the rules sum up what <a href="#D12">D12</a> asks of both.</p>
+    </spec-decision>
+
+    <spec-decision did="D24" after-implementation="2026-12-04" topic="Mode">
+      <p class="q">What does local mode do with untracked files?</p>
+      <p class="choice">They are added as new files. A file over 200 KB or with a NUL byte in its first 8 KB shows as binary.</p>
+      <p class="why"><a href="#D6">D6</a> asks for everything that will go into the PR; untracked files are not in <code>git diff</code>.</p>
+    </spec-decision>
+
+    <spec-decision did="D25" after-implementation="2026-12-04" topic="Page">
+      <p class="q">How does the page hold its data, and what else does it offer?</p>
+      <p class="choice">The data is JSON in <code>&lt;script type="application/json"&gt;</code> with <code>&lt;</code>, <code>&gt;</code> and <code>&amp;</code> escaped; <code>review.js</code> builds the page with <code>textContent</code> only and links only http(s) URLs. No libraries, so it opens from <code>file://</code>. Besides the decided parts: a switch between side by side and unified (remembered), "Expand all", "Go to prompt", Ctrl/Cmd+Enter to save a comment and Esc to cancel, and a quote of up to three commented lines in the prompt.</p>
+      <p class="why">Diff text, PR threads and LLM text are untrusted data; no decision covered the page internals.</p>
+    </spec-decision>
+  </section>
+
+  <section id="prompt">
+    <h2>Prompt</h2>
+    <spec-prompt file=".agents/docs/specs/2026-12-04-html-code-review.html"></spec-prompt>
+  </section>
+
+</main>
+</body>
+</html>

@@ -9,6 +9,7 @@ Personal slash commands, skills and hooks for Claude Code, packaged as a plugin 
 /plugin install mk@michalkowol
 /plugin install html-spec@michalkowol       # HTML specs, see below
 /plugin install daily-workflow@michalkowol   # optional, see plugins/daily-workflow/README.md
+/plugin install html-review@michalkowol      # optional, see plugins/html-review/README.md
 ```
 
 Restart Claude Code (or run `/reload-plugins`) afterwards.
@@ -22,6 +23,7 @@ Push the changes first, the marketplace is fetched from GitHub (not needed when 
 /plugin update mk@michalkowol
 /plugin update html-spec@michalkowol
 /plugin update daily-workflow@michalkowol
+/plugin update html-review@michalkowol
 ```
 
 Restart Claude Code (or run `/reload-plugins`) afterwards. Bump `version` in the changed plugin's `.claude-plugin/plugin.json` with every change, otherwise `update` may not see it.
@@ -41,6 +43,10 @@ A spec follows the code after the implementation too. The implementer adds its o
 ## Plugin `daily-workflow`
 
 Work Logger hooks that record work from parallel Claude Code sessions into a local Worklog (`~/.ai/worklog`), plus `/daily-workflow:morning` and `/daily-workflow:worklog`. Setup and usage: [plugins/daily-workflow/README.md](plugins/daily-workflow/README.md).
+
+## Plugin `html-review`
+
+`/html-review:review` renders a code review page for a pull request or for the local changes of a branch: a side-by-side diff, LLM findings, your comments and Viewed marks, with a prompt back to the session. Usage: [plugins/html-review/README.md](plugins/html-review/README.md).
 
 ## License
 
