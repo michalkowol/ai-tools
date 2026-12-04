@@ -3,12 +3,13 @@
 
 Subcommands:
   config                               show the settings, or what was detected when there are none yet
-  config set KEY=VALUE...              write the settings (keys: anki2_dir, profile, deck, notetype, fields.<role>)
+  config set KEY=VALUE...              write the settings (keys: profile, deck, notetype, fields.<role>)
   dupes   WORD...                      list words that already exist in the deck
   prepare NOTES_JSON WORK_DIR          fetch IPA and audio (Cambridge US, diki US, diki UK, US TTS)
   write   WORK_DIR/prepared.json       back up the collection and add the notes (Anki must be closed)
 
-Settings: ~/.ai/anki2/config.toml, written only by `config set`. Every other command stops with exit code 5
+Settings: anki-add-words.toml in the Anki2 folder (the working directory when it holds prefs21.db, else the
+default folder of the OS), written only by `config set`. Every other command stops with exit code 5
 (`not_configured`) while the file is missing.
 """
 import hashlib
@@ -25,11 +26,10 @@ import urllib.parse
 import urllib.request
 from datetime import datetime
 
-CONFIG = os.path.expanduser("~/.ai/anki2/config.toml")
+CONFIG_NAME = "anki-add-words.toml"
 # Note fields by role; the default note type has exactly these fields.
 FIELD_ROLES = ("word", "ipa", "audio", "example_en", "translation", "example_pl")
 DEFAULTS = {
-    "anki2_dir": "",
     "profile": "User 1",
     "deck": "English",
     "notetype": "anki-add-words",
@@ -71,14 +71,19 @@ def _toml_value(raw):
     return json.loads(raw)  # basic strings: the format `config set` writes
 
 
-def read_config():
-    """The settings file as a dict, or None when it does not exist. Reads the subset of TOML that `config set`
-    writes (string keys, one [fields] table), so it needs no tomllib on older Pythons."""
-    if not os.path.exists(CONFIG):
+def config_path(anki2):
+    return os.path.join(anki2, CONFIG_NAME)
+
+
+def read_config(anki2):
+    """The settings file of the Anki2 folder as a dict, or None when it does not exist. Reads the subset of TOML
+    that `config set` writes (string keys, one [fields] table), so it needs no tomllib on older Pythons."""
+    cfg_file = config_path(anki2)
+    if not os.path.exists(cfg_file):
         return None
     data: dict = {}
     table = data
-    with open(CONFIG, encoding="utf-8") as f:
+    with open(cfg_file, encoding="utf-8") as f:
         for n, line in enumerate(f, 1):
             line = line.strip()
             if not line or line.startswith("#"):
@@ -88,11 +93,11 @@ def read_config():
                 continue
             key, sep, value = line.partition("=")
             if not sep:
-                raise SystemExit(f"[anki-add-words] {CONFIG}:{n}: expected key = \"value\"")
+                raise SystemExit(f"[anki-add-words] {cfg_file}:{n}: expected key = \"value\"")
             try:
                 table[key.strip()] = _toml_value(value)
             except ValueError:
-                raise SystemExit(f"[anki-add-words] {CONFIG}:{n}: the value must be a quoted string")
+                raise SystemExit(f"[anki-add-words] {cfg_file}:{n}: the value must be a quoted string")
     return data
 
 
@@ -104,28 +109,31 @@ def merged(cfg):
     return out
 
 
-def write_config(cfg):
-    os.makedirs(os.path.dirname(CONFIG), exist_ok=True)
+def write_config(anki2, cfg):
+    cfg_file = config_path(anki2)
     q = lambda v: json.dumps(v, ensure_ascii=False)
     lines = ["# anki-add-words settings, written by `anki_add.py config set`."]
-    lines += [f"{k} = {q(cfg[k])}" for k in ("anki2_dir", "profile", "deck", "notetype")]
+    lines += [f"{k} = {q(cfg[k])}" for k in ("profile", "deck", "notetype")]
     lines += ["", "[fields]"] + [f"{r} = {q(cfg['fields'][r])}" for r in FIELD_ROLES]
-    tmp = CONFIG + ".tmp"
+    tmp = cfg_file + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")
-    os.replace(tmp, CONFIG)
+    os.replace(tmp, cfg_file)
 
 
 def use_settings():
     global ANKI2, PROFILE, COLLECTION, DECK, NOTETYPE, FIELDS
-    cfg = read_config()
+    ANKI2 = detect_anki2()
+    if not ANKI2:
+        print(json.dumps({"error": "anki2_not_found", "searched": default_anki2_dirs(),
+                          "message": "run the command from the Anki2 folder (the one with prefs21.db)"}))
+        sys.exit(7)
+    cfg = read_config(ANKI2)
     if cfg is None:
-        print(json.dumps({"error": "not_configured", "message": f"{CONFIG} is missing: run config, then config set"}))
+        print(json.dumps({"error": "not_configured",
+                          "message": f"{config_path(ANKI2)} is missing: run config, then config set"}))
         sys.exit(5)
     cfg = merged(cfg)
-    ANKI2 = os.path.expanduser(cfg["anki2_dir"]) or detect_anki2()
-    if not ANKI2 or not os.path.exists(os.path.join(ANKI2, "prefs21.db")):
-        raise SystemExit(f"[anki-add-words] Anki2 folder not found ({cfg['anki2_dir'] or 'not set'}): set anki2_dir with config set")
     PROFILE, DECK, NOTETYPE, FIELDS = cfg["profile"], cfg["deck"], cfg["notetype"], cfg["fields"]
     COLLECTION = os.path.join(ANKI2, PROFILE, "collection.anki2")
     if not os.path.exists(COLLECTION):
@@ -415,7 +423,12 @@ def anki_is_open():
 # ---------- commands ----------
 
 def cmd_config(args):
-    cfg = read_config()
+    anki2 = detect_anki2()
+    if args[:1] == ["set"] and not anki2:
+        print(json.dumps({"error": "anki2_not_found", "searched": default_anki2_dirs(),
+                          "message": "run the command from the Anki2 folder (the one with prefs21.db)"}))
+        sys.exit(7)
+    cfg = read_config(anki2) if anki2 else None
     if args[:1] == ["set"]:
         settings = merged(cfg)
         for pair in args[1:]:
@@ -426,16 +439,13 @@ def cmd_config(args):
                 if key[7:] not in FIELD_ROLES:
                     raise SystemExit(f"[anki-add-words] Unknown field role {key[7:]!r}: one of {', '.join(FIELD_ROLES)}")
                 settings["fields"][key[7:]] = value
-            elif key in ("anki2_dir", "profile", "deck", "notetype"):
-                if key == "anki2_dir" and value and not os.path.exists(os.path.join(os.path.expanduser(value), "prefs21.db")):
-                    raise SystemExit(f"[anki-add-words] {value} is not an Anki2 folder (no prefs21.db)")
+            elif key in ("profile", "deck", "notetype"):
                 settings[key] = value
             else:
                 raise SystemExit(f"[anki-add-words] Unknown key {key!r}")
-        write_config(settings)
-        cfg = read_config()
+        write_config(anki2, settings)
+        cfg = read_config(anki2)
     settings = merged(cfg)
-    anki2 = os.path.expanduser(settings["anki2_dir"]) or detect_anki2()
     profiles = {}
     if anki2:
         for name in sorted(os.listdir(anki2)):
@@ -446,7 +456,7 @@ def cmd_config(args):
                 except sqlite3.Error as e:
                     profiles[name] = {"error": str(e)}
     print(json.dumps({
-        "file": CONFIG, "configured": cfg is not None, "settings": settings,
+        "file": config_path(anki2) if anki2 else "", "configured": cfg is not None, "settings": settings,
         "detected": {"anki2_dir": anki2, "searched": [] if anki2 else default_anki2_dirs(), "profiles": profiles},
     }, ensure_ascii=False, indent=1))
 

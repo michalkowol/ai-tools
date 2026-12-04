@@ -15,11 +15,10 @@ S="${CLAUDE_SKILL_DIR}/scripts/anki_add.py"
 
 ## Settings
 
-The settings are in `~/.ai/anki2/config.toml`, written only by `python3 $S config set KEY=VALUE...`:
+The settings are in `anki-add-words.toml` in the Anki2 folder, next to `prefs21.db` (on macOS `~/Library/Application Support/Anki2/anki-add-words.toml`), written only by `python3 $S config set KEY=VALUE...`. The Anki2 folder is the working directory when it holds `prefs21.db`, else the default folder of the OS (`~/Library/Application Support/Anki2` on macOS, `~/.local/share/Anki2` on Linux, `%APPDATA%\Anki2` on Windows). Every command stops with exit code 7 (`anki2_not_found`) when there is none: ask the user where the Anki2 folder is and run the commands from it.
 
 | Key | Default | What |
 |---|---|---|
-| `anki2_dir` | detected | the Anki2 folder (the working directory when it holds `prefs21.db`, else the default folder of the OS) |
 | `profile` | `User 1` | the Anki profile |
 | `deck` | `English` | the deck; created when missing |
 | `notetype` | `anki-add-words` | the note type; created with the six fields and the two cards when missing |
@@ -28,8 +27,8 @@ The settings are in `~/.ai/anki2/config.toml`, written only by `python3 $S confi
 Every command but `config` stops with exit code 5 (`not_configured`) while the file is missing. Then set it up once, before the workflow:
 
 1. `python3 $S config` shows the defaults and what it detected: the Anki2 folder and, per profile, the decks and the note types with their fields.
-2. Ask the user only what cannot be detected, in one message: the Anki2 folder when none was found; the profile when there are several; the deck and the note type, proposing the defaults or an existing note type that looks like it (Word, translation, IPA, audio and examples fields). For an existing note type whose fields differ from the defaults, ask which field holds each role.
-3. `python3 $S config set anki2_dir=<folder> profile=<profile> deck=<deck> notetype=<type> fields.<role>=<field>...` with the answers, and the detected Anki2 folder too, so later runs do not depend on the working directory. The question does not come back.
+2. Ask the user only what cannot be detected, in one message: the profile when there are several; the deck and the note type, proposing the defaults or an existing note type that looks like it (Word, translation, IPA, audio and examples fields). For an existing note type whose fields differ from the defaults, ask which field holds each role.
+3. `python3 $S config set profile=<profile> deck=<deck> notetype=<type> fields.<role>=<field>...` with the answers. The question does not come back.
 
 To change a setting later, run `config set` with that key only.
 
