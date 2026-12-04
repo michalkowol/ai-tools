@@ -1,0 +1,58 @@
+---
+name: anki-add-words
+description: Add English words to the Anki "English" deck as two-way cards (EN → PL and PL → EN) with Polish translation, IPA, examples and pronunciation (Cambridge US, diki US, diki UK, then US TTS). Use when the user gives a list of English words or phrases to add to Anki, types /anki-add-words, or asks to put new vocabulary into the English deck.
+---
+
+# Add words to the English deck
+
+Turns a list of English words into `michalkowol` notes in the `English` deck. The note type has two templates, so every note gets an EN → PL and a PL → EN card.
+
+The script is `scripts/anki_add.py` in this skill directory. Run it with `python3`. It creates its own venv in `~/.cache/anki-add-words/` with the `anki` library matching the Anki version on the Mac (read from `prefs21.db`) and `edge-tts`.
+
+```bash
+S="${CLAUDE_SKILL_DIR}/scripts/anki_add.py"
+```
+
+The script works on the Anki2 folder: `ANKI2_DIR` when set, else the working directory when it holds `prefs21.db`, else the default folder of the OS (`~/Library/Application Support/Anki2` on macOS). The profile is `User 1` (`ANKI_PROFILE`). If it stops with "Anki2 folder not found", ask the user where the Anki2 folder is and set `ANKI2_DIR`.
+
+## Workflow
+
+Do not show the notes for review before writing. Write them and give a summary afterwards.
+
+1. **Words.** Take the words from the arguments or the message (separated by commas or new lines). Keep each word or phrase as the user wrote it, lowercase unless it is a proper noun.
+
+2. **Duplicates.** Run `python3 $S dupes WORD...`. Words in `duplicates` already exist in the English deck (Word field, case-insensitive): skip them and list them in the summary.
+
+3. **Content.** For every new word write one note in a JSON file in a new temp dir (`mktemp -d`), `notes.json`:
+
+   ```json
+   [{"word": "garner", "ipa": "/ˈɡɑːr.nɚ/", "pl": "zdobywać, gromadzić (uwagę, poparcie, fundusze)",
+     "ex_en": "The campaign <b>garnered</b> widespread support across the country.",
+     "ex_pl": "Kampania <b>zdobyła</b> szerokie poparcie w całym kraju."}]
+   ```
+
+   - `pl`: Polish translation with the 1-3 most common meanings, separated by commas; short context in brackets when it helps, e.g. "(uwagę, poparcie)".
+   - `ex_en`: one natural sentence (8-18 words) with the first meaning, everyday or work/IT flavour, American English. The word in the form used, wrapped in `<b>…</b>`.
+   - `ex_pl`: a faithful Polish translation of `ex_en`, the Polish equivalent of the word in `<b>…</b>`. Correct diacritics.
+   - `ipa`: General American IPA in Cambridge style (slashes, `.` between syllables, ˈ ˌ, ɚ, t̬). It is only a fallback: the script replaces it with the Cambridge US IPA when Cambridge has the entry.
+   - No HTML other than `<b>`.
+
+4. **Prepare.** Run `python3 $S prepare <dir>/notes.json <dir>`. For each note it looks up the Cambridge entry (IPA) and gets the audio in this order, checking that each file is a real mp3:
+   1. Cambridge US recording, no tag
+   2. diki.pl US recording (`en-ame`), tag `diki-audio`
+   3. diki.pl UK recording (`en`), tags `diki-audio` and `uk-audio`
+   4. US TTS (`en-US-AriaNeural`), tag `tts-audio`
+
+   A diki recording counts only when it covers the whole phrase, never one word of it.
+
+5. **Write.** Run `python3 $S write <dir>/prepared.json`.
+   - Exit code 3 (`anki_open`): `collection.anki2-wal` exists, so Anki is open on the Mac. Ask the user to close Anki, wait for their confirmation and run `write` again. Never delete the `-wal` file.
+   - Otherwise it copies `collection.anki2` to `agent-backups/<date-time>/`, adds the notes to the English deck, adds the audio through the Anki media API and moves the new cards to the front of the new card queue (EN → PL, then PL → EN for each word).
+
+6. **Summary.** A table: word, translation, IPA, audio source (Cambridge US / diki US / diki UK / TTS). Then the skipped duplicates, the backup path, and the reminder: open Anki and sync as usual.
+
+## Rules
+
+- Only the English deck and the `michalkowol` note type. Never change existing notes.
+- Never write to the collection by other means than `write`, and never while `collection.anki2-wal` exists.
+- To read the collection, use the script or an SQLite connection with `?mode=ro&immutable=1`, so no `-wal`/`-shm` files are left behind.
