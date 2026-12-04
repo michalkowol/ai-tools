@@ -66,6 +66,8 @@
 
   function llmNote(f, x) {
     const st = state.llm[x.id];
+    // An accepted finding lives on as the comment made from it; showing both would repeat the text.
+    if (st === 'accepted' && state.comments.some((c) => c.llm_id === x.id)) return null;
     const box = el('div', { class: `cmt llm ${st || ''}` },
       el('div', { class: 'chead' }, el('span', { class: `tag ${x.kind}`, text: x.kind }), el('span', { text: 'LLM' }),
         x.line !== null ? el('span', { text: `line ${rangeLabel(x)}${x.side === 'old' ? ' (old)' : ''}` }) : null,
@@ -171,7 +173,7 @@
   function notesRow(f, anchors, cols, side, n) {
     const key = `${side}:${n}`;
     const kids = [];
-    for (const x of f.findings) if (anchorOf(x) === key) kids.push(llmNote(f, x));
+    for (const x of f.findings) if (anchorOf(x) === key) { const n = llmNote(f, x); if (n) kids.push(n); }
     for (const t of threadsFor(f.path)) if (anchorOf(t) === key) kids.push(threadNote(t));
     for (const c of commentsFor(f.path)) if (anchorOf(c) === key) kids.push(myNote(f, c));
     if (selection && selection.path === f.path && selection.side === side && selection.end === n) {
@@ -274,7 +276,7 @@
     }
     if (f.summary) box.append(el('div', { class: 'fsummary', text: f.summary }));
     const notes = el('div', { class: 'filenotes note' });
-    for (const x of f.findings) if (x.line === null) notes.append(llmNote(f, x));
+    for (const x of f.findings) if (x.line === null) { const n = llmNote(f, x); if (n) notes.append(n); }
     for (const c of commentsFor(f.path)) if (c.line === null || c.line === undefined) notes.append(myNote(f, c));
     box.append(notes);
     if (f.binary) box.append(el('div', { class: 'note', text: 'Binary file, no diff.' }));
