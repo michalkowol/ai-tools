@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="html-spec" content="1">
+  <title>anki-add-words for every Anki user</title>
+  <link rel="stylesheet" href="assets/style.css">
+  <script defer src="assets/global-components.js"></script>
+  <script defer src="assets/local-components.js"></script>
+</head>
+<body>
+<main>
+
+  <spec-header date="2026-12-04" status="implemented">
+    <h1>anki-add-words for every Anki user</h1>
+    <p>The <code>/mk:anki-add-words</code> skill stops assuming one person's deck, note type and fields, so it works for anyone who installs mk.</p>
+  </spec-header>
+
+  <section id="context">
+    <h2>Context</h2>
+    <p>The <code>anki-add-words</code> skill moved into the public mk plugin, but it works only with one person's Anki collection: a fixed deck, a private note type, fixed field names, a workaround for one word and messages about the Mac. It is to work for anyone who installs mk.</p>
+  </section>
+
+  <section id="facts">
+    <h2>Facts</h2>
+    <ul>
+      <li>Fixed in the code: the deck <code>English</code> (<code>DECK</code>), the note type <code>michalkowol</code> (<code>NOTETYPE</code>) and the fields <code>Word</code>, <code>IPA</code>, <code>Audio</code>, <code>Example EN</code>, <code>Polish Translation</code>, <code>Example PL</code>. <cite><code>plugins/mk/skills/anki-add-words/scripts/anki_add.py</code>, constants and <code>cmd_write</code></cite></li>
+      <li>Only the Anki2 folder (<code>ANKI2_DIR</code>), the profile (<code>ANKI_PROFILE</code>, default <code>User 1</code>) and the collection (<code>ANKI_COLLECTION</code>) can be set. <cite><code>anki_add.py</code>, <code>find_anki2</code></cite></li>
+      <li>Without the deck <code>existing_words</code> ends with an <code>IndexError</code>; without the note type <code>col.models.by_name</code> returns <code>None</code> and <code>col.new_note</code> fails with an unclear error. <cite><code>anki_add.py</code>, <code>existing_words</code>, <code>cmd_write</code></cite></li>
+      <li>The script never changes existing notes or note types; the rules of the skill say "Only the English deck and the michalkowol note type. Never change existing notes". <cite><code>SKILL.md</code>, Rules</cite></li>
+      <li><code>strict()</code> has <code>.replace("snowballs", "snowball's")</code>, a fix for one phrase. <cite><code>anki_add.py</code>, line 104</cite></li>
+      <li><code>find_anki2</code> knows the default paths of macOS, Linux and Windows, but the venv and <code>edge-tts</code> are called through <code>bin/</code>, and SKILL.md and the <code>anki_open</code> message talk about the Mac. <cite><code>anki_add.py</code>, <code>ensure_venv</code>, <code>get_audio</code>, <code>cmd_write</code>; <code>SKILL.md</code></cite></li>
+      <li>The translation and the examples are in Polish, and the second and third audio sources are diki.pl, a Polish dictionary. <cite><code>SKILL.md</code>, Workflow 3-4</cite></li>
+      <li>Other tools of this repo keep user data in <code>~/.ai/</code> (daily-workflow in <code>~/.ai/worklog</code>). <cite><code>plugins/daily-workflow/README.md</code></cite></li>
+      <li>The spec that moved the skill into mk excluded changes to what the skill does. mk is at version 3.1.0, and the mk README does not mention the skill. <cite><code>.agents/docs/specs/2026-12-04-anki-add-words-skill-in-mk.html</code>; <code>plugins/mk/.claude-plugin/plugin.json</code></cite></li>
+    </ul>
+  </section>
+
+  <section id="out-of-scope">
+    <h2>Out of scope</h2>
+    <ul>
+      <li>The content rules of the notes, the order of the audio sources and the backups.</li>
+      <li>Changes to the user's own Anki collection.</li>
+    </ul>
+  </section>
+
+  <section id="decisions">
+    <h2>Decision log</h2>
+
+    <spec-decision did="D1" round="1" from="Q1" topic="Config">
+      <p class="q">Where does the script take the deck, the note type and the field names from?</p>
+      <spec-option value="A" label="Environment variables" recommended>Like <code>ANKI2_DIR</code> and <code>ANKI_PROFILE</code> today: e.g. <code>ANKI_DECK</code>, <code>ANKI_NOTETYPE</code>, <code>ANKI_FIELDS</code>. No new file, but field names in one variable are less readable.</spec-option>
+      <spec-option value="B" chosen label="A config file">A TOML file with the deck, the note type and the field map. Readable and lasting, but one more file to find and describe.</spec-option>
+      <spec-option value="C" label="A question on first use">The agent asks for the deck and the note type when the defaults are missing and passes them to the script as arguments. No config, but the question comes back in every session.</spec-option>
+      <p class="note">the first time it asks, but then it saves it in the settings</p>
+      <p class="why">The settings are in a config file. The note adds the first run: when the file is missing, the skill asks for the settings and saves them, so the question does not come back. What exactly is asked and who writes the file: <a href="#D12">D12</a>, <a href="#D13">D13</a>.</p>
+    </spec-decision>
+
+    <spec-decision did="D2" round="1" from="Q2" topic="Config">
+      <p class="q">Where is the config file?</p>
+      <spec-option value="A" label="In the Anki2 folder" recommended><code>&lt;Anki2&gt;/anki-add-words.toml</code>: travels with the collection and the backup, and the script already looks for the Anki2 folder.</spec-option>
+      <spec-option value="B" label="In ~/.config"><code>~/.config/anki-add-words/config.toml</code>: the usual place for config, independent of the Anki2 folder.</spec-option>
+      <spec-option value="other" label="Other" chosen></spec-option>
+      <p class="note">in ~/.ai/anki2/...</p>
+      <p class="why">The file is in <code>~/.ai/anki2/</code>, next to the data of the user's other tools in <code>~/.ai/</code>; the file name is <a href="#D11">D11</a>.</p>
+    </spec-decision>
+
+    <spec-decision did="D3" round="1" from="Q3" topic="Note type">
+      <p class="q">What if the user has no note type with these fields?</p>
+      <spec-option value="A" chosen label="The script creates a default type" recommended>When the configured type is missing, <code>write</code> creates it with six fields and two templates (EN → PL, PL → EN). Whoever has their own type maps its fields. Works at once, but the script changes note types in the collection for the first time.</spec-option>
+      <spec-option value="B" label="Only a field map">The script uses the user's existing type and its fields through the map. When the type or a field is missing, it stops with a clear error. Creates nothing, but a new user has to build the type by hand first.</spec-option>
+      <spec-option value="C" label="Fixed fields, described in SKILL.md">The field names stay in the code; SKILL.md describes how to set up such a type. The least code, but someone else's type cannot be used.</spec-option>
+      <p class="why">Recommended option accepted: when the configured type is missing, <code>write</code> creates it with six fields and two templates; an own type works through the field map.</p>
+    </spec-decision>
+
+    <spec-decision did="D4" round="1" from="Q4" topic="Defaults">
+      <p class="q">Which default values?</p>
+      <spec-option value="A" chosen label="Neutral" recommended>The deck <code>English</code>, the note type <code>anki-add-words</code> and the fields as today. The author has to set the type <code>michalkowol</code> once, but the public plugin carries no private name.</spec-option>
+      <spec-option value="B" label="The author's current ones">The deck <code>English</code>, the type <code>michalkowol</code>. Nothing changes for the author, everyone else always has to set something.</spec-option>
+      <p class="why">Recommended option accepted: by default the deck <code>English</code> and the type <code>anki-add-words</code>; the author's type <code>michalkowol</code> goes into the config file.</p>
+    </spec-decision>
+
+    <spec-decision did="D5" round="1" from="Q5" topic="Errors">
+      <p class="q">What if the deck is missing?</p>
+      <spec-option value="A" chosen label="Create the deck" recommended><code>write</code> creates an empty deck with that name; <code>dupes</code> and <code>prepare</code> treat a missing deck as an empty one. A new deck breaks nothing.</spec-option>
+      <spec-option value="B" label="A clear error">The script ends with a message naming the deck and the setting to change. A typo in the name does not create a second deck.</spec-option>
+      <p class="why">Recommended option accepted: <code>write</code> creates the missing deck, <code>dupes</code> and <code>prepare</code> treat it as empty.</p>
+    </spec-decision>
+
+    <spec-decision did="D6" round="1" from="Q6" topic="Language">
+      <p class="q">The language pair</p>
+      <spec-option value="A" chosen label="EN → PL, said plainly" recommended>The skill description and SKILL.md say it is English with a Polish translation. No new code; another pair is a separate change.</spec-option>
+      <spec-option value="B" label="Translation language from the config">The language of the translation and the examples can be set; diki.pl only for Polish, Cambridge and TTS for the others. More people can use the skill, but diki recordings work only for Polish.</spec-option>
+      <p class="why">Recommended option accepted: the skill stays English → Polish and says so plainly in the description and SKILL.md.</p>
+    </spec-decision>
+
+    <spec-decision did="D7" round="1" from="Q7" topic="Code">
+      <p class="q">What about the "snowballs" workaround?</p>
+      <spec-option value="A" label="A general rule" recommended>The comparison ignores apostrophes on both sides, so "snowballs" and "snowball's" match for every word. The behaviour for the author's word stays.</spec-option>
+      <spec-option value="B" chosen label="Remove it">The line goes without a replacement. The simplest, but this phrase may get a recording from a worse source.</spec-option>
+      <p class="why">The workaround goes without a replacement; that one phrase may get a recording from a worse source.</p>
+    </spec-decision>
+
+    <spec-decision did="D8" round="1" from="Q8" topic="OS">
+      <p class="q">Which systems are supported?</p>
+      <spec-option value="A" chosen label="macOS, Linux and Windows" recommended>Venv paths per system (<code>Scripts\python.exe</code> on Windows) and messages without "Mac". A small change, but Windows cannot be checked here.</spec-option>
+      <spec-option value="B" label="macOS and Linux">Windows leaves <code>find_anki2</code> and is described as not supported; messages without "Mac".</spec-option>
+      <p class="why">Recommended option accepted: venv paths per system and messages without "Mac".</p>
+    </spec-decision>
+
+    <spec-decision did="D9" round="1" from="Q9" topic="Version">
+      <p class="q">How is the mk version bumped (3.1.0 today) when the default note type changes?</p>
+      <spec-option value="A" label="4.0.0" recommended>Major: an install with the type <code>michalkowol</code> and no setting stops working.</spec-option>
+      <spec-option value="B" chosen label="3.2.0">Minor: the author is the only such user and sets it once.</spec-option>
+      <p class="why">Minor despite the change of the default type: the only user with the type <code>michalkowol</code> is the author, who sets it once.</p>
+    </spec-decision>
+
+    <spec-decision did="D10" round="1" from="Q10" topic="Version" outcome="dropped">
+      <p class="q">How is the mk version bumped (3.1.0 today)?</p>
+      <spec-option value="A" label="3.2.0" recommended>Minor: new settings, nothing that exists breaks.</spec-option>
+      <spec-option value="B" label="3.1.1">Patch: the smallest step, but it is a new feature.</spec-option>
+      <p class="why">The question was about keeping the author's current defaults, and the neutral ones were chosen (<a href="#D4">D4</a>).</p>
+    </spec-decision>
+
+    <spec-decision did="D11" round="2" from="Q11" topic="Config">
+      <p class="q">What is the file in ~/.ai/anki2/ called?</p>
+      <spec-option value="A" chosen label="config.toml" recommended><code>~/.ai/anki2/config.toml</code>. The folder belongs only to this skill, so a short name is enough.</spec-option>
+      <spec-option value="B" label="anki-add-words.toml"><code>~/.ai/anki2/anki-add-words.toml</code>. The name says whose file it is when something else appears in the folder.</spec-option>
+      <p class="why">Recommended option accepted: <code>~/.ai/anki2/config.toml</code>.</p>
+    </spec-decision>
+
+    <spec-decision did="D12" round="2" from="Q12" topic="Config">
+      <p class="q">What does the skill ask the first time?</p>
+      <spec-option value="A" chosen label="What cannot be detected" recommended>The Anki2 folder only when it was not found; the profile only when there are several; the deck and the note type with the defaults to confirm. The field map only for an existing type whose fields do not match the defaults.</spec-option>
+      <spec-option value="B" label="Everything">The folder, the profile, the deck, the note type and every field, even when the defaults fit. A full picture in the file, but a longer first run.</spec-option>
+      <p class="why">Recommended option accepted: the first run asks only for what cannot be detected and confirms the defaults.</p>
+    </spec-decision>
+
+    <spec-decision did="D13" round="2" from="Q13" topic="Config">
+      <p class="q">Who writes the file?</p>
+      <spec-option value="A" chosen label="The script" recommended>A new script command (e.g. <code>config</code>) takes the answers and writes the file; the same code reads it, so the format matches.</spec-option>
+      <spec-option value="B" label="The agent">The agent writes the TOML from a description in SKILL.md. Less code, but the format depends on the agent.</spec-option>
+      <p class="why">Recommended option accepted: a <code>config</code> command of the script writes the file it reads.</p>
+    </spec-decision>
+
+    <spec-decision did="D14" round="2" from="Q14" topic="Config">
+      <p class="q">Do the environment variables keep working?</p>
+      <spec-option value="A" label="Yes, they override the file" recommended><code>ANKI2_DIR</code>, <code>ANKI_PROFILE</code> and <code>ANKI_COLLECTION</code> work as today and take precedence over the file; useful for tests on a copy of the collection.</spec-option>
+      <spec-option value="B" chosen label="No, only the file">One source of settings. Simpler, but a test on a copy of the collection needs a change in the file.</spec-option>
+      <p class="why">One source of settings: <code>ANKI2_DIR</code>, <code>ANKI_PROFILE</code> and <code>ANKI_COLLECTION</code> go, and the folder, the profile and the collection come from the config file (or detection on the first run, <a href="#D12">D12</a>).</p>
+    </spec-decision>
+
+    <spec-decision did="D15" after-implementation="2026-12-04" topic="Config">
+      <p class="q">What does the config file hold and how is it read and written?</p>
+      <p class="choice"><code>anki2_dir</code>, <code>profile</code>, <code>deck</code>, <code>notetype</code> and a <code>[fields]</code> table keyed by role (<code>word</code>, <code>ipa</code>, <code>audio</code>, <code>example_en</code>, <code>translation</code>, <code>example_pl</code>). <code>config</code> prints the settings (defaults filled in) and what it detected: the Anki2 folder and, per profile, the decks and the note types with their fields. <code>config set KEY=VALUE…</code> changes only the given keys, checks that <code>anki2_dir</code> holds <code>prefs21.db</code> and rejects unknown keys. Every other command exits with code 5 (<code>not_configured</code>) while the file is missing. An empty <code>anki2_dir</code> still falls back to the working directory and the OS default; SKILL.md tells the agent to store the detected folder. The script reads only the TOML subset it writes, without <code>tomllib</code>.</p>
+      <p class="why"><a href="#D12">D12</a> and <a href="#D13">D13</a> named the steps, not the keys and the commands. Reading its own subset keeps the script working on Pythons older than 3.11, such as the system Python of macOS.</p>
+    </spec-decision>
+
+    <spec-decision did="D16" after-implementation="2026-12-04" topic="Note type">
+      <p class="q">What does the default note type look like, and what if a configured type lacks a field?</p>
+      <p class="choice">The default type has the six configured fields in role order and two cards: "EN → PL" (word, IPA, audio, English example on the front; translation and Polish example on the back) and "PL → EN" (the other way round), with a small CSS. An existing type that lacks a configured field stops <code>write</code> with exit code 6 (<code>fields_missing</code>), its field list and the missing ones; nothing is added. The duplicate check reads the configured word field for notes of the configured type and the first field for any other note in the deck. <code>prepared.json</code> stores the values by role, and <code>write</code> maps them to the field names.</p>
+      <p class="why"><a href="#D3">D3</a> said the type is created with six fields and two templates, not what they show. A mapped type may not have the word as its first field, so the old first-field check would miss duplicates.</p>
+    </spec-decision>
+
+    <spec-decision did="D17" after-implementation="2026-12-04" topic="OS">
+      <p class="q">How does the script re-run itself in the venv on Windows?</p>
+      <p class="choice">With <code>subprocess.call</code> and its exit code; <code>os.execv</code> stays on macOS and Linux.</p>
+      <p class="why"><code>os.execv</code> does not replace the process on Windows, so the caller would see the outer process end before the work does.</p>
+    </spec-decision>
+  </section>
+
+  <section id="prompt">
+    <h2>Prompt</h2>
+    <spec-prompt file=".agents/docs/specs/2026-12-04-anki-add-words-generic.html"></spec-prompt>
+  </section>
+
+</main>
+</body>
+</html>

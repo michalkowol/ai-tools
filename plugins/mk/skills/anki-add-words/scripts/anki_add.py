@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
-"""Add English words to the Anki "English" deck as michalkowol notes (EN -> PL and PL -> EN cards).
+"""Add English words to an Anki deck as two-way notes (EN -> PL and PL -> EN cards).
 
 Subcommands:
-  dupes   WORD...                      list words that already exist in the English deck
+  config                               show the settings, or what was detected when there are none yet
+  config set KEY=VALUE...              write the settings (keys: anki2_dir, profile, deck, notetype, fields.<role>)
+  dupes   WORD...                      list words that already exist in the deck
   prepare NOTES_JSON WORK_DIR          fetch IPA and audio (Cambridge US, diki US, diki UK, US TTS)
   write   WORK_DIR/prepared.json       back up the collection and add the notes (Anki must be closed)
 
-Anki2 folder: ANKI2_DIR, else the working directory when it holds prefs21.db, else the OS default.
+Settings: ~/.ai/anki2/config.toml, written only by `config set`. Every other command stops with exit code 5
+(`not_configured`) while the file is missing.
 """
 import hashlib
 import html
@@ -22,29 +25,113 @@ import urllib.parse
 import urllib.request
 from datetime import datetime
 
+CONFIG = os.path.expanduser("~/.ai/anki2/config.toml")
+# Note fields by role; the default note type has exactly these fields.
+FIELD_ROLES = ("word", "ipa", "audio", "example_en", "translation", "example_pl")
+DEFAULTS = {
+    "anki2_dir": "",
+    "profile": "User 1",
+    "deck": "English",
+    "notetype": "anki-add-words",
+    "fields": {"word": "Word", "ipa": "IPA", "audio": "Audio", "example_en": "Example EN",
+               "translation": "Polish Translation", "example_pl": "Example PL"},
+}
+WINDOWS = sys.platform.startswith("win")
 
-def find_anki2():
-    """ANKI2_DIR, else the working directory when it is the Anki2 folder, else the default Anki2 folder of the OS."""
-    if os.environ.get("ANKI2_DIR"):
-        return os.environ["ANKI2_DIR"]
-    candidates = [os.getcwd()]
+# Set from the config file by use_settings() before any command but `config`.
+ANKI2 = PROFILE = COLLECTION = DECK = NOTETYPE = ""
+FIELDS: dict = {}
+
+
+def default_anki2_dirs():
+    """The working directory, then the default Anki2 folder of the OS."""
+    dirs = [os.getcwd()]
     if sys.platform == "darwin":
-        candidates.append(os.path.expanduser("~/Library/Application Support/Anki2"))
-    elif sys.platform.startswith("win"):
-        candidates.append(os.path.join(os.environ.get("APPDATA", ""), "Anki2"))
+        dirs.append(os.path.expanduser("~/Library/Application Support/Anki2"))
+    elif WINDOWS:
+        dirs.append(os.path.join(os.environ.get("APPDATA", ""), "Anki2"))
     else:
-        candidates.append(os.path.expanduser("~/.local/share/Anki2"))
-    for c in candidates:
-        if os.path.exists(os.path.join(c, "prefs21.db")):
-            return os.path.abspath(c)
-    raise SystemExit(f"[anki-add-words] Anki2 folder not found in {candidates}: run from the Anki2 folder or set ANKI2_DIR")
+        dirs.append(os.path.expanduser("~/.local/share/Anki2"))
+    return dirs
 
 
-ANKI2 = find_anki2()
-PROFILE = os.environ.get("ANKI_PROFILE", "User 1")
-COLLECTION = os.environ.get("ANKI_COLLECTION", os.path.join(ANKI2, PROFILE, "collection.anki2"))
-DECK = "English"
-NOTETYPE = "michalkowol"
+def detect_anki2():
+    for d in default_anki2_dirs():
+        if os.path.exists(os.path.join(d, "prefs21.db")):
+            return os.path.abspath(d)
+    return ""
+
+
+# ---------- settings ----------
+
+def _toml_value(raw):
+    raw = raw.strip()
+    if raw.startswith("'") and raw.endswith("'"):
+        return raw[1:-1]
+    return json.loads(raw)  # basic strings: the format `config set` writes
+
+
+def read_config():
+    """The settings file as a dict, or None when it does not exist. Reads the subset of TOML that `config set`
+    writes (string keys, one [fields] table), so it needs no tomllib on older Pythons."""
+    if not os.path.exists(CONFIG):
+        return None
+    data: dict = {}
+    table = data
+    with open(CONFIG, encoding="utf-8") as f:
+        for n, line in enumerate(f, 1):
+            line = line.strip()
+            if not line or line.startswith("#"):
+                continue
+            if line.startswith("[") and line.endswith("]"):
+                table = data.setdefault(line[1:-1].strip(), {})
+                continue
+            key, sep, value = line.partition("=")
+            if not sep:
+                raise SystemExit(f"[anki-add-words] {CONFIG}:{n}: expected key = \"value\"")
+            try:
+                table[key.strip()] = _toml_value(value)
+            except ValueError:
+                raise SystemExit(f"[anki-add-words] {CONFIG}:{n}: the value must be a quoted string")
+    return data
+
+
+def merged(cfg):
+    out = {k: v for k, v in DEFAULTS.items() if k != "fields"}
+    out.update({k: v for k, v in (cfg or {}).items() if k != "fields" and isinstance(v, str)})
+    out["fields"] = {**DEFAULTS["fields"], **{k: v for k, v in ((cfg or {}).get("fields") or {}).items()
+                                               if k in FIELD_ROLES and isinstance(v, str)}}
+    return out
+
+
+def write_config(cfg):
+    os.makedirs(os.path.dirname(CONFIG), exist_ok=True)
+    q = lambda v: json.dumps(v, ensure_ascii=False)
+    lines = ["# anki-add-words settings, written by `anki_add.py config set`."]
+    lines += [f"{k} = {q(cfg[k])}" for k in ("anki2_dir", "profile", "deck", "notetype")]
+    lines += ["", "[fields]"] + [f"{r} = {q(cfg['fields'][r])}" for r in FIELD_ROLES]
+    tmp = CONFIG + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines) + "\n")
+    os.replace(tmp, CONFIG)
+
+
+def use_settings():
+    global ANKI2, PROFILE, COLLECTION, DECK, NOTETYPE, FIELDS
+    cfg = read_config()
+    if cfg is None:
+        print(json.dumps({"error": "not_configured", "message": f"{CONFIG} is missing: run config, then config set"}))
+        sys.exit(5)
+    cfg = merged(cfg)
+    ANKI2 = os.path.expanduser(cfg["anki2_dir"]) or detect_anki2()
+    if not ANKI2 or not os.path.exists(os.path.join(ANKI2, "prefs21.db")):
+        raise SystemExit(f"[anki-add-words] Anki2 folder not found ({cfg['anki2_dir'] or 'not set'}): set anki2_dir with config set")
+    PROFILE, DECK, NOTETYPE, FIELDS = cfg["profile"], cfg["deck"], cfg["notetype"], cfg["fields"]
+    COLLECTION = os.path.join(ANKI2, PROFILE, "collection.anki2")
+    if not os.path.exists(COLLECTION):
+        raise SystemExit(f"[anki-add-words] No collection for profile {PROFILE!r} in {ANKI2}: set profile with config set")
+
+
 UA = "Mozilla/5.0"
 CAMBRIDGE = "https://dictionary.cambridge.org"
 DIKI = "https://www.diki.pl"
@@ -71,18 +158,26 @@ def anki_version():
     return f"{v // 10000}.{(v // 100) % 100}.{v % 100}"
 
 
+def venv_bin(venv, name):
+    """A program inside a venv: Scripts\\<name>.exe on Windows, bin/<name> elsewhere."""
+    return os.path.join(venv, "Scripts", name + ".exe") if WINDOWS else os.path.join(venv, "bin", name)
+
+
 def ensure_venv():
-    """Re-exec inside a venv with the anki library matching the desktop Anki version."""
+    """Re-run inside a venv with the anki library matching the desktop Anki version."""
     version = anki_version()
     venv = os.path.join(CACHE, f"venv-anki-{version}")
-    py = os.path.join(venv, "bin", "python")
+    py = venv_bin(venv, "python")
     if os.path.realpath(sys.prefix) == os.path.realpath(venv):
         return
     if not os.path.exists(py):
         log(f"Creating venv for anki=={version} in {venv}")
         subprocess.run([sys.executable, "-m", "venv", venv], check=True)
         subprocess.run([py, "-m", "pip", "-q", "install", f"anki=={version}", "edge-tts"], check=True)
-    os.execv(py, [py, os.path.abspath(__file__)] + sys.argv[1:])
+    args = [py, os.path.abspath(__file__)] + sys.argv[1:]
+    if WINDOWS:  # execv does not replace the process on Windows
+        sys.exit(subprocess.call(args))
+    os.execv(py, args)
 
 
 # ---------- helpers ----------
@@ -101,7 +196,7 @@ def norm(s):
 
 def strict(s):
     """Words of a phrase without placeholders like somebody/something/it; used to match recording file names."""
-    s = plain(s).lower().replace("’", "'").replace("snowballs", "snowball's").replace("-", " ").replace("_", " ")
+    s = plain(s).lower().replace("’", "'").replace("-", " ").replace("_", " ")
     s = re.sub(r"\(.*?\)", "", s)
     s = re.sub(PLACEHOLDERS, " ", s)
     s = re.sub(r"[^a-z' ]", " ", s)
@@ -253,7 +348,7 @@ def get_audio(word, work):
     text = lookup_text(word)
     fn = f"tts_us_{slug(text)}.mp3"
     path = os.path.join(work, fn)
-    tts = os.path.join(os.path.dirname(sys.executable), "edge-tts")
+    tts = venv_bin(sys.prefix, "edge-tts")
     subprocess.run([tts, "--voice", TTS_VOICE, "--text", text, "--write-media", path], capture_output=True)
     if os.path.exists(path) and is_mp3(open(path, "rb").read()):
         return fn, ["tts-audio"], entry
@@ -263,18 +358,54 @@ def get_audio(word, work):
 
 # ---------- collection access ----------
 
-def read_only_collection():
+def read_only_collection(path=None):
     """Read-only, immutable connection: creates no -wal/-shm files next to the collection."""
-    con = sqlite3.connect(f"file:{urllib.parse.quote(COLLECTION)}?mode=ro&immutable=1", uri=True)
+    con = sqlite3.connect(f"file:{urllib.parse.quote(path or COLLECTION)}?mode=ro&immutable=1", uri=True)
     con.create_collation("unicase", lambda a, b: (a.lower() > b.lower()) - (a.lower() < b.lower()))
     return con
 
 
+def deck_name(raw):
+    return raw.replace("\x1f", "::")
+
+
+def word_ords(db):
+    """Note type id -> position of its word field: the configured field in the configured type, else the first."""
+    ords = {}
+    for ntid, ntname in db("select id, name from notetypes"):
+        if ntname == NOTETYPE:
+            for (o,) in db("select ord from fields where ntid=? and name=?", (ntid, FIELDS["word"])):
+                ords[ntid] = o
+    return ords
+
+
+def deck_words(db, did):
+    ords = word_ords(db)
+    rows = db("select mid, flds from notes where id in (select nid from cards where did=?)", (did,))
+    words = set()
+    for mid, flds in rows:
+        parts = flds.split("\x1f")
+        o = ords.get(mid, 0)
+        words.add(plain(parts[o] if o < len(parts) else "").lower())
+    return words
+
+
 def existing_words():
+    """Words already in the deck; a deck that does not exist yet is empty."""
     con = read_only_collection()
-    did = [i for i, n in con.execute("select id, name from decks") if n == DECK][0]
-    rows = con.execute("select flds from notes where id in (select nid from cards where did=?)", (did,))
-    return {plain(f.split("\x1f")[0]).lower() for (f,) in rows}
+    db = lambda sql, args=(): con.execute(sql, args).fetchall()
+    dids = [i for i, n in db("select id, name from decks") if deck_name(n) == DECK]
+    return deck_words(db, dids[0]) if dids else set()
+
+
+def describe_collection(path):
+    """Decks and note types (with their fields) of one collection, for `config`."""
+    con = read_only_collection(path)
+    decks = sorted(deck_name(n) for (n,) in con.execute("select name from decks"))
+    types = {}
+    for ntid, name in con.execute("select id, name from notetypes").fetchall():
+        types[name] = [f for (f,) in con.execute("select name from fields where ntid=? order by ord", (ntid,))]
+    return {"decks": decks, "notetypes": types}
 
 
 def anki_is_open():
@@ -282,6 +413,43 @@ def anki_is_open():
 
 
 # ---------- commands ----------
+
+def cmd_config(args):
+    cfg = read_config()
+    if args[:1] == ["set"]:
+        settings = merged(cfg)
+        for pair in args[1:]:
+            key, sep, value = pair.partition("=")
+            if not sep:
+                raise SystemExit(f"[anki-add-words] Expected KEY=VALUE, got {pair!r}")
+            if key.startswith("fields."):
+                if key[7:] not in FIELD_ROLES:
+                    raise SystemExit(f"[anki-add-words] Unknown field role {key[7:]!r}: one of {', '.join(FIELD_ROLES)}")
+                settings["fields"][key[7:]] = value
+            elif key in ("anki2_dir", "profile", "deck", "notetype"):
+                if key == "anki2_dir" and value and not os.path.exists(os.path.join(os.path.expanduser(value), "prefs21.db")):
+                    raise SystemExit(f"[anki-add-words] {value} is not an Anki2 folder (no prefs21.db)")
+                settings[key] = value
+            else:
+                raise SystemExit(f"[anki-add-words] Unknown key {key!r}")
+        write_config(settings)
+        cfg = read_config()
+    settings = merged(cfg)
+    anki2 = os.path.expanduser(settings["anki2_dir"]) or detect_anki2()
+    profiles = {}
+    if anki2:
+        for name in sorted(os.listdir(anki2)):
+            path = os.path.join(anki2, name, "collection.anki2")
+            if os.path.isfile(path):
+                try:
+                    profiles[name] = describe_collection(path)
+                except sqlite3.Error as e:
+                    profiles[name] = {"error": str(e)}
+    print(json.dumps({
+        "file": CONFIG, "configured": cfg is not None, "settings": settings,
+        "detected": {"anki2_dir": anki2, "searched": [] if anki2 else default_anki2_dirs(), "profiles": profiles},
+    }, ensure_ascii=False, indent=1))
+
 
 def cmd_dupes(words):
     have = existing_words()
@@ -291,7 +459,7 @@ def cmd_dupes(words):
 
 def cmd_prepare(notes_json, work):
     os.makedirs(work, exist_ok=True)
-    notes = json.load(open(notes_json))
+    notes = json.load(open(notes_json, encoding="utf-8"))
     have = existing_words()
     out, skipped = [], []
     for n in notes:
@@ -301,50 +469,77 @@ def cmd_prepare(notes_json, work):
         fn, tags, entry = get_audio(n["word"], work)
         ipa = (entry or {}).get("ipa") or n.get("ipa", "")
         out.append({
-            "Word": n["word"], "IPA": ipa, "Audio": fn or "", "Example EN": n["ex_en"],
-            "Polish Translation": n["pl"], "Example PL": n["ex_pl"], "tags": tags or [],
+            "word": n["word"], "ipa": ipa, "audio": fn or "", "example_en": n["ex_en"],
+            "translation": n["pl"], "example_pl": n["ex_pl"], "tags": tags or [],
             "ipa_source": "cambridge" if (entry or {}).get("ipa") else "agent",
         })
         log(f"{n['word']}: audio={fn} tags={tags} ipa={ipa}")
-    json.dump({"notes": out, "skipped": skipped}, open(os.path.join(work, "prepared.json"), "w"), ensure_ascii=False, indent=1)
+    with open(os.path.join(work, "prepared.json"), "w", encoding="utf-8") as f:
+        json.dump({"notes": out, "skipped": skipped}, f, ensure_ascii=False, indent=1)
     print(json.dumps({"prepared": len(out), "skipped_duplicates": skipped,
                       "file": os.path.join(work, "prepared.json")}, ensure_ascii=False))
 
 
+def create_notetype(col):
+    """The default note type: the six fields and two cards, EN -> PL and PL -> EN."""
+    mm = col.models
+    m = mm.new(NOTETYPE)
+    for role in FIELD_ROLES:
+        mm.add_field(m, mm.new_field(FIELDS[role]))
+    f = lambda role, cls: f'<div class="{cls}">{{{{{FIELDS[role]}}}}}</div>'
+    en = "\n".join([f("word", "word"), f("ipa", "ipa"), "{{" + FIELDS["audio"] + "}}", f("example_en", "example")])
+    pl = "\n".join([f("translation", "translation"), f("example_pl", "example")])
+    for name, front, back in (("EN → PL", en, pl), ("PL → EN", pl, en)):
+        t = mm.new_template(name)
+        t["qfmt"] = front
+        t["afmt"] = "{{FrontSide}}\n<hr id=\"answer\">\n" + back
+        mm.add_template(m, t)
+    m["css"] = (".card { font-family: sans-serif; font-size: 22px; text-align: center; }\n"
+                ".word { font-size: 32px; } .ipa, .example { color: #666; } .example { margin-top: 12px; }")
+    mm.add(m)
+    log(f"Created note type {NOTETYPE!r}")
+    return mm.by_name(NOTETYPE)
+
+
 def cmd_write(prepared_json):
     if anki_is_open():
-        print(json.dumps({"error": "anki_open", "message": f"{COLLECTION}-wal exists: close Anki on the Mac and run write again"}))
+        print(json.dumps({"error": "anki_open", "message": f"{COLLECTION}-wal exists: close Anki and run write again"}))
         sys.exit(3)
     ensure_venv()
     from anki.collection import Collection
     work = os.path.dirname(os.path.abspath(prepared_json))
-    data = json.load(open(prepared_json))
+    data = json.load(open(prepared_json, encoding="utf-8"))
     backup = os.path.join(ANKI2, "agent-backups", datetime.now().strftime("%Y-%m-%d-%H%M%S"))
     os.makedirs(backup, exist_ok=True)
     shutil.copy2(COLLECTION, backup)
-    log(f"Backup {backup}/collection.anki2")
+    log(f"Backup {os.path.join(backup, 'collection.anki2')}")
     col = Collection(COLLECTION)
     try:
-        did = col.decks.id_for_name(DECK)
-        mk = col.models.by_name(NOTETYPE)
-        have = {plain(f.split("\x1f")[0]).lower() for f in col.db.list(
-            "select flds from notes where id in (select nid from cards where did=?)", did)}
+        mk = col.models.by_name(NOTETYPE) or create_notetype(col)
+        missing = [FIELDS[r] for r in FIELD_ROLES if FIELDS[r] not in [f["name"] for f in mk["flds"]]]
+        if missing:
+            print(json.dumps({"error": "fields_missing", "notetype": NOTETYPE, "missing": missing,
+                              "fields": [f["name"] for f in mk["flds"]],
+                              "message": "map the fields with config set fields.<role>=<field>"}, ensure_ascii=False))
+            sys.exit(6)
+        did = col.decks.id(DECK)  # creates the deck when it does not exist
+        have = deck_words(lambda sql, args=(): col.db.all(sql, *args), did)
         added, skipped, new_cards = [], list(data.get("skipped", [])), []
         for n in data["notes"]:
-            if plain(n["Word"]).lower() in have:
-                skipped.append(n["Word"])
+            if plain(n["word"]).lower() in have:
+                skipped.append(n["word"])
                 continue
             note = col.new_note(mk)
-            for field in ["Word", "IPA", "Example EN", "Polish Translation", "Example PL"]:
-                note[field] = n[field]
-            if n["Audio"]:
-                note["Audio"] = f"[sound:{col.media.add_file(os.path.join(work, n['Audio']))}]"
+            for role in ("word", "ipa", "example_en", "translation", "example_pl"):
+                note[FIELDS[role]] = n[role]
+            if n["audio"]:
+                note[FIELDS["audio"]] = f"[sound:{col.media.add_file(os.path.join(work, n['audio']))}]"
             for t in n["tags"]:
                 note.add_tag(t)
             col.add_note(note, did)
-            have.add(plain(n["Word"]).lower())
+            have.add(plain(n["word"]).lower())
             new_cards += sorted(note.card_ids(), key=lambda cid: col.get_card(cid).ord)
-            added.append({"word": n["Word"], "audio": n["Audio"], "tags": n["tags"]})
+            added.append({"word": n["word"], "audio": n["audio"], "tags": n["tags"]})
         if new_cards:
             col.sched.reposition_new_cards(card_ids=new_cards, starting_from=0, step_size=1,
                                            randomize=False, shift_existing=True)
@@ -357,12 +552,16 @@ if __name__ == "__main__":
     if len(sys.argv) < 2:
         sys.exit(__doc__)
     cmd, args = sys.argv[1], sys.argv[2:]
+    if cmd == "config":
+        cmd_config(args)
+        sys.exit(0)
+    if cmd not in ("dupes", "prepare", "write"):
+        sys.exit(__doc__)
+    use_settings()
     if cmd == "dupes":
         cmd_dupes(args)
     elif cmd == "prepare":
         ensure_venv()  # edge-tts lives in the venv
         cmd_prepare(*args)
-    elif cmd == "write":
-        cmd_write(*args)
     else:
-        sys.exit(__doc__)
+        cmd_write(*args)

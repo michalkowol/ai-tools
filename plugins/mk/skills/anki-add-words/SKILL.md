@@ -1,19 +1,37 @@
 ---
 name: anki-add-words
-description: Add English words to the Anki "English" deck as two-way cards (EN → PL and PL → EN) with Polish translation, IPA, examples and pronunciation (Cambridge US, diki US, diki UK, then US TTS). Use when the user gives a list of English words or phrases to add to Anki, types /anki-add-words, or asks to put new vocabulary into the English deck.
+description: Add English words to an Anki deck as two-way cards (EN → PL and PL → EN) with a Polish translation, IPA, examples and pronunciation (Cambridge US, diki US, diki UK, then US TTS). For English learners whose language is Polish. Use when the user gives a list of English words or phrases to add to Anki, types /anki-add-words, or asks to put new vocabulary into their English deck.
 ---
 
 # Add words to the English deck
 
-Turns a list of English words into `michalkowol` notes in the `English` deck. The note type has two templates, so every note gets an EN → PL and a PL → EN card.
+Turns a list of English words into notes with a Polish translation in the user's English deck. The note type has two templates, so every note gets an EN → PL and a PL → EN card. The pair is fixed: English words, Polish translations and examples, Polish dictionary (diki.pl) as a fallback for audio.
 
-The script is `scripts/anki_add.py` in this skill directory. Run it with `python3`. It creates its own venv in `~/.cache/anki-add-words/` with the `anki` library matching the Anki version on the Mac (read from `prefs21.db`) and `edge-tts`.
+The script is `scripts/anki_add.py` in this skill directory. Run it with `python3`. It creates its own venv in `~/.cache/anki-add-words/` with the `anki` library matching the installed Anki version (read from `prefs21.db`) and `edge-tts`. It works on macOS, Linux and Windows.
 
 ```bash
 S="${CLAUDE_SKILL_DIR}/scripts/anki_add.py"
 ```
 
-The script works on the Anki2 folder: `ANKI2_DIR` when set, else the working directory when it holds `prefs21.db`, else the default folder of the OS (`~/Library/Application Support/Anki2` on macOS). The profile is `User 1` (`ANKI_PROFILE`). If it stops with "Anki2 folder not found", ask the user where the Anki2 folder is and set `ANKI2_DIR`.
+## Settings
+
+The settings are in `~/.ai/anki2/config.toml`, written only by `python3 $S config set KEY=VALUE...`:
+
+| Key | Default | What |
+|---|---|---|
+| `anki2_dir` | detected | the Anki2 folder (the working directory when it holds `prefs21.db`, else the default folder of the OS) |
+| `profile` | `User 1` | the Anki profile |
+| `deck` | `English` | the deck; created when missing |
+| `notetype` | `anki-add-words` | the note type; created with the six fields and the two cards when missing |
+| `fields.word`, `fields.ipa`, `fields.audio`, `fields.example_en`, `fields.translation`, `fields.example_pl` | `Word`, `IPA`, `Audio`, `Example EN`, `Polish Translation`, `Example PL` | the field names of an existing note type |
+
+Every command but `config` stops with exit code 5 (`not_configured`) while the file is missing. Then set it up once, before the workflow:
+
+1. `python3 $S config` shows the defaults and what it detected: the Anki2 folder and, per profile, the decks and the note types with their fields.
+2. Ask the user only what cannot be detected, in one message: the Anki2 folder when none was found; the profile when there are several; the deck and the note type, proposing the defaults or an existing note type that looks like it (Word, translation, IPA, audio and examples fields). For an existing note type whose fields differ from the defaults, ask which field holds each role.
+3. `python3 $S config set anki2_dir=<folder> profile=<profile> deck=<deck> notetype=<type> fields.<role>=<field>...` with the answers, and the detected Anki2 folder too, so later runs do not depend on the working directory. The question does not come back.
+
+To change a setting later, run `config set` with that key only.
 
 ## Workflow
 
@@ -21,7 +39,7 @@ Do not show the notes for review before writing. Write them and give a summary a
 
 1. **Words.** Take the words from the arguments or the message (separated by commas or new lines). Keep each word or phrase as the user wrote it, lowercase unless it is a proper noun.
 
-2. **Duplicates.** Run `python3 $S dupes WORD...`. Words in `duplicates` already exist in the English deck (Word field, case-insensitive): skip them and list them in the summary.
+2. **Duplicates.** Run `python3 $S dupes WORD...`. Words in `duplicates` already exist in the deck (the word field, case-insensitive): skip them and list them in the summary.
 
 3. **Content.** For every new word write one note in a JSON file in a new temp dir (`mktemp -d`), `notes.json`:
 
@@ -46,13 +64,15 @@ Do not show the notes for review before writing. Write them and give a summary a
    A diki recording counts only when it covers the whole phrase, never one word of it.
 
 5. **Write.** Run `python3 $S write <dir>/prepared.json`.
-   - Exit code 3 (`anki_open`): `collection.anki2-wal` exists, so Anki is open on the Mac. Ask the user to close Anki, wait for their confirmation and run `write` again. Never delete the `-wal` file.
-   - Otherwise it copies `collection.anki2` to `agent-backups/<date-time>/`, adds the notes to the English deck, adds the audio through the Anki media API and moves the new cards to the front of the new card queue (EN → PL, then PL → EN for each word).
+   - Exit code 3 (`anki_open`): `collection.anki2-wal` exists, so Anki is open. Ask the user to close Anki, wait for their confirmation and run `write` again. Never delete the `-wal` file.
+   - Exit code 6 (`fields_missing`): the note type lacks some of the configured fields. Show the user its `fields`, ask which field holds each `missing` role, run `config set fields.<role>=<field>...` and `write` again.
+   - Otherwise it copies `collection.anki2` to `agent-backups/<date-time>/`, creates the deck and the default note type if they are missing, adds the notes to the deck, adds the audio through the Anki media API and moves the new cards to the front of the new card queue (EN → PL, then PL → EN for each word).
 
 6. **Summary.** A table: word, translation, IPA, audio source (Cambridge US / diki US / diki UK / TTS). Then the skipped duplicates, the backup path, and the reminder: open Anki and sync as usual.
 
 ## Rules
 
-- Only the English deck and the `michalkowol` note type. Never change existing notes.
+- Only the configured deck and note type. Never change existing notes or existing note types; the only new things in the collection are the notes, their media and, when missing, the deck and the default note type.
 - Never write to the collection by other means than `write`, and never while `collection.anki2-wal` exists.
+- Never write the settings file by other means than `config set`.
 - To read the collection, use the script or an SQLite connection with `?mode=ro&immutable=1`, so no `-wal`/`-shm` files are left behind.
