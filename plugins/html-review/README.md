@@ -19,6 +19,6 @@ On the page:
 
 In PR mode the prompt turns the comments into a pending GitHub review in English, short and without AI slop; you run the `gh api` command and publish the review in GitHub. In local mode the agent makes the changes and regenerates the page.
 
-Pages live in `~/.ai/reviews/<owner>/<repo>/pr-<n>/` or `…/branch-<name>/`, one folder per review with every version of the diff, so several reviews run at the same time. The browser state (comments, Viewed, the view) is in localStorage under one key per review.
+The page lives in `.html-review/` in the repo root with every version of the diff, so it works in a container that only mounts the repo; `open .html-review/index.html` opens it from the repo on the host. The folder holds a `.gitignore` with `*`, so git ignores it. One review per repo or worktree: when the folder holds a review of another PR or branch, `start` stops and asks you to remove it, so review other PRs in their own worktree. With `HTML_REVIEW_HOME` set, reviews go to `$HTML_REVIEW_HOME/<owner>/<repo>/pr-<n>/` or `…/branch-<name>/`, one folder per review. The browser state (comments, Viewed, the view) is in localStorage under one key per review.
 
 Requires `git`, and `gh` signed in for PR mode. Tests: `python3 -m unittest discover -s plugins/html-review/tests`.

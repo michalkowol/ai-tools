@@ -4,6 +4,7 @@
 
 | Date | Title | Status | File |
 |------|-------|--------|------|
+| 2026-12-07 | html-review in the ai container | implemented | [2026-12-07-html-review-in-ai-container.html](specs/2026-12-07-html-review-in-ai-container.html) |
 | 2026-12-07 | html-review: syntax highlighting in the diff | implemented | [2026-12-07-html-review-syntax-highlighting.html](specs/2026-12-07-html-review-syntax-highlighting.html) |
 | 2026-12-04 | Code review on an HTML page | implemented | [2026-12-04-html-code-review.html](specs/2026-12-04-html-code-review.html) |
 | 2026-12-04 | anki-add-words: write never changes existing cards | implemented | [2026-12-04-anki-add-words-keep-existing-cards.html](specs/2026-12-04-anki-add-words-keep-existing-cards.html) |

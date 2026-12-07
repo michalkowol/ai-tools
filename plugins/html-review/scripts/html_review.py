@@ -6,7 +6,9 @@ Subcommands:
   render DIR        write DIR/index.html and DIR/assets/ from the versions and the LLM comments
   payload DIR       read review comments (JSON on stdin), check them against the diff, write a pending review payload
 
-Review folder (~/.ai/reviews/<owner>/<repo>/pr-<n> or .../branch-<name>), written only by this script:
+Review folder: .html-review/ in the root of the repo (one review per worktree), or
+$HTML_REVIEW_HOME/<owner>/<repo>/pr-<n> or .../branch-<name> when the variable is set. Written only by this script:
+  .gitignore        "*", so the folder ignores itself and never shows in git status or in the local diff
   review.json       mode, repo, PR, key and the list of versions
   v<N>.json         the diff of version N: files, hunks, side-by-side rows, a content hash per file
   v<N>.patch        the raw diff of version N, for the LLM
@@ -41,8 +43,25 @@ MAX_WORD_DIFF = 400
 KINDS = ("bug", "risk", "nit", "q", "note")
 
 
-def home() -> Path:
-    return Path(os.environ.get("HTML_REVIEW_HOME") or "~/.ai/reviews").expanduser()
+REPO_DIR = ".html-review"
+
+
+def review_folder(repo: str, leaf: str) -> Path:
+    """.html-review in the repo root (cwd after start's chdir); HTML_REVIEW_HOME keeps one folder per review."""
+    base = os.environ.get("HTML_REVIEW_HOME")
+    if base:
+        return Path(base).expanduser() / slug(repo.split("/")[0]) / slug(repo.split("/")[-1]) / leaf
+    return Path.cwd() / REPO_DIR
+
+
+def prepare_folder(folder: Path, key: str) -> None:
+    folder.mkdir(parents=True, exist_ok=True)
+    ignore = folder / ".gitignore"
+    if not ignore.exists():
+        ignore.write_text("*\n", encoding="utf-8")
+    other = (read_json(folder / "review.json", {}) or {}).get("key")
+    if other and other != key:
+        fail(f"{folder} holds another review ({other}); remove it (rm -rf {shell_path(folder)}) and run start again")
 
 
 def fail(msg: str, code: int = 1):
@@ -333,20 +352,21 @@ def cmd_start(ref: str | None) -> None:
         meta = {"mode": "pr", "repo": repo, "number": pr["number"], "url": pr["url"], "title": pr["title"],
                 "head": pr["headRefOid"], "head_branch": pr["headRefName"], "base_branch": pr["baseRefName"],
                 "key": f"html-review:{repo}#{pr['number']}"}
-        folder = home() / slug(repo.split("/")[0]) / slug(repo.split("/")[-1]) / f"pr-{pr['number']}"
+        folder = review_folder(repo, f"pr-{pr['number']}")
+        prepare_folder(folder, meta["key"])
         threads = pr_threads(repo, pr["number"])
     else:
         repo = repo_slug()
         branch = git("rev-parse", "--abbrev-ref", "HEAD").strip()
         base_ref = default_branch()
         base = git("merge-base", "HEAD", base_ref).strip()
+        key = f"html-review:{repo}@{branch}"
+        folder = review_folder(repo, f"branch-{slug(branch)}")
+        prepare_folder(folder, key)  # before the diff, so its .gitignore keeps the folder out of the untracked files
         patch = git("diff", "--no-color", "--no-ext-diff", "-M", base) + untracked_patch()
         meta = {"mode": "local", "repo": repo, "branch": branch, "base_branch": base_ref, "base": base,
-                "head": git("rev-parse", "HEAD").strip(), "title": f"{branch} vs {base_ref}",
-                "key": f"html-review:{repo}@{branch}"}
-        folder = home() / slug(repo.split("/")[0]) / slug(repo.split("/")[-1]) / f"branch-{slug(branch)}"
+                "head": git("rev-parse", "HEAD").strip(), "title": f"{branch} vs {base_ref}", "key": key}
         threads = []
-    folder.mkdir(parents=True, exist_ok=True)
     files = build_files(patch)
     review = read_json(folder / "review.json", {}) or {}
     versions = review.get("versions") or []
@@ -480,11 +500,22 @@ def cmd_render(folder: Path) -> None:
         shutil.copyfile(ASSETS_DIR / name, folder / "assets" / name)
     (folder / "index.html").write_text(html, encoding="utf-8")
     print(json.dumps({"page": str(folder / "index.html"), "version": current["n"],
-                      "open": f"open {shell_path(folder / 'index.html')}"}, ensure_ascii=False))
+                      "open": f"open {open_path(folder / 'index.html')}"}, ensure_ascii=False))
 
 
 def escape(s: str) -> str:
     return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
+
+
+def open_path(p: Path) -> str:
+    """Relative to the repo root when the page is in a repo: the container and the host see the repo at different paths."""
+    top = run(["git", "-C", str(p.parent), "rev-parse", "--show-toplevel"], check=False).strip()
+    if top:
+        try:
+            return shell_path(p.resolve().relative_to(Path(top).resolve()))
+        except ValueError:
+            pass
+    return shell_path(p)
 
 
 def shell_path(p: Path) -> str:

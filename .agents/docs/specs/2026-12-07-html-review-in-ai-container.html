@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="html-spec" content="1">
+  <title>html-review in the ai container</title>
+  <link rel="stylesheet" href="assets/style.css">
+  <script defer src="assets/global-components.js"></script>
+  <script defer src="assets/local-components.js"></script>
+</head>
+<body>
+<main>
+
+  <spec-header date="2026-12-07" status="implemented">
+    <h1>html-review in the ai container</h1>
+    <p><code>/html-review:review</code> in the <a href="https://github.com/michalkowol/ai">michalkowol/ai</a> container cannot create <code>~/.ai/reviews</code>, because <code>~/.ai</code> belongs to root. Reviews move to a <code>.html-review/</code> folder in the repo, so they are created in the container and opened on the host.</p>
+  </spec-header>
+
+  <section id="context">
+    <h2>Context</h2>
+    <p>Claude Code runs in the <a href="https://github.com/michalkowol/ai">michalkowol/ai</a> container and sees only <code>/workspace</code> and the folders the <code>ai</code> launcher mounts. <code>/html-review:review</code> stopped with <code>PermissionError: [Errno 13] Permission denied: '/home/ubuntu/.ai/reviews'</code>; the agent suggested <code>sudo chown</code>, which does not survive the next container start.</p>
+    <p>Changes to the launcher and the Dockerfile would be in the michalkowol/ai repo, not in ai-tools.</p>
+  </section>
+
+  <section id="facts">
+    <h2>Facts</h2>
+    <ul>
+      <li>The launcher mounts only <code>$HOME/.ai/worklog</code> at <code>/home/ubuntu/.ai/worklog</code> and runs <code>mkdir -p</code> on the host first, because Docker creates a missing folder as root. <cite>michalkowol/ai, <code>ai</code> lines 318-321, 339</cite></li>
+      <li>In the container <code>/home/ubuntu/.ai</code> is owned by <code>root:root</code> with <code>drwxr-xr-x</code>; <code>~/.ai/worklog</code> is a mount from the host. <cite><code>ls -ld ~/.ai</code>, <code>mount</code></cite></li>
+      <li>The container starts with <code>--rm</code>, so everything outside the mounts is gone after exit. <cite>michalkowol/ai, <code>ai</code> line 330</cite></li>
+      <li>The Dockerfile does not create <code>/home/ubuntu/.ai</code>; the user is <code>ubuntu</code> (uid 1000) with passwordless sudo. <cite>michalkowol/ai, <code>Dockerfile</code> lines 6-11</cite></li>
+      <li>html-review keeps reviews in <code>HTML_REVIEW_HOME</code> or <code>~/.ai/reviews</code> and prints <code>open ~/…</code> with a path relative to home, so the same path works on the host only when the folder is mounted at the same place relative to home. <cite><code>plugins/html-review/scripts/html_review.py</code> lines 44-45, 489-494</cite></li>
+      <li>The repo (worktree) is mounted as <code>/workspace</code>, owned by <code>ubuntu:ubuntu</code>, so its files are visible on the host under the host's own path. <cite>michalkowol/ai, <code>ai</code>: <code>-v "$WORKTREE_DIR:/workspace"</code>; <code>ls -la /</code></cite></li>
+      <li>Local mode adds untracked files from <code>git ls-files --others --exclude-standard</code> to the diff. <cite><code>plugins/html-review/scripts/html_review.py</code> lines 250-252</cite></li>
+      <li>The same layout (a mount at <code>~/.ai/&lt;x&gt;</code>, <code>mkdir -p</code> on the host) was chosen for the worklog. <cite>michalkowol/ai, <code>.agents/docs/specs/2026-11-22-worklog-mount-and-host-timezone.html</code></cite></li>
+    </ul>
+  </section>
+
+  <section id="out-of-scope">
+    <h2>Out of scope</h2>
+    <ul>
+      <li>Moving the worklog out of <code>~/.ai/worklog</code>.</li>
+      <li>Moving old reviews from <code>~/.ai/reviews</code> into the repo.</li>
+    </ul>
+  </section>
+
+  <section id="decisions">
+    <h2>Decision log</h2>
+
+    <spec-decision did="D1" round="1" from="Q1" topic="ai launcher">
+      <p class="q">How to make <code>~/.ai/reviews</code> available in the container?</p>
+      <spec-option value="A" label="A separate ~/.ai/reviews mount, like the worklog" recommended>The launcher runs <code>mkdir -p "$HOME/.ai/reviews"</code> on the host and mounts it at <code>/home/ubuntu/.ai/reviews</code>. Reviews outlive the container, and the printed <code>open ~/.ai/reviews/…</code> works on the host. Every new <code>~/.ai/&lt;x&gt;</code> is another mount.</spec-option>
+      <spec-option value="B" label="Mount the whole ~/.ai instead of only the worklog">One mount instead of two; every future folder in <code>~/.ai</code> works right away. The container sees and can change everything the host keeps in <code>~/.ai</code>.</spec-option>
+      <spec-option value="C" label="No launcher change">Reviews stay in the container (with <code>--rm</code> they are gone after exit), and the page cannot be opened on the host.</spec-option>
+      <spec-option value="other" label="Other" chosen></spec-option>
+      <p class="note">change html-review so it does this in a folder in the repo (e.g. html-review-pr-336)</p>
+      <p class="why">The repo is mounted as <code>/workspace</code>, so a review folder in the repo exists on the host without changes to the launcher or the image, and goes away only with the repo. The name, the place in the repo and keeping it out of git are settled in <a href="#D4">D4</a>, <a href="#D5">D5</a> and <a href="#D11">D11</a>.</p>
+    </spec-decision>
+
+    <spec-decision did="D2" round="1" from="Q2" topic="ai image" outcome="deferred" superseded-by="D8">
+      <p class="q">Should the image create <code>/home/ubuntu/.ai</code> owned by ubuntu?</p>
+      <spec-option value="A" label="Yes, RUN mkdir in the Dockerfile" recommended>One line. Tools can create other folders in <code>~/.ai</code> (though only in the container), and mounts of subfolders keep working.</spec-option>
+      <spec-option value="B" label="No">The root-owned <code>~/.ai</code> stays; only what is mounted works.</spec-option>
+      <p class="why">"Other" was picked without a note, so it is not clear what to do. The question came back as Q8, with reviews already in the repo (<a href="#D1">D1</a>).</p>
+    </spec-decision>
+
+    <spec-decision did="D3" round="1" from="Q3" topic="html-review" outcome="deferred" superseded-by="D9">
+      <p class="q">What does <code>hr start</code> do when the review folder is not writable?</p>
+      <spec-option value="A" label="A short error with the cause and a hint" recommended>Instead of a traceback: the path, the owner and that <code>HTML_REVIEW_HOME</code> points elsewhere. The skill passes it to the user. Little code, nothing disappears silently.</spec-option>
+      <spec-option value="B" label="Fall back to another folder">E.g. <code>/workspace/.ai-reviews</code> or <code>~/.local/state/html-review</code>. The review starts, but lands in a place the user does not know, and in the container it may disappear or end up in the repo.</spec-option>
+      <spec-option value="C" label="No change">A <code>PermissionError</code> traceback; the agent explains it anyway.</spec-option>
+      <p class="why">"Other" was picked without a note, so it is not clear what to do. The question came back as Q9, with reviews already in the repo (<a href="#D1">D1</a>).</p>
+    </spec-decision>
+
+    <spec-decision did="D4" round="2" from="Q4" topic="html-review">
+      <p class="q">Where in the repo do reviews live?</p>
+      <spec-option value="A" label=".html-review/pr-336/ and .html-review/branch-&lt;name&gt;/" recommended>One hidden folder for all reviews: does not clutter the repo root, easy to remove as a whole.</spec-option>
+      <spec-option value="B" label="html-review-pr-336/ in the repo root">As in the note to <a href="#D1">D1</a>: visible right away, but every review is a new folder in the root.</spec-option>
+      <spec-option value="C" label=".ai/reviews/pr-336/">The same layout as in home today, only in the repo.</spec-option>
+      <spec-option value="other" label="Other" chosen></spec-option>
+      <p class="note">I will mostly do this in a worktree, so it can simply be .html-review</p>
+      <p class="why">A review usually has its own worktree, so one <code>.html-review/</code> folder in the worktree root is enough, with no subfolder per PR or branch. <a href="#D10">D10</a> settles what happens when a review of another PR or another mode starts in the same worktree.</p>
+    </spec-decision>
+
+    <spec-decision did="D5" round="2" from="Q5" topic="html-review">
+      <p class="q">How to keep reviews out of git?</p>
+      <spec-option chosen value="A" label="A .gitignore with * in the review folder" recommended>The script writes it when it creates the folder; the folder ignores itself, <code>git status</code> is clean, the repo and <code>.git</code> are unchanged, works in every worktree.</spec-option>
+      <spec-option value="B" label="An entry in .git/info/exclude">Local to the clone, nothing in the tree; in a worktree it has to hit the shared <code>.git</code> folder.</spec-option>
+      <spec-option value="C" label="The user adds it to the repo .gitignore">No logic in the script, but a change in every repo and easy to forget.</spec-option>
+      <p class="why">Recommended option accepted: the folder ignores itself, so it gets into neither the local-mode diff nor <code>git status</code>.</p>
+    </spec-decision>
+
+    <spec-decision did="D6" round="2" from="Q6" topic="html-review" outcome="deferred" superseded-by="D11">
+      <p class="q">What about <code>~/.ai/reviews</code>?</p>
+      <spec-option value="A" label="Always in the repo; HTML_REVIEW_HOME still overrides" recommended>One behaviour everywhere (container and host). Old reviews in <code>~/.ai/reviews</code> stay, nobody moves them.</spec-option>
+      <spec-option value="B" label="In the repo only when ~/.ai/reviews is not writable">Nothing changes on the host, but two places to look for reviews.</spec-option>
+      <p class="why">"Other" was picked without a note, so it is not clear what to do. The question came back as Q11.</p>
+    </spec-decision>
+
+    <spec-decision did="D7" round="2" from="Q7" topic="html-review">
+      <p class="q">Which <code>open</code> command to print?</p>
+      <spec-option chosen value="A" label="A path relative to the repo root" recommended>E.g. <code>open .html-review/pr-336/index.html</code>, as in html-spec; works in a terminal opened in the repo on the host.</spec-option>
+      <spec-option value="B" label="An absolute path">Works only where the script ran.</spec-option>
+      <p class="why">Recommended option accepted. With <a href="#D4">D4</a> it is <code>open .html-review/index.html</code>.</p>
+    </spec-decision>
+
+    <spec-decision did="D8" round="2" from="Q8" topic="ai image">
+      <p class="q">Q2 again: should the image create <code>/home/ubuntu/.ai</code> owned by ubuntu, now that html-review no longer uses <code>~/.ai</code>?</p>
+      <spec-option chosen value="A" label="No, not needed" recommended>After <a href="#D1">D1</a> nothing from ai-tools writes to <code>~/.ai</code> except the mounted worklog.</spec-option>
+      <spec-option value="B" label="Yes, anyway">For future tools; a change in the michalkowol/ai repo.</spec-option>
+      <p class="why">Recommended option accepted: after <a href="#D1">D1</a> html-review does not write to <code>~/.ai</code>, and the ai launcher and image stay unchanged.</p>
+    </spec-decision>
+
+    <spec-decision did="D9" round="2" from="Q9" topic="html-review">
+      <p class="q">Q3 again: what does <code>hr start</code> do when the review folder cannot be created?</p>
+      <spec-option value="A" label="A short error with the cause" recommended>The path and the reason instead of a traceback; the skill passes it to the user.</spec-option>
+      <spec-option chosen value="B" label="No change, traceback">Rare with reviews in the repo; the agent explains the error anyway.</spec-option>
+      <p class="why">With the folder in a repo the user owns, a permission error is rare, and the agent explains the traceback anyway.</p>
+    </spec-decision>
+
+    <spec-decision did="D10" round="3" from="Q10" topic="html-review">
+      <p class="q">What if <code>.html-review/</code> already holds a review of another PR or another mode?</p>
+      <spec-option value="A" label="Replace: clear the folder and start from version 1" recommended>One folder is always one current review. <code>hr start</code> says which review it replaced. Old diff versions are gone.</spec-option>
+      <spec-option chosen value="B" label="An error asking to remove .html-review">Nothing disappears without asking, but every mode change is a manual step.</spec-option>
+      <spec-option value="C" label="A subfolder only when the key differs">E.g. <code>.html-review/pr-336/</code> next to the local review. Nothing is lost, but the subfolder layout comes back and the <code>open</code> command depends on the case.</spec-option>
+      <p class="why">The user prefers that nothing is deleted without asking; removing <code>.html-review</code> is the user's step.</p>
+    </spec-decision>
+
+    <spec-decision did="D11" round="3" from="Q11" topic="html-review">
+      <p class="q">Q6 again: what about <code>~/.ai/reviews</code> and <code>HTML_REVIEW_HOME</code>?</p>
+      <spec-option chosen value="A" label="Always .html-review in the repo; HTML_REVIEW_HOME still overrides" recommended>One behaviour in the container and on the host; the variable stays for tests and exceptions. Nobody touches old reviews in <code>~/.ai/reviews</code>.</spec-option>
+      <spec-option value="B" label="Always .html-review in the repo; no HTML_REVIEW_HOME">Fewer options; tests create reviews in their temporary repo.</spec-option>
+      <spec-option value="C" label=".html-review only when ~/.ai/reviews is not writable">Nothing changes on the host, but two places to look for reviews.</spec-option>
+      <p class="why">Recommended option accepted.</p>
+    </spec-decision>
+    <spec-decision did="D12" after-implementation="2026-12-07" topic="html-review">
+      <p class="q">Which layout does <code>HTML_REVIEW_HOME</code> use?</p>
+      <p class="choice">The old one: <code>$HTML_REVIEW_HOME/&lt;owner&gt;/&lt;repo&gt;/pr-&lt;n&gt;</code> or <code>…/branch-&lt;name&gt;</code>, one folder per review. Without the variable the folder is <code>.html-review/</code> in the repo root (<code>git rev-parse --show-toplevel</code>), also when <code>start</code> runs in a subfolder.</p>
+      <p class="why">"Still overrides" in <a href="#D11">D11</a> did not say how; keeping the layout leaves the tests and any existing use of the variable unchanged.</p>
+    </spec-decision>
+
+    <spec-decision did="D13" after-implementation="2026-12-07" topic="html-review">
+      <p class="q">When is the <code>.gitignore</code> written?</p>
+      <p class="choice">On every <code>start</code> when it is missing, in every review folder (also under <code>HTML_REVIEW_HOME</code>); in local mode before the diff is taken.</p>
+      <p class="why">Local mode adds untracked files to the diff, so the folder must ignore itself before <code>git ls-files --others</code> runs; a deleted <code>.gitignore</code> comes back on the next start.</p>
+    </spec-decision>
+
+    <spec-decision did="D14" after-implementation="2026-12-07" topic="html-review">
+      <p class="q">What counts as "another review" for <a href="#D10">D10</a>, and what does the error say?</p>
+      <p class="choice">A different review key: <code>html-review:&lt;repo&gt;#&lt;n&gt;</code> for a PR, <code>html-review:&lt;repo&gt;@&lt;branch&gt;</code> for local mode. The error names the review in the folder and the <code>rm -rf</code> command; the skill tells the agent to pass it on and not to remove the folder itself.</p>
+      <p class="why">The key already identifies a review (and its localStorage state); removing the folder stays the user's step, as <a href="#D10">D10</a> wants.</p>
+    </spec-decision>
+
+    <spec-decision did="D15" after-implementation="2026-12-07" topic="html-review">
+      <p class="q">Which paths are relative to the repo root?</p>
+      <p class="choice">Only the <code>open</code> command from <code>render</code>. When the page is not in a git repo (<code>HTML_REVIEW_HOME</code> outside it) it keeps the <code>~/…</code> path. <code>dir</code> from <code>start</code> and the <code>gh api … --input</code> command of <code>payload</code> stay absolute.</p>
+      <p class="why">Only <code>open</code> runs on the host; the other paths are used in the container, where absolute paths work from any folder.</p>
+    </spec-decision>
+  </section>
+
+  <section id="prompt">
+    <h2>Prompt</h2>
+    <spec-prompt file=".agents/docs/specs/2026-12-07-html-review-in-ai-container.html"></spec-prompt>
+  </section>
+
+</main>
+</body>
+</html>

@@ -1,6 +1,6 @@
 {
   "name": "html-review",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Code review on an HTML page: side-by-side diff of a pull request or of the local branch, LLM findings, your own comments and Viewed marks, with a prompt that turns the comments into a pending GitHub review or into changes",
   "author": {
     "name": "Michał Kowol",

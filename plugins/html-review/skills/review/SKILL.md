@@ -9,7 +9,7 @@ allowed-tools: Bash(python3 *)
 
 One HTML page per review: the diff side by side (or unified), coloured by line and by changed words, LLM findings at their lines, the existing PR threads, the user's comments and a Viewed mark per file. The user's comments and the accepted findings come back as a prompt.
 
-CLI: `python3 "${CLAUDE_SKILL_DIR}/../../scripts/html_review.py"` (below: `hr`). Reviews: `~/.ai/reviews/<owner>/<repo>/pr-<n>/` or `…/branch-<name>/`, one folder per review, so several reviews run side by side.
+CLI: `python3 "${CLAUDE_SKILL_DIR}/../../scripts/html_review.py"` (below: `hr`). Review folder: `.html-review/` in the repo root, one review per repo or worktree; it holds a `.gitignore` with `*`, so git never sees it. Run reviews of other PRs in their own worktree. With `HTML_REVIEW_HOME` set, reviews go to `$HTML_REVIEW_HOME/<owner>/<repo>/pr-<n>/` or `…/branch-<name>/` instead.
 
 ## Modes
 
@@ -24,7 +24,7 @@ CLI: `python3 "${CLAUDE_SKILL_DIR}/../../scripts/html_review.py"` (below: `hr`).
 
 ## Review (no argument, or a PR)
 
-1. `hr start [PR]` (run it in the repo). It saves the current diff as a new version when it changed and prints `dir`, `version`, `patch` (the raw diff), `llm_file` and `needs_llm`: the files that have no LLM comments for their current content. Comments on unchanged files carry over from earlier versions.
+1. `hr start [PR]` (run it in the repo). When `.html-review/` holds a review of another PR or branch it stops with an error: pass it on and let the user remove the folder (do not remove it yourself). It saves the current diff as a new version when it changed and prints `dir`, `version`, `patch` (the raw diff), `llm_file` and `needs_llm`: the files that have no LLM comments for their current content. Comments on unchanged files carry over from earlier versions.
 2. Read `patch` and the code around it as needed, then write `llm_file` (JSON) for the files in `needs_llm` only:
 
    ```json
@@ -36,7 +36,7 @@ CLI: `python3 "${CLAUDE_SKILL_DIR}/../../scripts/html_review.py"` (below: `hr`).
    - Write the summaries and findings in the language of the user's request (Polish request, Polish text).
    - `kind`: `bug` (broken behaviour), `risk` (works but fragile), `nit` (style, naming), `q` (a real question). `side`: `new` (default, the line number in the new file) or `old` (a deleted line, its number in the old file). `start_line` only for a range. A finding without `line`, or on a line outside the diff, shows under the file.
    - Findings only, no praise and no walkthrough. Terse: the problem, why it matters when not obvious, the fix. One finding per point. Skip a file with nothing worth saying (give it only a summary).
-3. `hr render <dir>`: writes `index.html` and its assets and prints `open`.
+3. `hr render <dir>`: writes `index.html` and its assets and prints `open` with a path relative to the repo root (the host sees the repo at another path).
 4. Answer briefly: the mode, the version, how many files and findings, and the `open …` command in its own code block, so the user can run it on the host. Say that the prompt at the bottom of the page goes back into this session.
 
 Running the review again (`start`, then `llm_file` for `needs_llm`, then `render`) refreshes the same page. A file whose diff changed loses Viewed and shows what changed since it was viewed.

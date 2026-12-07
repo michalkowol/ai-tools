@@ -143,6 +143,54 @@ class LocalReviewTest(unittest.TestCase):
         self.assertNotEqual(p.returncode, 0)
 
 
+class RepoFolderTest(unittest.TestCase):
+    """Without HTML_REVIEW_HOME the review lives in .html-review in the repo root."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.repo = Path(self.tmp.name) / "repo"
+        self.repo.mkdir()
+        git(self.repo, "init", "-q", "-b", "main")
+        git(self.repo, "config", "user.email", "t@example.com")
+        git(self.repo, "config", "user.name", "T")
+        (self.repo / "calc.py").write_text("x = 1\n")
+        git(self.repo, "add", ".")
+        git(self.repo, "commit", "-qm", "init")
+        git(self.repo, "switch", "-qc", "one")
+        (self.repo / "calc.py").write_text("x = 2\n")
+        (self.repo / "sub").mkdir()
+        self.env = {k: v for k, v in os.environ.items() if k != "HTML_REVIEW_HOME"}
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def run_cli(self, *args, cwd=None):
+        return subprocess.run([sys.executable, str(SCRIPT), *args], cwd=cwd or self.repo, env=self.env,
+                              capture_output=True, text=True)
+
+    def test_folder_ignores_itself_and_open_is_relative(self):
+        p = self.run_cli("start", cwd=self.repo / "sub")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        out = json.loads(p.stdout)
+        folder = self.repo / ".html-review"
+        self.assertEqual(Path(out["dir"]).resolve(), folder.resolve())
+        self.assertEqual((folder / ".gitignore").read_text(), "*\n")
+        self.assertEqual([f["path"] for f in out["files"]], ["calc.py"])  # the review folder is not in the diff
+        status = subprocess.run(["git", "status", "--porcelain"], cwd=self.repo, capture_output=True, text=True).stdout
+        self.assertEqual(status.strip(), "M calc.py")
+        self.assertEqual(json.loads(self.run_cli("start").stdout)["version"], 1)
+        p = self.run_cli("render", str(folder))
+        self.assertEqual(json.loads(p.stdout)["open"], "open .html-review/index.html")
+
+    def test_another_review_in_the_folder_is_an_error(self):
+        self.assertEqual(self.run_cli("start").returncode, 0)
+        git(self.repo, "switch", "-qc", "two")
+        p = self.run_cli("start")
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("html-review:local/repo@one", p.stderr)
+        self.assertIn("rm -rf", p.stderr)
+
+
 class PayloadTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
