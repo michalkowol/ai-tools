@@ -5,9 +5,11 @@ gathered from email, Slack and transcripts, which is data, never markup.
 
 The page is light DOM custom elements with the content inside (readable without JS):
 <plan-page file> holds the header and <main>, every section is a <plan-section name>, every item a
-<plan-item key label [url] [done]>. `assets/plan.js` adds the checkboxes, the section counters, the notes for AI and
+<plan-item key label [url] [pr] [done]>. `assets/plan.js` adds the checkboxes, the section counters, the notes for AI and
 the "Copy prompt" bar. The key is section + URL, or the text when there is no URL, so ticks and notes kept in
-localStorage survive a re-render. Resolved and Notion changes are information, not tasks: a plain
+localStorage survive a re-render. `pr` is the item's own URL when it is a pull request: the page ticks every item with
+the same `pr` together (a review card in Today's tasks and the same PR in Code review), and puts ticked items at the
+end of their list, hidden behind "Show done". Resolved and Notion changes are information, not tasks: a plain
 <ul class="info"> without items, so nothing in them can be ticked or noted.
 
 An item that names several PRs carries them in `links` (label, url, optional note): every one is a separate link
@@ -23,6 +25,7 @@ from __future__ import annotations
 
 import html
 import json
+import re
 import shutil
 from pathlib import Path
 from typing import Any
@@ -31,7 +34,7 @@ from . import core
 
 ASSETS_DIR = Path(__file__).resolve().parent / "assets"
 ASSETS = ("plan.css", "plan.js")
-PAGE_FORMAT = "6"
+PAGE_FORMAT = "7"
 # Key of the note for the whole plan (item keys always contain "|").
 GENERAL_KEY = "plan"
 GENERAL_LABEL = "Whole plan"
@@ -90,6 +93,21 @@ def item_url(r: dict[str, Any]) -> str:
     return safe_url(r.get("url")) or safe_url(src.get("url")) or safe_url(r.get("event_url")) or ""
 
 
+def pr_url(r: dict[str, Any]) -> str:
+    """The item's own URL when it is a GitHub pull request: items with the same one are ticked together."""
+    url = safe_url(r.get("url")) or ""
+    return url if re.match(r"https://github\.com/[^/]+/[^/]+/pull/\d+", url) else ""
+
+
+def notion_url(r: dict[str, Any]) -> str:
+    """The Notion card behind the item: its own URL, or the source of a review card whose URL is the PR."""
+    src = r.get("source") if isinstance(r.get("source"), dict) else {}
+    for url in (safe_url(r.get("url")), safe_url(src.get("url"))):
+        if url and re.match(r"https://([\w-]+\.)?notion\.(so|site|com)/", url):
+            return url
+    return ""
+
+
 def item_label(r: Any) -> str:
     if not isinstance(r, dict):
         return str(r)
@@ -143,6 +161,9 @@ class Checks:
         out = f' key="{e(key)}" label="{e(item_label(r))}"'
         if url:
             out += f' url="{e(url)}"'
+        pr = pr_url(r) if isinstance(r, dict) else ""
+        if pr:
+            out += f' pr="{e(pr)}"'
         return out + (" done" if done else "")
 
     def item(self, section: str, r: Any, content: str, sub: str = "") -> str:
@@ -356,7 +377,8 @@ def mark_done(plan: dict[str, Any], keys: list[str]) -> dict[str, Any]:
             r["done"] = True
         elif key not in done_items:
             done_items.append(key)
-        found[key] = {"key": key, "label": item_label(r), "url": item_url(r) if isinstance(r, dict) else ""}
+        found[key] = {"key": key, "label": item_label(r), "url": item_url(r) if isinstance(r, dict) else "",
+                      "notion_url": notion_url(r) if isinstance(r, dict) else ""}
     if done_items:
         plan["done_items"] = done_items
     return {"done": [found[k] for k in wanted if k in found], "unknown": [k for k in wanted if k not in found]}

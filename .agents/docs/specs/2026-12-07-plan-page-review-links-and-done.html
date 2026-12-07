@@ -12,7 +12,7 @@
 <body>
 <main>
 
-  <spec-header date="2026-12-07" status="decided">
+  <spec-header date="2026-12-07" status="implemented">
     <h1>Plan page: PR links, separate large PRs and hidden done items</h1>
     <p>Three changes in Morning: a Notion review card leads to the PR on GitHub, large PRs of one feature get separate checkboxes, and done items go to the end of the list, hidden behind "Show done".</p>
   </spec-header>
@@ -113,6 +113,35 @@
       <spec-option value="B" label="The same PR url; a group with that PR in links is not ticked">Groups stay as they are; the card ticks only the item with the same <code>url</code>.</spec-option>
       <spec-option value="C" label="Groups too: the card ticks the whole group with that PR in links">Less ticking, but it also ticks PRs the card is not about.</spec-option>
       <p class="why">Recommended option accepted: with the same <code>url</code> and no groups for such PRs, one tick always maps to exactly one other item.</p>
+    </spec-decision>
+    <spec-decision did="D10" after-implementation="2026-12-07" topic="Review cards">
+      <p class="q">How does the page know which items to tick together (<a href="#D9">D9</a>)?</p>
+      <p class="choice">The renderer adds <code>pr="…"</code> to a <code>&lt;plan-item&gt;</code> whose own <code>url</code> is a GitHub pull request (<code>https://github.com/&lt;owner&gt;/&lt;repo&gt;/pull/&lt;n&gt;</code>). Ticking or unticking one item does the same to every item with the same <code>pr</code>, so the prompt has one done line per item and apply marks each of them.</p>
+      <p class="why">Only the own <code>url</code> counts, never <code>source.url</code> or <code>links</code>, so a group or a shared source never ticks other items.</p>
+    </spec-decision>
+
+    <spec-decision did="D11" after-implementation="2026-12-07" topic="Review cards">
+      <p class="q">How does apply find the Notion card of a done item (<a href="#D2">D2</a>)?</p>
+      <p class="choice">Every item in <code>done</code> gets <code>notion_url</code>: its own <code>url</code>, else its <code>source.url</code>, when it is on <code>notion.so</code>, <code>notion.site</code> or <code>notion.com</code>; otherwise empty. The skill sets Done (today) on <code>notion_url</code> instead of on the item URL.</p>
+      <p class="why">One rule covers normal cards (URL = card) and review cards (URL = PR, card in source).</p>
+    </spec-decision>
+
+    <spec-decision did="D12" after-implementation="2026-12-07" topic="Done">
+      <p class="q">Does "to the end" change the order of the list (<a href="#D5">D5</a>)?</p>
+      <p class="choice">No, only on screen: the list is a flex column and a ticked item gets <code>order: 1</code>. The DOM, the order saved by drag and drop and the JSON keep their order; a ticked item has no grip. Without JS done items stay in place.</p>
+      <p class="why">Moving the DOM would count as a manual reorder and send an order line for every tick.</p>
+    </spec-decision>
+
+    <spec-decision did="D13" after-implementation="2026-12-07" topic="Done">
+      <p class="q">What does the button count and say (<a href="#D6">D6</a>)?</p>
+      <p class="choice">Every ticked item in the section, agenda points and Deep Work included; "Show done (N)", "Hide done" while open, no button when nothing is ticked.</p>
+      <p class="why">The number matches the section counter.</p>
+    </spec-decision>
+
+    <spec-decision did="D14" after-implementation="2026-12-07" topic="PR groups">
+      <p class="q">Where are <a href="#D1">D1</a>, <a href="#D4">D4</a> and <a href="#D9">D9</a> enforced?</p>
+      <p class="choice">In the Morning instructions (<code>SKILL.md</code>, <code>sources.md</code>, <code>plan-schema.md</code>): the agent writes the review card URL, the groups and the separate items. The renderer does not check them.</p>
+      <p class="why">The plan JSON is written by the agent; the renderer only shows it.</p>
     </spec-decision>
   </section>
 

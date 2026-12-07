@@ -89,3 +89,16 @@ test('storage keys are per plan file', () => {
   assert.equal(L.notesKey('plans/2026-11-26.json'), 'daily-workflow:plan-notes:plans/2026-11-26.json');
   assert.equal(L.orderKey('plans/2026-11-26.json'), 'daily-workflow:plan-order:plans/2026-11-26.json');
 });
+
+test('twins are the items with the same pull request, the item itself first', () => {
+  const pr = 'https://github.com/org/shop/pull/412';
+  const list = [
+    { key: 'priorities|' + pr, pr },
+    { key: 'code_review|' + pr, pr },
+    { key: 'code_review|https://github.com/org/shop/pull/413', pr: 'https://github.com/org/shop/pull/413' },
+    { key: 'priorities|https://www.notion.so/a', pr: '' },
+  ];
+  assert.deepEqual(L.twins(list, 'code_review|' + pr), ['code_review|' + pr, 'priorities|' + pr]);
+  assert.deepEqual(L.twins(list, 'priorities|https://www.notion.so/a'), ['priorities|https://www.notion.so/a']);
+  assert.deepEqual(L.twins(list, 'unknown'), ['unknown']);
+});

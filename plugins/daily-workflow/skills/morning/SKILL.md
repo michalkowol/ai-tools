@@ -37,6 +37,7 @@ Tell the user it takes a few minutes, then work through the steps.
 4. Plan the day with the limits in `gtd-rules.md` (Workday plan). Candidates: Notion Top and Overdue (Category
    Work), the Jira sprint, open threads from the Worklog. Code review goes to `outside_limit` with the items
    `gtd-rules.md` lists there. Plan only what fits the free time in the calendar, leave slack for unplanned work.
+   A card about reviewing a PR links to the PR (its URL property) with Notion as the source (`plan-schema.md`).
 5. Code review order: order `review_requested` and the stale `team_repo_prs` from full context
    (see `sources.md`). Unblocking the team comes first. One reason per PR.
 6. Deep Work: pick the deep focus task and the best free window of at least `[deep_work].min_minutes`,
@@ -85,11 +86,11 @@ the consent for the ticks, the order and every clear note.
 
 1. Pipe the lines into `worklog plan-apply <file>`. It marks the ticked items done in the plan JSON (`done: true`, or
    the key in `done_items` for plain-text items), stores the notes in `ai_notes`, puts the reordered lists into the
-   user's order (and names them in `manual_order`), re-renders the page and prints `done` (key, label, url), `notes`
+   user's order (and names them in `manual_order`), re-renders the page and prints `done` (key, label, url, notion_url), `notes`
    (id, key, label, text, url, known), `reordered` (list names), `unknown` keys and the `open …` command. The order
    changes only the plan, never Notion.
-2. For every `done` item whose URL is a Notion page: set Status `Done (today)` with `notion-update-page`. Change
-   nothing else on the card. Other items (PRs, reviews, meetings, agenda points, notes) only stay ticked in the plan.
+2. For every `done` item with a `notion_url` (its Notion card; for a review card the URL is the PR and the card is
+   the source): set Status `Done (today)` with `notion-update-page`. Change nothing else on the card. Other items (PRs, reviews, meetings, agenda points, notes) only stay ticked in the plan.
 3. Carry out every note in `notes`, see "Notes for AI".
 4. Pipe one line per note into `worklog plan-result <file>`: `{"id": 3, "result": "applied: Reminder 2026-12-01"}`.
    The result starts with `applied:` (what changed), `skipped:` (why) or `failed:` (the reason). It re-renders the

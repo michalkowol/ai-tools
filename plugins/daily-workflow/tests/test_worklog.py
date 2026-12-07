@@ -467,7 +467,7 @@ class PlanChecksTest(WorklogTestCase):
         self.assertEqual(out.returncode, 0, out.stderr)
         result = json.loads(out.stdout)
         self.assertEqual(result["done"][0], {"key": "priorities|https://www.notion.so/a", "label": "Task A",
-                                             "url": "https://www.notion.so/a"})
+                                             "url": "https://www.notion.so/a", "notion_url": "https://www.notion.so/a"})
         self.assertEqual(result["done"][1]["url"], "")
         self.assertEqual(result["unknown"], ["resolved|https://slack.com/r"])
         self.assertTrue(result["open"].startswith("open ") and result["open"].endswith("2026-11-26.html"))
@@ -480,6 +480,28 @@ class PlanChecksTest(WorklogTestCase):
         page = path.with_suffix(".html").read_text()
         self.assertIn('key="priorities|https://www.notion.so/a" label="Task A" url="https://www.notion.so/a" done>', page)
         self.assertIn('key="agenda|15:00 1:1 Alice|Promotion plan" label="Promotion plan" done>', page)
+
+    def test_review_card_links_the_pr_and_ticks_with_its_code_review_item(self):
+        pr = "https://github.com/org/shop/pull/412"
+        card = "https://www.notion.so/card"
+        data = {"date": "2026-11-26", "mode": "work",
+                "priorities": [{"title": "Review Alice's batch import (shop#412)", "url": pr,
+                                "source": {"label": "Notion", "url": card}}],
+                "code_review": [{"title": "Batch import", "repo": "org/shop", "number": 412, "url": pr, "author": "alice"}]}
+        path = self.write_plan(data)
+        page = plan.render_file(path).read_text()
+        self.assertIn(f'<a href="{pr}">Review Alice', page)
+        self.assertIn(f'href="{card}"', page)
+        self.assertEqual(page.count(f'pr="{pr}"'), 2)
+        lines = "\n".join([
+            "/daily-workflow:morning apply plans/2026-11-26.json",
+            json.dumps({"key": f"priorities|{pr}", "label": "Review", "done": True}),
+            json.dumps({"key": f"code_review|{pr}", "label": "org/shop#412 Batch import", "done": True}),
+        ])
+        result = json.loads(self.run_cli("plan-apply", "plans/2026-11-26.json", stdin=lines).stdout)
+        self.assertEqual([(d["url"], d["notion_url"]) for d in result["done"]], [(pr, card), (pr, "")])
+        stored = json.loads(path.read_text())
+        self.assertTrue(stored["priorities"][0]["done"] and stored["code_review"][0]["done"])
 
     def test_plan_apply_stores_notes_and_plan_result_stores_what_became_of_them(self):
         path = self.write_plan(self.plan_data())

@@ -83,7 +83,11 @@ only `http(s)` URLs become links. Write in English.
   more than one PR. `label` is `#number` and a few words (`repo#number` for a PR from another repo than the item's),
   `url` the address of the PR, `note` only what stands out (e.g. `CI failing`). Do not repeat in the title, text or
   reason what the links already say. An item's own `url` still makes its title a link.
-- A group of bot PRs in `code_review` (see `sources.md`) is one item with `repo`, a short `title` that stays the same
+- A Notion card about reviewing a PR (in `priorities` or elsewhere): `url` is the PR from the card's URL property,
+  `source` is `{"label": "Notion", "url": "<card>"}`. The title leads to the PR, "Notion" at the end of the row to the
+  card. The same PR is also a separate `code_review` item with the same `url` (never inside a group): the page ticks
+  both with one checkbox.
+- A group of PRs in `code_review` (bot PRs, or small PRs of one feature, see `sources.md`) is one item with `repo`, a short `title` that stays the same
   all day (e.g. `Renovate`) and every PR in `links`. It has no `number` and no `url`, so the heading
   (`org/shop Renovate`) is plain text and only the PRs are links. It has one checkbox and one note for the whole group.
 - Agenda points and the points of `daily_update` and `post_daily` are strings. A point that names more than one PR
@@ -102,7 +106,10 @@ only `http(s)` URLs become links. Write in English.
   where they fit.
 - `resolved` and `notion_changes` are information: the page shows them as plain bulleted lists, with nothing to
   tick or note.
-- The page puts a checkbox and a "+ note" button on every other item. The item key is the section plus the item URL
+- The page puts a checkbox and a "+ note" button on every other item. A ticked item (on the page or `done` in the
+  JSON) goes to the end of its list and is hidden; "Show done (N)" at the end of the section shows the hidden ones
+  until the page is reloaded. An agenda point stays under its meeting. Items whose own `url` is the same pull request
+  are ticked together. The item key is the section plus the item URL
   (`url`, `source.url` or `event_url`), or its title when there is no URL, so ticks and notes kept in the browser
   survive a re-render. Keep titles and
   URLs stable between the morning plan and `update`.

@@ -65,7 +65,9 @@ h3 { font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: v
 /* items */
 plan-item { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-start; padding: 10px 0;
   border-top: 1px solid var(--gray-150); }
-.items > plan-item:first-child { border-top: 0; }
+/* no line above the first item on screen: the first open one, or the first ticked one when all are ticked */
+.items > plan-item:not(.ticked):not(:not(.ticked) ~ plan-item),
+.items:not(:has(> plan-item:not(.ticked))) > plan-item:first-child { border-top: 0; }
 .cbody { flex: 1; min-width: 0; }
 .sub { flex-basis: 100%; padding-left: 30px; }
 .sub plan-item { border: 0; padding: 3px 0; }
@@ -87,7 +89,8 @@ plan-page > main > .note { margin: 4px 2px; }
 .info li { padding: 3px 0; }
 .info li::marker { color: var(--gray-500); }
 
-/* checkboxes (added by plan.js); a ticked item is struck through and grayed, it stays in place */
+/* checkboxes (added by plan.js); a ticked item is struck through and grayed, at the end of its list and hidden until
+   "Show done" (without JS done items stay in place) */
 .cbx { appearance: none; width: 18px; height: 18px; flex: none; margin-top: 2px; border: 1.5px solid var(--gray-300);
   border-radius: 5px; background: var(--white); cursor: pointer; display: grid; place-content: center; }
 .cbx:checked { background: var(--olive); border-color: var(--olive); }
@@ -96,6 +99,14 @@ plan-page > main > .note { margin: 4px 2px; }
 plan-item[done] > .cbody, plan-item.ticked > .cbody,
 plan-item[done] > .cbody :is(.t, a), plan-item.ticked > .cbody :is(.t, a) { color: var(--gray-500); text-decoration: line-through; }
 plan-item[done] > .cbody .k, plan-item.ticked > .cbody .k { opacity: .5; }
+.items { display: flex; flex-direction: column; }
+.items > plan-item.ticked { order: 1; }
+plan-section:not(.show-done) .items > plan-item.ticked { display: none; }
+plan-item.ticked > .grip { display: none; }
+.showdone { display: block; margin-top: 6px; font-family: var(--mono); font-size: 11px; padding: 2px 8px;
+  border-radius: 6px; border: 1.5px solid var(--gray-300); background: var(--white); color: var(--gray-500); cursor: pointer; }
+.showdone:hover { color: var(--slate); border-color: var(--gray-500); }
+.showdone[hidden] { display: none; }
 
 /* notes for AI: a small button on the item (on hover, always once a note is written), the note under the item */
 .nbtn { font-family: var(--mono); font-size: 11px; padding: 2px 8px; border-radius: 6px; flex: none; margin-top: 1px;

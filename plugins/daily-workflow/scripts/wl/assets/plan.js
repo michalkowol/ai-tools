@@ -1,6 +1,6 @@
 /*
  * daily-workflow plan page: components.
- * Plan page format 6
+ * Plan page format 7
  *
  * Copied into ~/.ai/worklog/plans/assets/ by `worklog render-plan` on every render. Do not edit the copy.
  * Light DOM custom elements (no shadow DOM), styled by plan.css. The renderer writes the content:
@@ -8,7 +8,7 @@
  *     <header class="rail">eyebrow, headline, the three acts</header>
  *     <main>
  *       <plan-section name [class="deep"] [sortable]><h2>title</h2>
- *         <div class="items"><plan-item key label [url] [done]>
+ *         <div class="items"><plan-item key label [url] [pr] [done]>
  *           <div class="cbody">title[<span class="links">: one link per PR the item names</span>] text</div>
  *           [<div class="reqs" data-key><div class="req" data-text>stored note for AI and its result</div></div>]
  *           [<div class="sub">…</div>]</plan-item></div>
@@ -24,7 +24,8 @@
  * drag it (native drag and drop) or press the arrow keys on it to reorder the list. Ticks, notes and the order live
  * in localStorage until that prompt is pasted into the session; then the plan JSON marks the items done (the done
  * attribute), stores the notes (.req) and has the lists in the new order, so they leave localStorage on the next
- * load.
+ * load. Items with the same `pr` (the same pull request in two sections) are ticked together. A ticked or done item
+ * goes to the end of its list and is hidden; "Show done (N)" at the end of the section shows them until the reload.
  * Load with <script defer src="..."> so all markup is parsed before upgrade.
  */
 (function () {
@@ -43,6 +44,12 @@
     },
     orderKey(file) {
       return 'daily-workflow:plan-order:' + file;
+    },
+    // The keys ticked together with `key`: every item with the same pull request URL, the item itself included.
+    twins(items, key) {
+      const item = items.find((i) => i.key === key);
+      if (!item || !item.pr) return [key];
+      return [...new Set([key].concat(items.filter((i) => i.pr === item.pr).map((i) => i.key)))];
     },
     // Ticks that are not in the JSON yet, in page order.
     pending(items, ticks) {
@@ -194,7 +201,7 @@
     }
     get data() {
       return { key: this.getAttribute('key') || '', label: this.getAttribute('label') || '',
-        done: this.hasAttribute('done'), sent: this.sent };
+        done: this.hasAttribute('done'), sent: this.sent, pr: this.getAttribute('pr') || '' };
     }
     get noteInput() {
       return this.mine.querySelector('.nin');
@@ -233,10 +240,17 @@
         this.counter = el('span', 'cnt');
         const h2 = this.querySelector('h2');
         if (h2) h2.append(this.counter);
+        // Ticked items sit at the end of their list, hidden; the button shows them (not remembered over a reload).
+        this.toggle = el('button', 'showdone');
+        this.toggle.type = 'button';
+        this.toggle.addEventListener('click', () => { this.classList.toggle('show-done'); this.count(); });
+        this.append(this.toggle);
       }
       const ticked = items.filter((i) => i.classList.contains('ticked')).length;
       this.counter.textContent = ticked + '/' + items.length;
       this.counter.classList.toggle('all', ticked === items.length);
+      this.toggle.hidden = ticked === 0;
+      this.toggle.textContent = this.classList.contains('show-done') ? 'Hide done' : 'Show done (' + ticked + ')';
     }
   }
 
@@ -296,8 +310,9 @@
       this.addEventListener('change', (ev) => {
         const item = ev.target.closest('plan-item');
         if (!item || ev.target !== item.box) return;
-        const key = item.data.key;
-        if (ev.target.checked) this.ticks[key] = true; else delete this.ticks[key];
+        PlanLogic.twins(this.items(), item.data.key).forEach((key) => {
+          if (ev.target.checked) this.ticks[key] = true; else delete this.ticks[key];
+        });
         save(this.storage, this.ticks);
         this.update();
       });

@@ -20,7 +20,10 @@ same command. Run independent sources in parallel. A source that fails or is not
   whether it blocks someone (mentions in Slack, the daily, sprint priority of the linked Jira issue),
   discussions in `last_comments`. Skip drafts unless you were asked directly. Bot PRs (`author_is_bot`, e.g.
   Renovate) block no person: group them in one line unless they are security fixes. The group is one `code_review`
-  item with every PR in `links` (`plan-schema.md`), so each PR gets its own link. Team PRs with no reviewer at all
+  item with every PR in `links` (`plan-schema.md`), so each PR gets its own link. PRs by people: small PRs
+  (`size.small`) of one feature may be one such group; a PR that is not small is always its own item, with what it
+  goes with in `reason` (e.g. "with repo-b#413, same feature"). A PR that has a Notion card in today's plan is always
+  its own item, with the PR URL as `url`, so one checkbox ticks the card and the review. Team PRs with no reviewer at all
   and older than a day are worth one line.
 - `my_prs`: list the ones with `review_decision` `CHANGES_REQUESTED`, `ci` `failing`, or waiting for review
   for more than a day.
