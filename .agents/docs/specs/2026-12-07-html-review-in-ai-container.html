@@ -54,7 +54,7 @@
       <spec-option value="B" label="Mount the whole ~/.ai instead of only the worklog">One mount instead of two; every future folder in <code>~/.ai</code> works right away. The container sees and can change everything the host keeps in <code>~/.ai</code>.</spec-option>
       <spec-option value="C" label="No launcher change">Reviews stay in the container (with <code>--rm</code> they are gone after exit), and the page cannot be opened on the host.</spec-option>
       <spec-option value="other" label="Other" chosen></spec-option>
-      <p class="note">change html-review so it does this in a folder in the repo (e.g. html-review-pr-336)</p>
+      <p class="note">change html-review so it does this in a folder in the repo (e.g. html-review-pr-412)</p>
       <p class="why">The repo is mounted as <code>/workspace</code>, so a review folder in the repo exists on the host without changes to the launcher or the image, and goes away only with the repo. The name, the place in the repo and keeping it out of git are settled in <a href="#D4">D4</a>, <a href="#D5">D5</a> and <a href="#D11">D11</a>.</p>
     </spec-decision>
 
@@ -75,9 +75,9 @@
 
     <spec-decision did="D4" round="2" from="Q4" topic="html-review">
       <p class="q">Where in the repo do reviews live?</p>
-      <spec-option value="A" label=".html-review/pr-336/ and .html-review/branch-&lt;name&gt;/" recommended>One hidden folder for all reviews: does not clutter the repo root, easy to remove as a whole.</spec-option>
-      <spec-option value="B" label="html-review-pr-336/ in the repo root">As in the note to <a href="#D1">D1</a>: visible right away, but every review is a new folder in the root.</spec-option>
-      <spec-option value="C" label=".ai/reviews/pr-336/">The same layout as in home today, only in the repo.</spec-option>
+      <spec-option value="A" label=".html-review/pr-412/ and .html-review/branch-&lt;name&gt;/" recommended>One hidden folder for all reviews: does not clutter the repo root, easy to remove as a whole.</spec-option>
+      <spec-option value="B" label="html-review-pr-412/ in the repo root">As in the note to <a href="#D1">D1</a>: visible right away, but every review is a new folder in the root.</spec-option>
+      <spec-option value="C" label=".ai/reviews/pr-412/">The same layout as in home today, only in the repo.</spec-option>
       <spec-option value="other" label="Other" chosen></spec-option>
       <p class="note">I will mostly do this in a worktree, so it can simply be .html-review</p>
       <p class="why">A review usually has its own worktree, so one <code>.html-review/</code> folder in the worktree root is enough, with no subfolder per PR or branch. <a href="#D10">D10</a> settles what happens when a review of another PR or another mode starts in the same worktree.</p>
@@ -100,7 +100,7 @@
 
     <spec-decision did="D7" round="2" from="Q7" topic="html-review">
       <p class="q">Which <code>open</code> command to print?</p>
-      <spec-option chosen value="A" label="A path relative to the repo root" recommended>E.g. <code>open .html-review/pr-336/index.html</code>, as in html-spec; works in a terminal opened in the repo on the host.</spec-option>
+      <spec-option chosen value="A" label="A path relative to the repo root" recommended>E.g. <code>open .html-review/pr-412/index.html</code>, as in html-spec; works in a terminal opened in the repo on the host.</spec-option>
       <spec-option value="B" label="An absolute path">Works only where the script ran.</spec-option>
       <p class="why">Recommended option accepted. With <a href="#D4">D4</a> it is <code>open .html-review/index.html</code>.</p>
     </spec-decision>
@@ -123,7 +123,7 @@
       <p class="q">What if <code>.html-review/</code> already holds a review of another PR or another mode?</p>
       <spec-option value="A" label="Replace: clear the folder and start from version 1" recommended>One folder is always one current review. <code>hr start</code> says which review it replaced. Old diff versions are gone.</spec-option>
       <spec-option chosen value="B" label="An error asking to remove .html-review">Nothing disappears without asking, but every mode change is a manual step.</spec-option>
-      <spec-option value="C" label="A subfolder only when the key differs">E.g. <code>.html-review/pr-336/</code> next to the local review. Nothing is lost, but the subfolder layout comes back and the <code>open</code> command depends on the case.</spec-option>
+      <spec-option value="C" label="A subfolder only when the key differs">E.g. <code>.html-review/pr-412/</code> next to the local review. Nothing is lost, but the subfolder layout comes back and the <code>open</code> command depends on the case.</spec-option>
       <p class="why">The user prefers that nothing is deleted without asking; removing <code>.html-review</code> is the user's step.</p>
     </spec-decision>
 

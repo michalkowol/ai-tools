@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="html-spec" content="1">
+  <title>Plan page: PR links, separate large PRs and hidden done items</title>
+  <link rel="stylesheet" href="assets/style.css">
+  <script defer src="assets/global-components.js"></script>
+  <script defer src="assets/local-components.js"></script>
+</head>
+<body>
+<main>
+
+  <spec-header date="2026-12-07" status="decided">
+    <h1>Plan page: PR links, separate large PRs and hidden done items</h1>
+    <p>Three changes in Morning: a Notion review card leads to the PR on GitHub, large PRs of one feature get separate checkboxes, and done items go to the end of the list, hidden behind "Show done".</p>
+  </spec-header>
+
+  <section id="context">
+    <h2>Context</h2>
+    <p>On the day plan a Notion card for a PR review in Priorities leads to Notion, not to the PR. Code review order groups two large PRs of one feature (in two repos) into one item with one checkbox, and the same PR is also in Priorities as the card:</p>
+    <blockquote>org Feature X: repo-a#412 first part · repo-b#413 second part (33 files) alice · 90 h. One feature in two PRs, no approval yet.</blockquote>
+    <p>The user wants: a GitHub link on review cards (Notion as an extra link), separate checkboxes for large PRs, and done items at the end, hidden behind "Show done".</p>
+  </section>
+
+  <section id="facts">
+    <h2>Facts</h2>
+    <ul>
+      <li>A review card item in Priorities has <code>url</code> and <code>source</code> (label "Notion") with the same Notion page address. <cite>the day plan JSON in <code>~/.ai/worklog/plans/</code></cite></li>
+      <li>Review cards from Inbox have the PR address in the URL property (URL = the source address). <cite><code>plugins/daily-workflow/skills/inbox/references/capture.md</code> lines 57, 88</cite></li>
+      <li>The item key is the section plus <code>url</code>, then <code>source.url</code>, then the title; the tick and the note hang on the key. <cite><code>plugins/daily-workflow/scripts/wl/plan.py</code> <code>item_url</code>, <code>item_key</code></cite></li>
+      <li>Apply sets the Notion card to <code>Done (today)</code> for every ticked item whose URL is a Notion page; <code>mark_done</code> returns <code>item_url</code>. <cite><code>skills/morning/SKILL.md</code> apply step 2; <code>plan.py</code> <code>mark_done</code></cite></li>
+      <li>Grouping PRs into one row is described only for bots ("group them in one line"). <cite><code>skills/morning/references/sources.md</code> lines 21-23, <code>plan-schema.md</code></cite></li>
+      <li><code>worklog github</code> gives <code>size</code> with <code>additions</code>, <code>deletions</code>, <code>files</code> and <code>small</code> (fewer than 10 files); Inbox skips small PRs by the same threshold. <cite><code>scripts/wl/github.py</code> line 89; <code>capture.md</code> line 50</cite></li>
+      <li>Today a ticked item stays in place, struck through and gray; the section counter shows <code>ticked/all</code>. <cite><code>scripts/wl/assets/plan.css</code> lines 90-98; <code>plan.js</code> <code>PlanSection.count</code></cite></li>
+      <li>In the task lists the order can be changed by dragging; apply writes it into the JSON and into <code>manual_order</code>. <cite><code>plan-schema.md</code></cite></li>
+    </ul>
+  </section>
+
+  <section id="out-of-scope">
+    <h2>Out of scope</h2>
+    <ul>
+      <li>Changes to the Inbox page and to Notion cards (titles, properties).</li>
+      <li>Bot PR groups: they stay one row.</li>
+    </ul>
+  </section>
+
+  <section id="decisions">
+    <h2>Decision log</h2>
+
+    <spec-decision did="D1" round="1" from="Q1" topic="Review cards">
+      <p class="q">Where does the title of a review card get its GitHub link from?</p>
+      <spec-option chosen value="A" label="url = the PR from the card's URL property, Notion in source" recommended>Cards from Inbox have the PR address in URL. The title leads to the PR, and "Notion" at the end of the row to the card. No new JSON field.</spec-option>
+      <spec-option value="B" label="url = the PR, Notion as a separate link in links">Notion stands right after the title next to the PR links, but mixes with them.</spec-option>
+      <p class="why">Recommended option accepted: the title leads to the PR, "Notion" at the end of the row to the card, no new JSON field.</p>
+    </spec-decision>
+
+    <spec-decision did="D2" round="1" from="Q2" topic="Review cards">
+      <p class="q">Does ticking such an item still set the Notion card to <code>Done (today)</code>?</p>
+      <spec-option chosen value="A" label="Yes, plan-apply also returns the Notion card address" recommended><code>done</code> gets <code>notion_url</code> (from <code>source.url</code>), the skill sets Done (today) by it. Behaviour as today.</spec-option>
+      <spec-option value="B" label="No, only in the plan">Simpler, but the card stays in Top and comes back tomorrow.</spec-option>
+      <p class="why">Recommended option accepted: a ticked review card still leaves Top, as today.</p>
+    </spec-decision>
+
+    <spec-decision did="D3" round="1" from="Q3" topic="Review cards">
+      <p class="q">What if the same PR is in Priorities (a Notion card) and in Code review order?</p>
+      <spec-option value="A" label="Only in Priorities, Code review order skips it" recommended>One item and one checkbox per PR; the card is in the day's limit anyway.</spec-option>
+      <spec-option value="B" label="In both places">Code review order is the full order, but the PR has to be ticked twice.</spec-option>
+      <spec-option chosen value="C" label="In both, one checkbox ticks both">No duplicate ticking, but more logic on the page and in apply.</spec-option>
+      <p class="why">The PR stays in the full review order and in the day's limit, and is ticked once. <a href="#D9">D9</a> settles what exactly links the two items.</p>
+    </spec-decision>
+
+    <spec-decision did="D4" round="1" from="Q4" topic="PR groups">
+      <p class="q">When can PRs by people be one item in Code review order?</p>
+      <spec-option chosen value="A" label="Small PRs of one feature yes, large ones always separate" recommended>Large means not <code>size.small</code> (10+ files, the same threshold as in Inbox). Small ones can be ticked together; every large one has its own checkbox, and <code>reason</code> says what it goes with.</spec-option>
+      <spec-option value="B" label="Never: groups only for bots">Every PR by a person is a separate item, also small ones.</spec-option>
+      <spec-option value="C" label="The group stays, PRs as sub-items with checkboxes">Like agenda points under a meeting: a feature heading, PRs below it with their own checkboxes. More changes to the render.</spec-option>
+      <p class="why">Recommended option accepted: the <code>size.small</code> threshold is the same as in Inbox; every large PR has its own checkbox.</p>
+    </spec-decision>
+
+    <spec-decision did="D5" round="1" from="Q5" topic="Done">
+      <p class="q">When does an item go to the end and disappear?</p>
+      <spec-option chosen value="A" label="Right after ticking on the page" recommended>The list gets shorter at once. A mistaken tick is undone in "Show done".</spec-option>
+      <spec-option value="B" label="Only after apply (done in the JSON)">Items ticked in the browser stay in place, struck through, until the prompt is pasted.</spec-option>
+      <p class="why">Recommended option accepted.</p>
+    </spec-decision>
+
+    <spec-decision did="D6" round="1" from="Q6" topic="Done">
+      <p class="q">Where is "Show done"?</p>
+      <spec-option chosen value="A" label="At the end of every section: &quot;Show done (3)&quot;" recommended>Shows how much is done in each list; expands only that section.</spec-option>
+      <spec-option value="B" label="One switch for the whole page">One click shows everything; in the header or in the bottom bar.</spec-option>
+      <p class="why">Recommended option accepted.</p>
+    </spec-decision>
+
+    <spec-decision did="D7" round="1" from="Q7" topic="Done">
+      <p class="q">Is the "Show done" state remembered?</p>
+      <spec-option chosen value="A" label="No, after a reload done items are hidden again" recommended>The plan always opens shortened; nothing more in localStorage.</spec-option>
+      <spec-option value="B" label="Yes, in localStorage">Whoever prefers to see everything sets it once.</spec-option>
+      <p class="why">Recommended option accepted.</p>
+    </spec-decision>
+
+    <spec-decision did="D8" round="1" from="Q8" topic="Done">
+      <p class="q">Which lists does it apply to?</p>
+      <spec-option chosen value="A" label="All with checkboxes; agenda points stay under their meeting" recommended>Priorities, Outside the limit, Code review, My PRs, Needs attention, Meetings, Tomorrow, Follow-ups and the daily points. An agenda point hides under its meeting, it does not move to the end of the section.</spec-option>
+      <spec-option value="B" label="Only the task lists (the ones with drag and drop)">Meetings and daily points stay in place, struck through.</spec-option>
+      <p class="why">Recommended option accepted.</p>
+    </spec-decision>
+
+    <spec-decision did="D9" round="2" from="Q9" topic="Review cards">
+      <p class="q">What links the items that one checkbox ticks (<a href="#D3">D3</a>)?</p>
+      <spec-option chosen value="A" label="The same PR url; a PR from a card never goes into a group" recommended>Morning always gives the PR from a Priorities card as a separate item in Code review order with the same <code>url</code>. The pair is always one to one.</spec-option>
+      <spec-option value="B" label="The same PR url; a group with that PR in links is not ticked">Groups stay as they are; the card ticks only the item with the same <code>url</code>.</spec-option>
+      <spec-option value="C" label="Groups too: the card ticks the whole group with that PR in links">Less ticking, but it also ticks PRs the card is not about.</spec-option>
+      <p class="why">Recommended option accepted: with the same <code>url</code> and no groups for such PRs, one tick always maps to exactly one other item.</p>
+    </spec-decision>
+  </section>
+
+  <section id="prompt">
+    <h2>Prompt</h2>
+    <spec-prompt file=".agents/docs/specs/2026-12-07-plan-page-review-links-and-done.html"></spec-prompt>
+  </section>
+
+</main>
+</body>
+</html>
