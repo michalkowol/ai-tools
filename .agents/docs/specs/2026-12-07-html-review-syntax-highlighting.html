@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="html-spec" content="1">
+  <title>html-review: syntax highlighting in the diff</title>
+  <link rel="stylesheet" href="assets/style.css">
+  <script defer src="assets/global-components.js"></script>
+  <script defer src="assets/local-components.js"></script>
+</head>
+<body>
+<main>
+
+  <spec-header date="2026-12-07" status="implemented">
+    <h1>html-review: syntax highlighting in the diff</h1>
+    <p>The code in the html-review diff gets syntax colours (keywords, strings, comments, numbers) on top of the current colours of added and removed lines.</p>
+  </spec-header>
+
+  <section id="context">
+    <h2>Context</h2>
+    <p>Today the html-review diff is coloured only by background: added and removed lines and the changed words within a line. The code itself is uniformly black, so it is hard to tell a comment, a string and code apart at a glance. The user wants the page coloured like in an editor.</p>
+    <p>In the spec <a href="2026-12-04-html-code-review.html#D7">2026-12-04-html-code-review D7</a> syntax highlighting through highlight.js was rejected in favour of a simpler solution. This spec comes back to that question.</p>
+  </section>
+
+  <section id="facts">
+    <h2>Facts</h2>
+    <ul>
+      <li>The diff colours are backgrounds only: <code>--add-bg</code>, <code>--del-bg</code>, <code>--add-word</code>, <code>--del-word</code>; the code text has the colour <code>--slate</code>. <cite><code>plugins/html-review/assets/review.css</code> lines 21-25, 131-141</cite></li>
+      <li><code>codeCell</code> builds the cell from <code>cell.s</code> (the whole line) or from <code>cell.w</code> (segments <code>[text, changed]</code>), only through <code>textContent</code>. Syntax colours have to be laid over the changed-word segments. <cite><code>plugins/html-review/assets/review.js</code> lines 165-171</cite></li>
+      <li>The page builds the DOM only through <code>textContent</code>, so nothing from git, GitHub or the LLM is read as markup. <cite><code>plugins/html-review/assets/review.js</code> lines 5-7</cite></li>
+      <li>Python computes the word segments (<code>word_diff</code>, tokens <code>\w+|\s+|[^\w\s]</code>), and <code>render</code> copies <code>review.css</code> and <code>review.js</code> into the <code>assets/</code> of every review. <cite><code>plugins/html-review/scripts/html_review.py</code> lines 148-166, 474-476</cite></li>
+      <li>Earlier the colours were chosen without external libraries, working from <code>file://</code>; the highlight.js variant was estimated at about 100 KB of assets. <cite><code>.agents/docs/specs/2026-12-04-html-code-review.html</code> D7</cite></li>
+      <li>The highlight.js 11 "common" build includes, among others, Kotlin, Java, Python, JavaScript, TypeScript, Bash, JSON, YAML, XML, CSS, Markdown, SQL, Go, Rust and INI. <cite>highlight.js, <code>SUPPORTED_LANGUAGES.md</code> and the common build</cite></li>
+      <li>Pygments is not installed in the environment. <cite><code>python3 -c 'import pygments'</code>: ModuleNotFoundError</cite></li>
+      <li>Every plugin change bumps the version in <code>plugin.json</code> (now 0.1.2). <cite><code>plugins/html-review/.claude-plugin/plugin.json</code>, <code>git log</code></cite></li>
+    </ul>
+  </section>
+
+  <section id="out-of-scope">
+    <h2>Out of scope</h2>
+    <ul>
+      <li>A dark theme for the page.</li>
+      <li>Colouring code in notes, comments and in the "since you viewed" block.</li>
+    </ul>
+  </section>
+
+  <section id="decisions">
+    <h2>Decision log</h2>
+
+    <spec-decision did="D1" round="1" from="Q1" topic="Engine">
+      <p class="q">What should do the syntax highlighting?</p>
+      <spec-option value="A" label="A small own tokenizer in review.js" recommended>About 150-250 lines: keywords, strings, comments, numbers, annotations, picked by file extension. No dependencies and no large assets; less accurate for exotic syntax.</spec-option>
+      <spec-option value="B" label="A copy of highlight.js in assets">Accurate colouring of dozens of languages. About 100-120 KB copied into every review, third-party code to update and a licence to include.</spec-option>
+      <spec-option value="C" label="Pygments in html_review.py">Colours computed in Python at <code>start</code> and saved in the JSON. Very accurate, but Pygments is not in the stdlib and is not installed; the plugin would get a dependency.</spec-option>
+      <spec-option value="other" label="Other" chosen></spec-option>
+      <p class="note">highlight.js, but from a CDN</p>
+      <p class="why">highlight.js gives accurate colours for many languages, and loading it from a CDN adds no assets to the plugin or to every review. The page no longer has full colours offline; <a href="#D10">D10</a> settles the behaviour without the CDN.</p>
+    </spec-decision>
+
+    <spec-decision did="D2" round="1" from="Q2" topic="Engine" outcome="dropped">
+      <p class="q">Which languages to support from the start?</p>
+      <spec-option value="A" label="Kotlin, Java" recommended></spec-option>
+      <spec-option value="B" label="Python" recommended></spec-option>
+      <spec-option value="C" label="JavaScript, TypeScript" recommended></spec-option>
+      <spec-option value="D" label="Shell, JSON, YAML, TOML" recommended></spec-option>
+      <spec-option value="E" label="HTML, XML, CSS" recommended></spec-option>
+      <spec-option value="F" label="Markdown">Headings, code in backticks, links. Many .md files in the repo, but little to colour.</spec-option>
+      <spec-option value="G" label="SQL, Go, Rust"></spec-option>
+      <p class="why">The question was about the own tokenizer, rejected in <a href="#D1">D1</a>. The highlight.js language set is chosen in <a href="#D7">D7</a>.</p>
+    </spec-decision>
+
+    <spec-decision did="D3" round="1" from="Q3" topic="Engine">
+      <p class="q">What about constructs spanning several lines (block comment, docstring, triple-quoted string)?</p>
+      <spec-option value="A" label="State carried between the lines of one side of a hunk" recommended>A comment opened on one line colours the next lines of the same side (old, new). When a hunk starts in the middle of a comment, the colours are wrong until it ends.</spec-option>
+      <spec-option value="B" label="Each line separately">The simplest, but the middle of a block comment looks like code.</spec-option>
+      <spec-option value="other" label="Other" chosen></spec-option>
+      <p class="note">handled by highlight.js</p>
+      <p class="why">highlight.js tracks the state itself when it gets several lines at once. So each side of a hunk (the old lines, the new lines) is highlighted as one block and only then split into lines. A hunk starting in the middle of a comment may still be coloured wrongly.</p>
+    </spec-decision>
+
+    <spec-decision did="D4" round="1" from="Q4" topic="Look">
+      <p class="q">Which syntax colours?</p>
+      <spec-option value="A" label="Muted, from the html-spec palette" recommended chosen>Dark shades of clay, olive, slate and grays; comments gray in italics. Fits the rest of the page and does not clash with the green and red line backgrounds.</spec-option>
+      <spec-option value="B" label="Classic, like GitHub light">Familiar colours, but stronger and less consistent with the html-spec look.</spec-option>
+      <p class="why">Recommended option accepted. The colours of the <code>hljs-*</code> classes live in <code>review.css</code>, with no CSS theme from the CDN.</p>
+    </spec-decision>
+
+    <spec-decision did="D5" round="1" from="Q5" topic="Look">
+      <p class="q">Can the syntax colours be turned off?</p>
+      <spec-option value="A" label="Always on" recommended chosen>Less code and one thing less in the header.</spec-option>
+      <spec-option value="B" label="A switch in the header, remembered">Like the side by side / unified switch, saved in localStorage.</spec-option>
+      <p class="why">Recommended option accepted.</p>
+    </spec-decision>
+
+    <spec-decision did="D6" round="2" from="Q6" topic="Engine">
+      <p class="q">Where from and in which version to load highlight.js?</p>
+      <spec-option value="A" label="jsDelivr, a pinned 11.x version with integrity (SRI)" recommended chosen>A script from a CDN has access to the whole page with the review data; the SRI hash blocks a tampered file. An update is a change of the number and the hash.</spec-option>
+      <spec-option value="B" label="cdnjs, a pinned version with integrity">The same as A, a different provider.</spec-option>
+      <spec-option value="C" label="The latest version, not pinned">Always up to date, but no SRI and the risk that a new version changes the look or the API.</spec-option>
+      <p class="why">Recommended option accepted: the SRI hash is the only guard against a changed file on the CDN, which would see all review data.</p>
+    </spec-decision>
+
+    <spec-decision did="D7" round="2" from="Q7" topic="Engine">
+      <p class="q">Which language set?</p>
+      <spec-option value="A" label="The &quot;common&quot; build" recommended chosen>One file, about 40 languages: Kotlin, Java, Python, JS/TS, Bash, JSON, YAML, XML/HTML, CSS, Markdown, SQL, Go, Rust, INI (also TOML).</spec-option>
+      <spec-option value="B" label="Common plus languages loaded on demand">E.g. Dockerfile, Groovy, HCL loaded when the diff has such a file. More code and more files from the CDN.</spec-option>
+      <p class="note">Kotlin, TS, Java, Bash, XML and JSON are a must</p>
+      <p class="why">The common build contains all the required languages in one file. The extension map (<a href="#D8">D8</a>) has to cover at least these six.</p>
+    </spec-decision>
+
+    <spec-decision did="D8" round="2" from="Q8" topic="Engine">
+      <p class="q">How to pick the language of a file?</p>
+      <spec-option value="A" label="By extension, unknown ones without colours" recommended chosen>A map of extensions and names (e.g. <code>.kt</code>, <code>.kts</code>, <code>Makefile</code>) to highlight.js languages. Predictable.</spec-option>
+      <spec-option value="B" label="By extension, unknown ones by auto-detection">More files with colours, but auto-detection on a short piece of a hunk often guesses wrong.</spec-option>
+      <p class="why">Recommended option accepted.</p>
+    </spec-decision>
+
+    <spec-decision did="D9" round="2" from="Q9" topic="Security" amended-by="D14">
+      <p class="q">How to put the highlight.js output into a page that today uses only <code>textContent</code>?</p>
+      <spec-option value="A" label="Parse into an inert template and copy only text and span.hljs-*" recommended chosen>The "nothing from the data is markup" rule stays: any other element or attribute is skipped. The same step splits the text into the word segments.</spec-option>
+      <spec-option value="B" label="innerHTML from the highlight.js output">Less code; highlight.js escapes the text, but the page starts trusting a third-party library from a CDN with markup.</spec-option>
+      <p class="why">Recommended option accepted.</p>
+    </spec-decision>
+
+    <spec-decision did="D10" round="2" from="Q10" topic="Engine">
+      <p class="q">What if the CDN is unavailable (offline, blocked)?</p>
+      <spec-option value="A" label="The diff without syntax colours, no message" recommended>The page works as today; the line and word background colours stay.</spec-option>
+      <spec-option value="B" label="The diff without syntax colours and a small notice in the header" chosen>It is visible why the colours are missing, at the cost of one element in the header.</spec-option>
+      <p class="why">The user prefers to see why the colours are missing over a silent fallback.</p>
+    </spec-decision>
+    <spec-decision did="D11" after-implementation="2026-12-07" topic="Engine">
+      <p class="q">Which exact highlight.js file and how is it loaded?</p>
+      <p class="choice">11.12.0, <code>https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11.12.0/build/highlight.min.js</code> with a <code>sha384</code> integrity, <code>crossorigin="anonymous"</code> and <code>referrerpolicy="no-referrer"</code>, as a static <code>&lt;script defer&gt;</code> before <code>review.js</code>. The URL and the hash are <code>HLJS_URL</code> and <code>HLJS_SRI</code> in <code>html_review.py</code>.</p>
+      <p class="why">11.12.0 is the newest 11.x on jsDelivr, and the cdn-release build is the "common" build. Two deferred scripts run in order, so <code>review.js</code> sees <code>window.hljs</code> without extra loading code; a CDN that is slow to answer delays the page until it fails.</p>
+    </spec-decision>
+
+    <spec-decision did="D12" after-implementation="2026-12-07" topic="Engine">
+      <p class="q">Which extensions map to which languages?</p>
+      <p class="choice"><code>LANG_BY_EXT</code> in <code>review.js</code>: the six required languages (<code>.kt</code>/<code>.kts</code>, <code>.ts</code>/<code>.tsx</code>/<code>.mts</code>/<code>.cts</code>, <code>.java</code>, <code>.sh</code>/<code>.bash</code>/<code>.zsh</code>, <code>.xml</code>/<code>.html</code>/<code>.svg</code>/<code>.xsd</code>/<code>.plist</code>, <code>.json</code>/<code>.jsonc</code>) plus the other common-build languages; <code>.toml</code> and <code>.cfg</code> use <code>ini</code>, <code>Makefile</code> is matched by name. A language that <code>hljs.getLanguage</code> does not know gives no colours.</p>
+      <p class="why">No decision listed the extensions; the map covers the languages of the common build at no extra cost.</p>
+    </spec-decision>
+
+    <spec-decision did="D13" after-implementation="2026-12-07" topic="Engine">
+      <p class="q">What if the highlighted block does not split back into the original lines?</p>
+      <p class="choice">A line whose highlighted text differs from the diff line, or a hunk side whose line count differs or where highlight.js throws, is shown without syntax colours; the word highlights stay.</p>
+      <p class="why">The diff text must never change because of the colouring.</p>
+    </spec-decision>
+
+    <spec-decision did="D14" after-implementation="2026-12-07" topic="Security" amends="D9">
+      <p class="q">What happens to elements other than <code>span.hljs-*</code> in the parsed output?</p>
+      <p class="choice">The element and its attributes are dropped, its text is kept. On a span only classes <code>hljs-*</code> and scope suffixes like <code>function_</code> are kept; a nested span takes its own class, otherwise the class of its parent.</p>
+      <p class="why">Dropping the text as well would remove code from the diff; keeping the text still turns nothing into markup.</p>
+    </spec-decision>
+
+    <spec-decision did="D15" after-implementation="2026-12-07" topic="Engine">
+      <p class="q">Where and how does the page say the colours are missing?</p>
+      <p class="choice">In the header eyebrow, after the version: "no syntax colours: highlight.js did not load from the CDN", in clay.</p>
+      <p class="why">The eyebrow already holds the review status line, so the notice adds no new row.</p>
+    </spec-decision>
+  </section>
+
+  <section id="prompt">
+    <h2>Prompt</h2>
+    <spec-prompt file=".agents/docs/specs/2026-12-07-html-review-syntax-highlighting.html"></spec-prompt>
+  </section>
+
+</main>
+</body>
+</html>

@@ -33,6 +33,9 @@ from pathlib import Path
 ASSETS_DIR = Path(__file__).resolve().parent.parent / "assets"
 ASSETS = ("review.css", "review.js")
 PAGE_FORMAT = "1"
+# highlight.js "common" build from jsDelivr, pinned with SRI; without it the page shows no syntax colours
+HLJS_URL = "https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11.12.0/build/highlight.min.js"
+HLJS_SRI = "sha384-wjfDDhOPPdjtva8vWBhWeVprSpmxisEu5aYT3q1JyACqXpdKpo3PWZTMVq24MBix"
 MAX_UNTRACKED_BYTES = 200_000
 MAX_WORD_DIFF = 400
 KINDS = ("bug", "risk", "nit", "q", "note")
@@ -467,6 +470,7 @@ def cmd_render(folder: Path) -> None:
         "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n"
         f"<meta name=\"html-review\" content=\"{PAGE_FORMAT}\">\n"
         f"<title>{escape(title)}</title>\n<link rel=\"stylesheet\" href=\"assets/review.css\">\n"
+        f"<script defer src=\"{HLJS_URL}\" integrity=\"{HLJS_SRI}\" crossorigin=\"anonymous\" referrerpolicy=\"no-referrer\"></script>\n"
         "<script defer src=\"assets/review.js\"></script>\n</head>\n<body>\n"
         f"<script type=\"application/json\" id=\"review-data\">{blob}</script>\n"
         "<review-app></review-app>\n</body>\n</html>\n"

@@ -140,6 +140,25 @@ table.diff td.empty { background: var(--empty); }
 table.diff td.num.add { background: #DCEBCD; }
 table.diff td.num.del { background: #F6D9CF; }
 table.diff tr.sel td.num { color: var(--white); background: var(--clay); }
+/* syntax colours (highlight.js classes), muted shades of the html-spec palette */
+table.diff .hljs-keyword, table.diff .hljs-selector-tag, table.diff .hljs-literal,
+table.diff .hljs-doctag, table.diff .hljs-name { color: #A0482A; }
+table.diff .hljs-string, table.diff .hljs-regexp, table.diff .hljs-symbol, table.diff .hljs-char,
+table.diff .hljs-template-tag, table.diff .hljs-code { color: #52702F; }
+table.diff .hljs-number, table.diff .hljs-bullet { color: #8F5A1C; }
+table.diff .hljs-title, table.diff .hljs-section, table.diff .hljs-selector-id,
+table.diff .hljs-selector-class { color: #34507A; }
+table.diff .hljs-type, table.diff .hljs-built_in, table.diff .hljs-attr, table.diff .hljs-attribute,
+table.diff .hljs-property, table.diff .hljs-variable, table.diff .hljs-template-variable { color: #6B4E71; }
+table.diff .hljs-meta, table.diff .hljs-subst, table.diff .hljs-link { color: #7A6A2E; }
+table.diff .hljs-comment, table.diff .hljs-quote { color: var(--gray-500); font-style: italic; }
+table.diff .hljs-punctuation, table.diff .hljs-tag, table.diff .hljs-operator { color: var(--gray-700); }
+table.diff .hljs-section, table.diff .hljs-strong { font-weight: 600; }
+table.diff .hljs-emphasis { font-style: italic; }
+table.diff .hljs-deletion { color: #A2402A; }
+table.diff .hljs-addition { color: #3F6B22; }
+header.review .eyebrow .nosyntax { text-transform: none; letter-spacing: 0; font-weight: 400; color: var(--clay); }
+
 table.diff tr.note td { padding: 6px 10px; background: var(--ivory); white-space: normal; font-family: var(--sans); font-size: 14px; }
 
 /* ---------- comments ---------- */

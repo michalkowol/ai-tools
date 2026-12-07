@@ -4,7 +4,8 @@
  *
  * Copied next to every review page by `html_review.py render`. The page holds its data as JSON in
  * <script id="review-data">; everything is built with textContent, so no value from git, GitHub or the LLM is
- * read as markup. Browser state lives in localStorage under the review key (one key per review, so several
+ * read as markup (the syntax colours from highlight.js keep only text and hljs classes, see syntaxPieces).
+ * Browser state lives in localStorage under the review key (one key per review, so several
  * reviews never mix):
  *   viewed   - file path -> content hash the file had when it was marked Viewed
  *   comments - the user's comments and the accepted LLM findings, with `sent` once copied into a prompt
@@ -162,11 +163,108 @@
       } });
   }
 
+  // ---------- syntax colours ----------
+  // highlight.js comes from the CDN (see render); without it the diff has no syntax colours and the header says so.
+
+  const hljs = window.hljs && typeof window.hljs.highlight === 'function' ? window.hljs : null;
+  const LANG_BY_EXT = {
+    kt: 'kotlin', kts: 'kotlin', java: 'java',
+    ts: 'typescript', tsx: 'typescript', mts: 'typescript', cts: 'typescript',
+    js: 'javascript', jsx: 'javascript', mjs: 'javascript', cjs: 'javascript',
+    sh: 'bash', bash: 'bash', zsh: 'bash',
+    xml: 'xml', html: 'xml', htm: 'xml', xhtml: 'xml', svg: 'xml', xsd: 'xml', plist: 'xml',
+    json: 'json', jsonc: 'json', yml: 'yaml', yaml: 'yaml', toml: 'ini', ini: 'ini', cfg: 'ini',
+    py: 'python', css: 'css', scss: 'scss', less: 'less', md: 'markdown', markdown: 'markdown',
+    sql: 'sql', go: 'go', rs: 'rust', c: 'c', h: 'c', cc: 'cpp', cpp: 'cpp', hpp: 'cpp', cs: 'csharp',
+    rb: 'ruby', php: 'php', swift: 'swift', lua: 'lua', pl: 'perl', r: 'r', graphql: 'graphql', gql: 'graphql',
+    diff: 'diff', patch: 'diff',
+  };
+  const LANG_BY_NAME = { makefile: 'makefile', gnumakefile: 'makefile' };
+
+  function languageOf(path) {
+    if (!hljs) return null;
+    const name = path.split('/').pop().toLowerCase();
+    const ext = name.includes('.') ? name.split('.').pop() : '';
+    const lang = LANG_BY_NAME[name] || LANG_BY_EXT[ext];
+    return lang && hljs.getLanguage(lang) ? lang : null;
+  }
+
+  // highlight.js returns HTML: it is parsed in an inert <template> and only the text and the hljs classes of
+  // its spans are kept, so nothing from the data becomes markup. Returns [[text, classes], ...].
+  const SCOPE = /^(hljs-[\w-]+|[a-z]+_)$/;
+  function syntaxPieces(html) {
+    const tpl = document.createElement('template');
+    tpl.innerHTML = html;
+    const out = [];
+    const walk = (node, cls) => {
+      for (const k of node.childNodes) {
+        if (k.nodeType === Node.TEXT_NODE) out.push([k.data, cls]);
+        else if (k.nodeType === Node.ELEMENT_NODE) {
+          const own = k.tagName === 'SPAN' ? [...k.classList].filter((c) => SCOPE.test(c)).join(' ') : '';
+          walk(k, own || cls);
+        }
+      }
+    };
+    walk(tpl.content, '');
+    return out;
+  }
+
+  function splitLines(pieces) {
+    const lines = [[]];
+    for (const [t, c] of pieces) {
+      t.split('\n').forEach((part, i) => {
+        if (i) lines.push([]);
+        if (part) lines[lines.length - 1].push([part, c]);
+      });
+    }
+    return lines;
+  }
+
+  // Each side of a hunk is highlighted as one block, so comments and strings spanning lines keep their colour.
+  const syntax = new WeakMap(); // cell -> pieces of its line
+  const highlighted = new WeakSet();
+  function highlightFile(f) {
+    if (highlighted.has(f)) return;
+    highlighted.add(f);
+    const language = languageOf(f.path);
+    if (!language) return;
+    for (const h of f.hunks) for (const side of ['l', 'r']) {
+      const cells = h.rows.map((r) => r[side]).filter(Boolean);
+      if (!cells.length) continue;
+      let lines;
+      try {
+        lines = splitLines(syntaxPieces(hljs.highlight(cells.map((c) => c.s).join('\n'), { language, ignoreIllegals: true }).value));
+      } catch (e) { continue; }
+      if (lines.length !== cells.length) continue;
+      cells.forEach((c, i) => { if (lines[i].map((p) => p[0]).join('') === c.s) syntax.set(c, lines[i]); });
+    }
+  }
+
+  function appendCode(box, pieces, from, text) {
+    if (!pieces) { box.append(document.createTextNode(text)); return; }
+    const to = from + text.length;
+    let pos = 0;
+    for (const [t, c] of pieces) {
+      const a = Math.max(pos, from), b = Math.min(pos + t.length, to);
+      if (a < b) {
+        const part = t.slice(a - pos, b - pos);
+        box.append(c ? el('span', { class: c, text: part }) : document.createTextNode(part));
+      }
+      pos += t.length;
+      if (pos >= to) break;
+    }
+  }
+
   function codeCell(cell, cls) {
     if (!cell) return el('td', { class: 'empty' });
     const td = el('td', { class: cls });
-    if (cell.w) for (const [t, changed] of cell.w) td.append(changed ? el('span', { class: 'w', text: t }) : document.createTextNode(t));
-    else td.textContent = cell.s;
+    const pieces = syntax.get(cell);
+    let at = 0;
+    for (const [t, changed] of cell.w || [[cell.s, false]]) {
+      if (changed) { const w = el('span', { class: 'w' }); appendCode(w, pieces, at, t); td.append(w); }
+      else appendCode(td, pieces, at, t);
+      at += t.length;
+    }
     return td;
   }
 
@@ -281,7 +379,7 @@
     box.append(notes);
     if (f.binary) box.append(el('div', { class: 'note', text: 'Binary file, no diff.' }));
     else if (!f.hunks.length) box.append(el('div', { class: 'note', text: 'No content changes.' }));
-    else box.append(state.view === 'unified' ? unifiedTable(f) : splitTable(f));
+    else { highlightFile(f); box.append(state.view === 'unified' ? unifiedTable(f) : splitTable(f)); }
     return box;
   }
 
@@ -376,7 +474,8 @@
         el('span', { text: m.repo }),
         data.mode === 'pr' ? (url ? el('a', { href: url, target: '_blank', rel: 'noopener', text: `#${m.number}` }) : el('span', { text: `#${m.number}` }))
           : el('span', { text: `${m.branch} vs ${m.base_branch}` }),
-        el('span', { text: `version ${data.version} of ${data.versions.length} · ${data.at.replace('T', ' ').slice(0, 16)}` })),
+        el('span', { text: `version ${data.version} of ${data.versions.length} · ${data.at.replace('T', ' ').slice(0, 16)}` }),
+        hljs ? null : el('span', { class: 'nosyntax', text: 'no syntax colours: highlight.js did not load from the CDN' })),
       el('h1', { text: m.title || STORE }),
       data.summary ? el('div', { class: 'summary', text: data.summary }) : null,
       el('div', { class: 'tools' },

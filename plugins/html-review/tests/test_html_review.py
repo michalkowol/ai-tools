@@ -118,6 +118,7 @@ class LocalReviewTest(unittest.TestCase):
         self.assertNotIn("<script>alert", page)
         self.assertNotIn("<img", page)
         self.assertTrue((folder / "assets" / "review.js").exists())
+        self.assertRegex(page, r'<script defer src="https://cdn\.jsdelivr\.net/[^"]+@11\.[^"]+/highlight\.min\.js" integrity="sha384-')
         data = json.loads(page.split('id="review-data">')[1].split("</script>")[0])
         files = {f["path"]: f for f in data["files"]}
         self.assertEqual(files["calc.py"]["findings"], [])  # written for an older content of the file

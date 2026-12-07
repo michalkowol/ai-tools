@@ -8,7 +8,7 @@ Code review on an HTML page, styled like html-spec and using almost the whole sc
 /html-review:review 412        # a PR by number or URL
 ```
 
-The page shows the diff side by side (or unified), coloured by line and by the changed words, with a file list at the side. The LLM writes a short summary of the change and of each file and findings at their lines (bug, risk, nit, question) in the language of your request. In PR mode the existing review threads are shown read-only at their lines.
+The page shows the diff side by side (or unified), coloured by line and by the changed words, with syntax colours from highlight.js (loaded from jsDelivr, pinned with SRI; without it the header says the colours are missing) and a file list at the side. The LLM writes a short summary of the change and of each file and findings at their lines (bug, risk, nit, question) in the language of your request. In PR mode the existing review threads are shown read-only at their lines.
 
 On the page:
 
