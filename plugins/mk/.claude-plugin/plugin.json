@@ -1,7 +1,7 @@
 {
   "name": "mk",
-  "version": "3.2.2",
-  "description": "Personal slash commands, skills and a guard hook for risky commands",
+  "version": "4.0.0",
+  "description": "Personal slash commands and skills",
   "author": {
     "name": "Michał Kowol",
     "email": "michal.kowol@gmail.com"

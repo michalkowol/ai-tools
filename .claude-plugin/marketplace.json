@@ -9,7 +9,7 @@
   "plugins": [
     {
       "name": "mk",
-      "description": "Personal slash commands, skills and a guard hook for risky commands",
+      "description": "Personal slash commands and skills",
       "source": "./plugins/mk",
       "category": "productivity"
     },
