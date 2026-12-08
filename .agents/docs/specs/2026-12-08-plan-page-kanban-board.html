@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="html-spec" content="1">
+  <title>Day plan as a kanban board</title>
+  <link rel="stylesheet" href="assets/style.css">
+  <script defer src="assets/global-components.js"></script>
+  <script defer src="assets/local-components.js"></script>
+</head>
+<body>
+<main>
+
+  <spec-header date="2026-12-08" status="implemented">
+    <h1>Day plan as a kanban board</h1>
+    <p>The Morning plan page gets a board view: the plan lists stacked on the left, In progress and Waiting in the middle, Done on the right. Cards are dragged between columns.</p>
+  </spec-header>
+
+  <section id="context">
+    <h2>Context</h2>
+    <p>The Morning day plan is a long list of sections with checkboxes. Based on a mockup (generated outside the repo from the user's plan) the user wants a board view:</p>
+    <ul>
+      <li>on the left, stacked: Code review, Today's tasks (with Deep Work), My pull requests and Needs attention, Outside the limit (with Follow-ups);</li>
+      <li>in the middle, stacked: In progress and Waiting (work in progress, but waiting, e.g. for an agent session or a conversation), with a "waiting for" field;</li>
+      <li>on the right: Done;</li>
+      <li>a card is dragged between columns and lands where it is dropped; columns grow with their cards and push the ones below down;</li>
+      <li>every card has a tag (kind, state or section name), a linked title, a source link, PR links and a description.</li>
+    </ul>
+  </section>
+
+  <section id="facts">
+    <h2>Facts</h2>
+    <ul>
+      <li>The page is light DOM custom elements: <code>plan-page</code>, <code>plan-section name</code>, <code>plan-item key label [url] [pr] [done]</code>; the renderer writes the content, <code>plan.js</code> adds the checkboxes, counters, notes and the prompt bar. <cite><code>scripts/wl/plan.py</code> docstring, <code>scripts/wl/assets/plan.js</code> header</cite></li>
+      <li>The item key is the section + URL (or the text); ticks, notes and the order live in localStorage under the file name until the apply prompt is pasted. <cite><code>plan.py</code> <code>item_key</code>; <code>plan.js</code> <code>PlanLogic.storageKey</code>, <code>orderKey</code></cite></li>
+      <li>Sortable lists: priorities, outside_limit, code_review, my_prs, needs_attention, tomorrow_prep, follow_ups; apply writes the order and <code>manual_order</code>. <cite><code>plan.py</code> <code>SORTABLE</code>, <code>reorder</code>, <code>apply_lines</code></cite></li>
+      <li>Prompt lines: <code>key</code> with <code>done</code> and <code>note</code>, and <code>order</code> with <code>keys</code>; <code>worklog plan-apply</code> applies them and re-renders the page. <cite><code>plan.py</code> <code>apply_lines</code>; <code>skills/morning/SKILL.md</code> apply</cite></li>
+      <li>Items with the same <code>pr</code> are ticked together; ticked items go to the end of the list and are hidden behind "Show done". <cite><code>plan.js</code> <code>PlanLogic.twins</code>, <code>PlanSection.count</code>; spec <a href="2026-12-07-plan-page-review-links-and-done.html">2026-12-07-plan-page-review-links-and-done</a></cite></li>
+      <li>Deep Work is a single <code>deep_work</code> object, not a list; Resolved and Notion changes are information without checkboxes. <cite><code>plan.py</code> <code>render</code></cite></li>
+      <li>The plan JSON has no "in progress" or "waiting" state field today. <cite><code>skills/morning/references/plan-schema.md</code></cite></li>
+      <li>The post-daily update rewrites the plan and keeps <code>done</code>, <code>manual_order</code> and the order. <cite><code>plan-schema.md</code> lines 95-105</cite></li>
+      <li>An item the JSON marks done has a disabled checkbox in the list ("Marked done in the plan"); the prompt can only mark items done. <cite><code>plan.js</code> <code>PlanItem</code> lines 210-214, <code>PlanLogic.lines</code></cite></li>
+    </ul>
+  </section>
+
+  <section id="out-of-scope">
+    <h2>Out of scope</h2>
+    <ul>
+      <li>Changes to how Morning picks tasks and splits them into sections.</li>
+      <li>Carrying the In progress and Waiting state over to Notion or Jira.</li>
+    </ul>
+  </section>
+
+  <section id="decisions">
+    <h2>Decision log</h2>
+
+    <spec-decision did="D1" round="1" from="Q1" topic="View">
+      <p class="q">How does the board relate to the current list?</p>
+      <spec-option value="A" chosen label="A List / Board switch on the same page" recommended>One file, shared localStorage, notes and "Copy prompt" bar. The chosen view is remembered in localStorage.</spec-option>
+      <spec-option value="B" label="The board replaces the list">Less code to maintain, but the sections without cards (For the daily, After the daily, Resolved…) have to fit somewhere.</spec-option>
+      <spec-option value="C" label="A separate file next to it (plan-…-board.html)">The list stays untouched, but two files and two tick states to keep in sync.</spec-option>
+      <p class="why">One file and shared localStorage: ticks, notes and the prompt work the same in both views.</p>
+    </spec-decision>
+
+    <spec-decision did="D2" round="1" from="Q2" topic="View">
+      <p class="q">Which view opens by default?</p>
+      <spec-option value="A" label="Board" recommended>The board is the main view of the day; the list for an overview of the whole plan.</spec-option>
+      <spec-option value="B" chosen label="List">No change to the current habit; the board is switched on by hand.</spec-option>
+      <p class="why">The list stays the default, the board is switched on with the switch; the chosen view is remembered (<a href="#D1">D1</a>).</p>
+    </spec-decision>
+
+    <spec-decision did="D3" round="1" from="Q3" topic="View">
+      <p class="q">What happens to the sections that are not board columns?</p>
+      <spec-option value="A" chosen label="Meetings as pills at the top, the rest below the board" recommended>As in the mockup; everything on one page, the agenda and the daily sections can still be ticked below the board.</spec-option>
+      <spec-option value="B" label="Meetings at the top, the rest only in the list view">A clean board, but For the daily and the agenda need a view switch.</spec-option>
+      <p class="why">Everything stays on one page; the agenda and the daily sections can still be ticked below the board.</p>
+    </spec-decision>
+
+    <spec-decision did="D4" round="1" from="Q4" topic="Card state" amended-by="D13">
+      <p class="q">Where is it stored that a card is in In progress or in Waiting?</p>
+      <spec-option value="A" chosen label="In the plan JSON through the apply prompt" recommended>Like ticks: localStorage until the prompt is pasted, then a <code>status</code> field (<code>in_progress</code> / <code>waiting</code>) and the "waiting for" text in the JSON. Survives a re-render and the post-daily update.</spec-option>
+      <spec-option value="B" label="Only in localStorage">No changes to the JSON and apply, but the post-daily update and a new render know nothing about it, and another browser does not see it.</spec-option>
+      <p class="why">The same flow as ticks, so the state survives a re-render and the post-daily update.</p>
+    </spec-decision>
+
+    <spec-decision did="D5" round="1" from="Q5" topic="Card state">
+      <p class="q">Does Morning on the next day take the cards from In progress and Waiting into account?</p>
+      <spec-option value="A" chosen label="Yes, as candidates for today with the same state" recommended>Started work and what you are waiting for do not drop off the plan; Morning reads yesterday's JSON.</spec-option>
+      <spec-option value="B" label="No, every day from scratch">Simpler; Morning plans from the sources as it does now.</spec-option>
+      <p class="why">Started work and waiting do not drop off the plan from one day to the next.</p>
+    </spec-decision>
+
+    <spec-decision did="D6" round="1" from="Q6" topic="Dragging">
+      <p class="q">Can a card be moved between the columns on the left (e.g. from Today's tasks to Outside the limit)?</p>
+      <spec-option value="A" chosen label="No, on the left only reordering within its own column" recommended>Column = plan section, and the card key (section + URL) does not change. A card from In progress, Waiting and Done can only be put back into its own column.</spec-option>
+      <spec-option value="B" label="Yes, moving it changes the section in the JSON">More freedom, but it changes the key, and the AI lays out the sections by the day's limits.</spec-option>
+      <p class="why">A column on the left is a plan section, so the card key does not change and the split into sections stays with the AI.</p>
+    </spec-decision>
+
+    <spec-decision did="D7" round="1" from="Q7" topic="Dragging">
+      <p class="q">Does the card still have a checkbox?</p>
+      <spec-option value="A" label="Yes, the checkbox ticks the same as dropping into Done" recommended>Works from the keyboard and on a phone; ticking the checkbox moves the card to Done.</spec-option>
+      <spec-option value="B" chosen label="No, dragging only">A cleaner card, but no way to tick without a mouse.</spec-option>
+      <p class="why">On the board a card is ticked by dragging it to Done; the checkbox stays in the list view.</p>
+    </spec-decision>
+
+    <spec-decision did="D8" round="1" from="Q8" topic="Dragging" amended-by="D16">
+      <p class="q">Does the order of the cards in Done, In progress and Waiting go into the JSON?</p>
+      <spec-option value="A" chosen label="No, only localStorage until the reload" recommended>The card lands where you drop it; the order of these columns means nothing to the AI, so it does not go into the prompt.</spec-option>
+      <spec-option value="B" label="Yes, as an order line in the prompt">The order survives a re-render, but more prompt lines and a new field in the JSON.</spec-option>
+      <p class="why">The order of these columns means nothing to the AI; the card lands where you drop it, until the reload.</p>
+    </spec-decision>
+
+    <spec-decision did="D9" round="1" from="Q9" topic="Cards">
+      <p class="q">What about two cards of the same PR (a card in Today's tasks and the same PR in Code review)?</p>
+      <spec-option value="A" chosen label="They move together, one card in the middle and in Done" recommended>Moving one moves both, like the shared ticking today; In progress, Waiting and Done show one card instead of two.</spec-option>
+      <spec-option value="B" label="Two independent cards">Simpler, but the same work twice on the board.</spec-option>
+      <p class="why">The same work shown once; consistent with ticking items with the same <code>pr</code> together.</p>
+    </spec-decision>
+
+    <spec-decision did="D10" round="1" from="Q10" topic="Cards">
+      <p class="q">Does a card on the board have the note for AI button?</p>
+      <spec-option value="A" chosen label="Yes, as in the list" recommended>The same note under the same key in both views.</spec-option>
+      <spec-option value="B" label="No, notes only in the list view">A smaller card, but a view switch for every note.</spec-option>
+      <p class="why">The same note under the same key in both views, without switching.</p>
+    </spec-decision>
+
+    <spec-decision did="D11" round="1" from="Q11" topic="Cards">
+      <p class="q">Is Done collapsed?</p>
+      <spec-option value="A" chosen label="No, always expanded" recommended>As in the mockup; the column grows with its cards.</spec-option>
+      <spec-option value="B" label="Collapsed with a counter, like &quot;Show done&quot;">A shorter page in the afternoon, but a dropped card disappears from view.</spec-option>
+      <p class="why">As in the mockup: the column grows with its cards.</p>
+    </spec-decision>
+
+    <spec-decision did="D12" round="2" from="Q12" topic="Dragging">
+      <p class="q">Can a card the JSON already marks done be dragged out of Done?</p>
+      <spec-option value="A" chosen label="No, it is locked in Done" recommended>Like the disabled checkbox in the list; it can only be reordered within Done. Cards ticked since the last apply can be dragged out.</spec-option>
+      <spec-option value="B" label="Yes, apply removes done">A mistake can be undone after apply, but the prompt and apply get a new "not done" line, and the Notion card stays Done.</spec-option>
+      <p class="why">Matches the list view, and apply stays one-way.</p>
+    </spec-decision>
+
+    <spec-decision did="D13" after-implementation="2026-12-08" topic="Card state" amends="D4">
+      <p class="q">What is the field called (<a href="#D4">D4</a>)?</p>
+      <p class="choice"><code>progress</code> (<code>in_progress</code> or <code>waiting</code>) with <code>waiting_for</code>, on object items of the board's lists. Prompt line: <code>{"key", "label", "progress", "waiting_for"}</code>, <code>progress: ""</code> moves the card back into its list. Apply drops both from a done item and prints the moved cards as <code>progress</code>.</p>
+      <p class="why"><code>deep_work.status</code> already means scheduled, proposed or none.</p>
+    </spec-decision>
+
+    <spec-decision did="D14" after-implementation="2026-12-08" topic="View">
+      <p class="q">How are the left columns built?</p>
+      <p class="choice">Four gray columns stacked: Code review; Deep Work and Today's tasks; My pull requests and Needs attention; Outside the limit and Follow-ups. The plan sections themselves move into them with their own headings (no extra column title), the cards are their items. An empty list keeps a drop area. The section counters and checkboxes are hidden on the board; In progress, Waiting and Done show the number of cards.</p>
+      <p class="why">Moving the sections keeps keys, notes and the list order working as in the list view.</p>
+    </spec-decision>
+
+    <spec-decision did="D15" after-implementation="2026-12-08" topic="View" amends="D3">
+      <p class="q">Where do the meetings go on the board (<a href="#D3">D3</a>)?</p>
+      <p class="choice">As pills (time and title) above the board, and the Meetings section also stays below the board with the agenda points.</p>
+      <p class="why">Agenda points can only be ticked in that section.</p>
+    </spec-decision>
+
+    <spec-decision did="D16" after-implementation="2026-12-08" topic="Dragging" amends="D8">
+      <p class="q">How long does the order inside In progress, Waiting and Done last (<a href="#D8">D8</a>)?</p>
+      <p class="choice">It is kept in localStorage per plan file, so it also survives a reload; it never goes into the prompt.</p>
+      <p class="why">localStorage that is cleared on reload would be the same as no storage.</p>
+    </spec-decision>
+
+    <spec-decision did="D17" after-implementation="2026-12-08" topic="View">
+      <p class="q">Where is the chosen view remembered and how does a drag end?</p>
+      <p class="choice">The view in one localStorage key for every plan (<code>daily-workflow:plan-view</code>), the switch at the top of the header. A card dropped outside a column it may go to returns to where it was; on the board the whole card is the handle.</p>
+      <p class="why">The view is a habit, not a property of one day; returning the card avoids moves by accident.</p>
+    </spec-decision>
+  </section>
+
+  <section id="prompt">
+    <h2>Prompt</h2>
+    <spec-prompt file=".agents/docs/specs/2026-12-08-plan-page-kanban-board.html"></spec-prompt>
+  </section>
+
+</main>
+</body>
+</html>

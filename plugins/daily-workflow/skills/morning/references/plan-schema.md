@@ -39,7 +39,8 @@ only `http(s)` URLs become links. Write in English.
                {"label": "#418 recharts v3", "url": "https://…", "note": "CI failing"}]}
   ],
   "my_prs": [
-    {"title": "Retry policy", "url": "https://…", "state": "changes-requested", "note": "2 comments from Bob."}
+    {"title": "Retry policy", "url": "https://…", "state": "changes-requested", "note": "2 comments from Bob.",
+     "progress": "waiting", "waiting_for": "Bob's second review"}
   ],
   "needs_attention": [
     {"title": "Answer Carol about the API contract", "text": "Asked in #team-proj yesterday at 16:40 whether …",
@@ -104,6 +105,11 @@ only `http(s)` URLs become links. Write in English.
   and drop; `worklog plan-apply` then writes the lists in that order and names them in `manual_order` (top level).
   Keep `manual_order` and the order of the items in those lists when rewriting the plan (`update`); new items go
   where they fit.
+- `progress` (on an object item of `code_review`, `deep_work`, `priorities`, `my_prs`, `needs_attention`,
+  `outside_limit` or `follow_ups`): `in_progress` or `waiting`, with `waiting_for` (free text) for `waiting`. Where the
+  card stands on the board view of the page (the middle column), written only by `worklog plan-apply` from the page's
+  prompt; a done item has none. Keep both when rewriting the plan (`update`). The next morning plan carries them over,
+  see `SKILL.md` step 4.
 - `resolved` and `notion_changes` are information: the page shows them as plain bulleted lists, with nothing to
   tick or note.
 - The page puts a checkbox and a "+ note" button on every other item. A ticked item (on the page or `done` in the
@@ -113,3 +119,6 @@ only `http(s)` URLs become links. Write in English.
   (`url`, `source.url` or `event_url`), or its title when there is no URL, so ticks and notes kept in the browser
   survive a re-render. Keep titles and
   URLs stable between the morning plan and `update`.
+- The List / Board switch turns the page into a board: the task lists on the left (each card only moves within its
+  own list), In progress and Waiting in the middle, Done on the right. Dropping a card into Done ticks it; In progress
+  and Waiting set `progress`. A card the JSON marks done stays in Done.

@@ -38,7 +38,7 @@ into `[notion].reading_list`. `[knowledge].dir` is the folder of the knowledge b
 | `/daily-workflow:morning` | morning plan: catch-up of unsummarized sessions, sources, plan, `open …` command for the host |
 | `/daily-workflow:morning update` | after the daily: reads `~/.ai/worklog/meetings/<date>*.txt`, corrects the plan, creates the Deep Work block |
 | `/daily-workflow:morning home` | home tasks from Calendar and Notion, no work sources, no calendar block |
-| `/daily-workflow:morning apply …` | the prompt copied from the plan page: marks the ticked items done (Notion cards get Done (today)), carries out the notes for AI and keeps the order of the lists you rearranged |
+| `/daily-workflow:morning apply …` | the prompt copied from the plan page: marks the ticked items done (Notion cards get Done (today)), carries out the notes for AI, keeps the order of the lists you rearranged and the cards you moved to In progress or Waiting on the board |
 | `/daily-workflow:inbox` | capture into the Notion Inbox, then the processing page with a proposal for every Inbox card |
 | `/daily-workflow:inbox process` | only the processing page, no capture |
 | `/daily-workflow:inbox apply …` | the prompt copied from the processing page: applies the answers to Notion |
@@ -55,6 +55,14 @@ reordered: drag the handle that shows on hover to the left of an item, or focus 
 notes and the order are kept in the browser, and "Copy prompt" in the bottom bar copies a prompt that marks the
 ticked items done in the plan and in Notion, carries out the notes and writes the new order into the plan, so
 `update` keeps it. The page then shows every note with its result.
+
+The List / Board switch at the top of the header turns the page into a board (the choice is remembered, List is the
+default): the plan lists stacked on the left (Code review; Deep Work and Today's tasks; My pull requests and Needs
+attention; Outside the limit and Follow-ups), In progress and Waiting in the middle, Done on the right, the meetings
+as pills above it and the other sections below it. Drag a card to where you want it: into Done to tick it, into In
+progress or Waiting (with a "waiting for" text) to mark where it stands, back into its own list or up and down in it.
+A card only goes back into its own list, and a card already done in the plan stays in Done. "Copy prompt" sends the
+moves like the ticks, so the plan, `update` and the next morning keep them.
 
 The inbox page works the same way (`open ~/.ai/worklog/inbox/2026-11-23-0930.html`). Each entry starts with the AI
 proposal; `j` / `→` accepts it and moves on, so only change what is wrong: click a field or the title, `e` Done,

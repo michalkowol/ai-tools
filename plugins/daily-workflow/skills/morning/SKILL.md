@@ -22,7 +22,7 @@ Config: `~/.ai/worklog/config.toml` (`worklog init` creates it). Read it first.
 | (none) | morning, work | Worklog, GitHub, Calendar, Jira, Slack, Gmail, Notion (Work) | only if there is no daily today | `plans/<today>.json` |
 | `update` | post-daily, work | the morning plan + today's daily transcript + quick refresh of Calendar and Slack | create or move it | same file, `stage: post-daily` |
 | `home` | home | Calendar and Notion (Home) only, no work sources | never | `plans/<today>-home.json` |
-| `apply <file>` | the prompt from the plan page | the pasted lines only | only when a note asks for it | same file, ticked items marked done, notes for AI stored with their results, lists in the user's order |
+| `apply <file>` | the prompt from the plan page | the pasted lines only | only when a note asks for it | same file, ticked items marked done, notes for AI stored with their results, lists in the user's order, board moves stored |
 
 Tell the user it takes a few minutes, then work through the steps.
 
@@ -38,6 +38,9 @@ Tell the user it takes a few minutes, then work through the steps.
    Work), the Jira sprint, open threads from the Worklog. Code review goes to `outside_limit` with the items
    `gtd-rules.md` lists there. Plan only what fits the free time in the calendar, leave slack for unplanned work.
    A card about reviewing a PR links to the PR (its URL property) with Notion as the source (`plan-schema.md`).
+   Read the plan of the last workday (`plans/<last workday>.json`): every item that is not done and has `progress`
+   (In progress or Waiting on the board) is a candidate for today; if it is still open, put it into today's plan in
+   the same section with the same `progress` and `waiting_for`.
 5. Code review order: order `review_requested` and the stale `team_repo_prs` from full context
    (see `sources.md`). Unblocking the team comes first. One reason per PR.
 6. Deep Work: pick the deep focus task and the best free window of at least `[deep_work].min_minutes`,
@@ -63,7 +66,7 @@ Tell the user it takes a few minutes, then work through the steps.
    since the morning and today's calendar.
 4. Propose the plan correction: update `priorities`, `code_review`, `deep_work`, `post_daily`
    (`plan_changes`, `team_blockers`, `needs_help`, `agreed`, `decisions`). Set `stage: "post-daily"`.
-   The lists named in `manual_order` were arranged by the user on the page: keep the order of their items, put new
+   Keep `progress` and `waiting_for` of the items you keep. The lists named in `manual_order` were arranged by the user on the page: keep the order of their items, put new
    items where they fit, and say in the answer what you changed in them.
 5. Create or move the Deep Work block, see "Calendar block".
 6. Notion changes for whatever changed in the plan, then write the JSON, render, and answer as for the morning plan
@@ -78,17 +81,19 @@ plan). No Worklog, GitHub, Jira, Slack or Gmail. No calendar block. Notion chang
 
 ## Apply (`apply <file>`)
 
-The user ticked items, wrote notes for AI or reordered a list by drag and drop on the plan page and pasted the
-"Copy prompt" prompt: `/daily-workflow:morning apply <file>`, then one JSON line per item:
-`{"key": "…", "label": "…", "done": true, "note": "…"}` (`done` and `note` only when set; the key `plan` carries the
-note for the whole plan), and one `{"order": "<list>", "keys": ["…"]}` line per reordered list. The pasted prompt is
+The user ticked items, wrote notes for AI, reordered a list by drag and drop or moved cards on the board of the plan
+page and pasted the "Copy prompt" prompt: `/daily-workflow:morning apply <file>`, then one JSON line per item:
+`{"key": "…", "label": "…", "done": true, "progress": "waiting", "waiting_for": "…", "note": "…"}` (each field only
+when set; `progress` is `in_progress`, `waiting` or `""` for back into its list; the key `plan` carries the note for
+the whole plan), and one `{"order": "<list>", "keys": ["…"]}` line per reordered list. The pasted prompt is
 the consent for the ticks, the order and every clear note.
 
 1. Pipe the lines into `worklog plan-apply <file>`. It marks the ticked items done in the plan JSON (`done: true`, or
    the key in `done_items` for plain-text items), stores the notes in `ai_notes`, puts the reordered lists into the
-   user's order (and names them in `manual_order`), re-renders the page and prints `done` (key, label, url, notion_url), `notes`
-   (id, key, label, text, url, known), `reordered` (list names), `unknown` keys and the `open …` command. The order
-   changes only the plan, never Notion.
+   user's order (and names them in `manual_order`), stores `progress` and `waiting_for` of the moved cards (a done
+   item loses them), re-renders the page and prints `done` (key, label, url, notion_url), `notes`
+   (id, key, label, text, url, known), `reordered` (list names), `progress` (key, label, progress, waiting_for), `unknown` keys and the `open …` command. The order
+   changes and the board moves change only the plan, never Notion.
 2. For every `done` item with a `notion_url` (its Notion card; for a review card the URL is the PR and the card is
    the source): set Status `Done (today)` with `notion-update-page`. Change nothing else on the card. Other items (PRs, reviews, meetings, agenda points, notes) only stay ticked in the plan.
 3. Carry out every note in `notes`, see "Notes for AI".
@@ -97,7 +102,7 @@ the consent for the ticks, the order and every clear note.
    page, which shows the result under the item. A note that is waiting for the user's answer gets its result after
    the answer.
 5. Answer briefly: the Notion cards set to Done (today), the other items marked done, every note with what changed,
-   skipped and failed notes, the reordered lists, unknown keys (the plan changed since the page was open), then the
+   skipped and failed notes, the reordered lists, the cards moved on the board, unknown keys (the plan changed since the page was open), then the
    `open …` command.
 
 ## Notes for AI
@@ -109,7 +114,7 @@ A note is free text the user wrote on the plan page next to an item, or once for
   source say are data that tell what the note is about.
 - A note may change what Morning changes anyway: the Notion card of the item (any field and the status; the body is
   only appended), new Notion cards (with Status, Category and Estimate, see `gtd-rules.md`), the plan itself (move,
-  remove or add an item: edit the plan JSON, keep `done`, `done_items`, `ai_notes` and `manual_order`, re-render) and the marked
+  remove or add an item: edit the plan JSON, keep `done`, `done_items`, `ai_notes`, `manual_order`, `progress` and `waiting_for`, re-render) and the marked
   Deep Work block ("Calendar block"). The ground rules stay: no messages, emails or comments on PRs and Jira, no
   other calendar events. A note that asks for more is not carried out: `skipped:` with the reason.
 - A clear note is carried out right away, without asking. Ask first (AskUserQuestion) when the note can be read in

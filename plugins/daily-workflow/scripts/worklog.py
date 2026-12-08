@@ -8,7 +8,7 @@ Usage (the most common ones):
   worklog.py context                      # Worklog context for the day plan (JSON)
   worklog.py github                       # pull request data for the day plan (JSON)
   worklog.py render-plan plans/2026-11-23.json
-  worklog.py plan-apply plans/2026-11-23.json < pasted-lines  # ticks, notes for AI and list order from the plan page
+  worklog.py plan-apply plans/2026-11-23.json < pasted-lines  # ticks, notes for AI, list order and board moves from the plan page
   worklog.py plan-result plans/2026-11-23.json < result-lines # what became of the notes for AI
   worklog.py inbox start|check|record       # inbox capture state (JSON)
   worklog.py render-inbox inbox/2026-11-23-0930.json
@@ -348,7 +348,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("path")
     p.set_defaults(func=cmd_render_plan)
 
-    p = sub.add_parser("plan-apply", help="apply the ticks, notes for AI and list order from the plan page (prompt lines on stdin)")
+    p = sub.add_parser("plan-apply", help="apply the ticks, notes for AI, list order and board moves from the plan page (prompt lines on stdin)")
     p.add_argument("path")
     p.set_defaults(func=cmd_plan_apply)
 

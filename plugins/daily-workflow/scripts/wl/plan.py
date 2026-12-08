@@ -5,12 +5,14 @@ gathered from email, Slack and transcripts, which is data, never markup.
 
 The page is light DOM custom elements with the content inside (readable without JS):
 <plan-page file> holds the header and <main>, every section is a <plan-section name>, every item a
-<plan-item key label [url] [pr] [done]>. `assets/plan.js` adds the checkboxes, the section counters, the notes for AI and
+<plan-item key label [url] [pr] [progress] [waiting-for] [done]>. `assets/plan.js` adds the checkboxes, the section counters, the notes for AI and
 the "Copy prompt" bar. The key is section + URL, or the text when there is no URL, so ticks and notes kept in
 localStorage survive a re-render. `pr` is the item's own URL when it is a pull request: the page ticks every item with
 the same `pr` together (a review card in Today's tasks and the same PR in Code review), and puts ticked items at the
 end of their list, hidden behind "Show done". Resolved and Notion changes are information, not tasks: a plain
-<ul class="info"> without items, so nothing in them can be ticked or noted.
+<ul class="info"> without items, so nothing in them can be ticked or noted. The page also has a board view (List /
+Board switch): the plan lists on the left, In progress and Waiting in the middle, Done on the right; `progress`
+(`in_progress` or `waiting`, with `waiting_for`) is the item's place in the middle column.
 
 An item that names several PRs carries them in `links` (label, url, optional note): every one is a separate link
 right after the title. A group of bot PRs in Code review is such an item with `repo` and a title but no number and no
@@ -19,7 +21,8 @@ object with `text` and `links`; both forms have the same key.
 
 `apply_lines` writes what was pasted back from the page into the JSON: `done: true` on object items (the key in
 `done_items` for plain-text items), the notes for AI in `ai_notes` and the order of the lists the user rearranged by
-drag and drop (`manual_order` names them); `set_results` stores what became of each note. The page shows the stored
+drag and drop (`manual_order` names them), and `progress` / `waiting_for` of the cards moved to In progress or
+Waiting on the board (a done item loses them); `set_results` stores what became of each note. The page shows the stored
 notes with their results under their items."""
 from __future__ import annotations
 
@@ -34,10 +37,12 @@ from . import core
 
 ASSETS_DIR = Path(__file__).resolve().parent / "assets"
 ASSETS = ("plan.css", "plan.js")
-PAGE_FORMAT = "7"
+PAGE_FORMAT = "8"
 # Key of the note for the whole plan (item keys always contain "|").
 GENERAL_KEY = "plan"
 GENERAL_LABEL = "Whole plan"
+# Where a card stands in the middle column of the board view.
+PROGRESS = ("in_progress", "waiting")
 # Lists the user may reorder on the page (task lists; meetings stay in time order).
 SORTABLE = ("priorities", "outside_limit", "code_review", "my_prs", "needs_attention", "tomorrow_prep", "follow_ups")
 
@@ -164,6 +169,11 @@ class Checks:
         pr = pr_url(r) if isinstance(r, dict) else ""
         if pr:
             out += f' pr="{e(pr)}"'
+        progress = r.get("progress") if isinstance(r, dict) and not done else ""
+        if progress in PROGRESS:
+            out += f' progress="{e(progress)}"'
+            if progress == "waiting" and r.get("waiting_for"):
+                out += f' waiting-for="{e(r.get("waiting_for"))}"'
         return out + (" done" if done else "")
 
     def item(self, section: str, r: Any, content: str, sub: str = "") -> str:
@@ -375,6 +385,8 @@ def mark_done(plan: dict[str, Any], keys: list[str]) -> dict[str, Any]:
             continue
         if isinstance(r, dict):
             r["done"] = True
+            r.pop("progress", None)
+            r.pop("waiting_for", None)
         elif key not in done_items:
             done_items.append(key)
         found[key] = {"key": key, "label": item_label(r), "url": item_url(r) if isinstance(r, dict) else "",
@@ -399,11 +411,36 @@ def reorder(plan: dict[str, Any], section: str, keys: list[str]) -> bool:
     return True
 
 
+def set_progress(plan: dict[str, Any], lines: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Moves object items into In progress or Waiting (`progress`, with `waiting_for` for Waiting) or back into their
+    list (`progress: ""`). Done items and plain-text items are skipped."""
+    wanted = {str(line["key"]): line for line in lines if "progress" in line and line.get("done") is not True}
+    out = []
+    for key, r in all_items(plan):
+        line = wanted.pop(key, None)
+        if line is None or not isinstance(r, dict) or r.get("done"):
+            continue
+        progress = str(line.get("progress") or "")
+        if progress in PROGRESS:
+            r["progress"] = progress
+        else:
+            progress = ""
+            r.pop("progress", None)
+        waiting_for = str(line.get("waiting_for") or "").strip() if progress == "waiting" else ""
+        if waiting_for:
+            r["waiting_for"] = waiting_for
+        else:
+            r.pop("waiting_for", None)
+        out.append({"key": key, "label": item_label(r), "progress": progress, "waiting_for": waiting_for})
+    return out
+
+
 def apply_lines(plan: dict[str, Any], lines: list[dict[str, Any]], at: str = "") -> dict[str, Any]:
-    """Applies the lines pasted from the plan page. Item lines (`key`): `done: true` marks the item done, `note` is
-    stored in `ai_notes` with an empty result. Order lines (`order`, `keys`): the list gets the order the user
+    """Applies the lines pasted from the plan page. Item lines (`key`): `done: true` marks the item done, `progress`
+    moves it into In progress or Waiting on the board (or back), `note` is stored in `ai_notes` with an empty result. Order lines (`order`, `keys`): the list gets the order the user
     arranged and is named in `manual_order`. Returns the done items, the notes still to carry out (with the item
-    URL and whether the item is still in the plan), the reordered lists and the unknown keys of the ticks."""
+    URL and whether the item is still in the plan), the reordered lists, the moved cards and the unknown keys of the
+    ticks."""
     reordered = []
     for line in lines:
         section = str(line.get("order") or "")
@@ -415,6 +452,7 @@ def apply_lines(plan: dict[str, Any], lines: list[dict[str, Any]], at: str = "")
     lines = [line for line in lines if line.get("key")]
     result = mark_done(plan, [str(line["key"]) for line in lines if line.get("done") is True])
     result["reordered"] = list(dict.fromkeys(reordered))
+    result["progress"] = set_progress(plan, lines)
     items: dict[str, Any] = {}
     for key, r in all_items(plan):
         items.setdefault(key, r)

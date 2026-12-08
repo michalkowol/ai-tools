@@ -102,3 +102,50 @@ test('twins are the items with the same pull request, the item itself first', ()
   assert.deepEqual(L.twins(list, 'priorities|https://www.notion.so/a'), ['priorities|https://www.notion.so/a']);
   assert.deepEqual(L.twins(list, 'unknown'), ['unknown']);
 });
+
+test('board place: done wins, then the move made on the page, then the progress in the JSON', () => {
+  const item = { key: 'priorities|a', done: false, progress: 'in_progress', waitingFor: '' };
+  assert.equal(L.place(item, {}, {}), 'in_progress');
+  assert.equal(L.place(item, {}, { 'priorities|a': { state: '' } }), 'home');
+  assert.equal(L.place(item, {}, { 'priorities|a': { state: 'waiting', waitingFor: 'x' } }), 'waiting');
+  assert.equal(L.place(item, { 'priorities|a': true }, {}), 'done');
+  assert.equal(L.place({ key: 'k', done: true }, {}, { k: { state: 'waiting' } }), 'done');
+});
+
+test('a move is a prompt line until the plan has it; a tick drops it', () => {
+  const list = [
+    { key: 'priorities|a', label: 'A', done: false, sent: [], progress: '', waitingFor: '' },
+    { key: 'priorities|b', label: 'B', done: false, sent: [], progress: 'waiting', waitingFor: 'agent' },
+    { key: 'priorities|c', label: 'C', done: false, sent: [], progress: 'in_progress', waitingFor: '' },
+  ];
+  const progress = {
+    'priorities|a': { state: 'waiting', waitingFor: ' call ' },
+    'priorities|b': { state: 'waiting', waitingFor: 'agent' },
+    'priorities|c': { state: '' },
+  };
+  const lines = L.lines(list, {}, {}, [], [], progress);
+  assert.deepEqual(lines, [
+    { key: 'priorities|a', label: 'A', progress: 'waiting', waiting_for: 'call' },
+    { key: 'priorities|c', label: 'C', progress: '' },
+  ]);
+  assert.equal(L.summary(lines), '2 moved');
+  assert.deepEqual(Object.keys(L.pruneProgress(list, {}, progress)), ['priorities|a', 'priorities|c']);
+  assert.deepEqual(L.lines(list, { 'priorities|a': true }, {}, [], [], progress)[0],
+    { key: 'priorities|a', label: 'A', done: true });
+  assert.equal(L.waitingOf(list[1], {}), 'agent');
+});
+
+test('two cards of one pull request show once in the same board column', () => {
+  const pr = 'https://github.com/org/shop/pull/412';
+  const list = [{ key: 'priorities|' + pr, pr }, { key: 'code_review|' + pr, pr }, { key: 'code_review|x', pr: '' }];
+  assert.deepEqual([...L.hiddenTwins(list, { ['priorities|' + pr]: 'done', ['code_review|' + pr]: 'done', 'code_review|x': 'done' })],
+    ['code_review|' + pr]);
+  assert.deepEqual([...L.hiddenTwins(list, { ['priorities|' + pr]: 'home', ['code_review|' + pr]: 'home' })], []);
+});
+
+test('reordering the visible cards of a list keeps the place of the cards shown elsewhere', () => {
+  assert.deepEqual(L.fillOrder(['a', 'b', 'c', 'd'], ['d', 'a', 'c']), ['d', 'b', 'a', 'c']);
+  assert.deepEqual(L.fillOrder(['a', 'b'], ['b', 'a']), ['b', 'a']);
+  assert.equal(L.progressKey('plans/x.json'), 'daily-workflow:plan-progress:plans/x.json');
+  assert.equal(L.boardKey('plans/x.json'), 'daily-workflow:plan-board:plans/x.json');
+});

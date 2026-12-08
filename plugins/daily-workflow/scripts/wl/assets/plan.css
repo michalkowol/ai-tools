@@ -1,11 +1,12 @@
 /*
  * daily-workflow plan page: style.
- * Plan page format 6
+ * Plan page format 8
  *
  * Copied into ~/.ai/worklog/plans/assets/ by `worklog render-plan` on every render. Do not edit the copy.
  * Tokens copied from the html-spec style (Claude style), like inbox.css. No dark mode.
  * Layout: a sticky left column with the header and the three acts of the day, the sections as white cards on the
- * right; below 1100 px the column moves to the top.
+ * right; below 1100 px the column moves to the top. The board view (plan-page.board-on) uses the whole width: the
+ * header on top, then the board in three columns (one below 1100 px), then the other sections.
  */
 
 :root {
@@ -152,3 +153,55 @@ plan-item.dragging { opacity: .35; }
   background: var(--white); color: var(--slate); cursor: pointer; }
 .btn.accent { background: var(--clay); border-color: var(--clay); color: var(--ivory); }
 .bar .ok { color: var(--olive); font-size: 13px; }
+
+/* List / Board switch at the top of the header (added by plan.js) */
+.viewsw { display: inline-flex; border: 1.5px solid var(--gray-300); border-radius: 8px; overflow: hidden; margin-bottom: 18px; }
+.viewsw button { font-family: var(--mono); font-size: 12px; padding: 4px 12px; border: 0; background: var(--white);
+  color: var(--gray-500); cursor: pointer; }
+.viewsw button + button { border-left: 1.5px solid var(--gray-300); }
+.viewsw button[aria-pressed="true"] { background: var(--slate); color: var(--ivory); }
+
+/* board view: the page uses the whole width, the header on top; the board's sections sit in its left column, the
+   other sections stay below it */
+.board { display: none; }
+plan-page.board-on { display: block; max-width: none; padding: 0 28px; }
+plan-page.board-on > .rail { position: static; max-height: none; overflow: visible; padding: 32px 0 4px; }
+plan-page.board-on .acts { flex-direction: row; flex-wrap: wrap; }
+plan-page.board-on > main { padding-top: 16px; }
+plan-page.board-on > main > plan-section { max-width: 760px; }
+plan-page.board-on .board { display: block; margin-bottom: 28px; }
+.pills { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+.pill { background: var(--white); border: 1.5px solid var(--gray-300); border-radius: 8px; padding: 3px 10px; font-size: 13px; }
+.bcols { display: grid; grid-template-columns: minmax(300px, 1.3fr) minmax(280px, 1fr) minmax(260px, .9fr); gap: 16px;
+  align-items: start; }
+.bcol { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.lane { background: var(--gray-150); border-radius: 14px; padding: 12px; }
+.lane.in_progress { background: #F6E6DE; }
+.lane.waiting { background: #ECE7DA; }
+.lane.done { background: #E9EDE3; }
+.board h2 { font-size: 17px; margin-bottom: 2px; }
+.lane > .hint { font-size: 12px; color: var(--gray-500); margin-bottom: 10px; }
+.board plan-section { background: transparent; border: 0; border-radius: 0; padding: 0; margin: 0; }
+.board plan-section + plan-section { margin-top: 16px; }
+.board plan-section h2 { margin-bottom: 8px; }
+.board plan-section .cnt, .board .showdone, .board .cbx, .board .grip { display: none; }
+.board .items { gap: 8px; min-height: 48px; }
+plan-page.board-on .board .items > plan-item { background: var(--white); border: 1px solid var(--gray-300);
+  border-radius: 10px; padding: 10px 12px; gap: 8px; cursor: grab; }
+plan-page.board-on .board .items > plan-item:hover { border-color: var(--gray-500); }
+.board plan-section.deep plan-item { border-color: var(--clay); }
+.board plan-item.twin { display: none; }
+.board .lane.done plan-item { opacity: .65; }
+plan-page.board-on .board .items > plan-item.dragging { opacity: .35; border-style: dashed; border-color: var(--gray-500); }
+.board .mine, .board .reqs { padding-left: 0; order: 2; }
+.lane.waiting .wfor { order: 1; }
+.board .links a, .board .links .note { white-space: normal; }
+.drop:not(:has(> plan-item:not(.twin)))::before { content: attr(data-empty); display: block; padding: 16px 12px;
+  border: 1.5px dashed var(--gray-300); border-radius: 10px; text-align: center; color: var(--gray-500); font-size: 12.5px; }
+.wfor { display: none; }
+.lane.waiting .wfor { display: block; flex-basis: 100%; font-family: var(--sans); font-size: 13px; padding: 4px 8px;
+  border-radius: 6px; border: 1.5px dashed var(--gray-300); background: var(--ivory); color: var(--slate); outline: none; }
+.lane.waiting .wfor:focus { border-style: solid; border-color: var(--slate); }
+@media (max-width: 1100px) {
+  .bcols { grid-template-columns: minmax(0, 1fr); }
+}

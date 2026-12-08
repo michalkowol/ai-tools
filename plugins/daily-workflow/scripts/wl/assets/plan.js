@@ -1,6 +1,6 @@
 /*
  * daily-workflow plan page: components.
- * Plan page format 7
+ * Plan page format 8
  *
  * Copied into ~/.ai/worklog/plans/assets/ by `worklog render-plan` on every render. Do not edit the copy.
  * Light DOM custom elements (no shadow DOM), styled by plan.css. The renderer writes the content:
@@ -8,7 +8,7 @@
  *     <header class="rail">eyebrow, headline, the three acts</header>
  *     <main>
  *       <plan-section name [class="deep"] [sortable]><h2>title</h2>
- *         <div class="items"><plan-item key label [url] [pr] [done]>
+ *         <div class="items"><plan-item key label [url] [pr] [progress] [waiting-for] [done]>
  *           <div class="cbody">title[<span class="links">: one link per PR the item names</span>] text</div>
  *           [<div class="reqs" data-key><div class="req" data-text>stored note for AI and its result</div></div>]
  *           [<div class="sub">…</div>]</plan-item></div>
@@ -26,6 +26,13 @@
  * attribute), stores the notes (.req) and has the lists in the new order, so they leave localStorage on the next
  * load. Items with the same `pr` (the same pull request in two sections) are ticked together. A ticked or done item
  * goes to the end of its list and is hidden; "Show done (N)" at the end of the section shows them until the reload.
+ * The List / Board switch in the header (remembered in localStorage, List by default) turns the page into a board:
+ * the plan lists stacked on the left (each card only moves within its own list), In progress and Waiting in the
+ * middle, Done on the right, the meetings as pills above it and the other sections below it. A card is dragged as a
+ * whole and lands where it is dropped; dropping it into Done ticks it, into In progress or Waiting gives it a
+ * `progress` (and a "waiting for" text) that the prompt sends like a tick. Cards the JSON marks done stay in Done.
+ * Two cards of one pull request move together and show as one card in the middle and in Done. The order inside the
+ * middle and right columns lives only in localStorage.
  * Load with <script defer src="..."> so all markup is parsed before upgrade.
  */
 (function () {
@@ -45,6 +52,64 @@
     orderKey(file) {
       return 'daily-workflow:plan-order:' + file;
     },
+    progressKey(file) {
+      return 'daily-workflow:plan-progress:' + file;
+    },
+    boardKey(file) {
+      return 'daily-workflow:plan-board:' + file;
+    },
+    // The chosen view (list or board), the same for every plan.
+    VIEW_KEY: 'daily-workflow:plan-view',
+    // The board column of an item: done (ticked on the page or done in the JSON), in_progress, waiting or home (its
+    // own list). progress: {key: {state, waitingFor}} moved on the page and not sent yet.
+    place(item, ticks, progress) {
+      if (item.done || ticks[item.key]) return 'done';
+      const state = PlanLogic.stateOf(item, progress);
+      return state === 'in_progress' || state === 'waiting' ? state : 'home';
+    },
+    stateOf(item, progress) {
+      const p = progress[item.key];
+      return p ? p.state || '' : item.progress || '';
+    },
+    waitingOf(item, progress) {
+      const p = progress[item.key];
+      return p && p.state === 'waiting' ? String(p.waitingFor || '') : item.waitingFor || '';
+    },
+    // The progress change of an item that the plan does not have yet, as prompt fields; null when there is none. A
+    // tick wins: apply drops the progress of a done item.
+    pendingProgress(item, ticks, progress) {
+      if (item.done || ticks[item.key] || !progress[item.key]) return null;
+      const state = PlanLogic.stateOf(item, progress);
+      const waiting = state === 'waiting' ? PlanLogic.waitingOf(item, progress).trim() : '';
+      const was = item.progress === 'waiting' ? item.waitingFor || '' : '';
+      if (state === (item.progress || '') && waiting === was) return null;
+      return state === 'waiting' ? { progress: state, waiting_for: waiting } : { progress: state };
+    },
+    // Moves the plan does not have yet; moves of unknown or done items are dropped.
+    pruneProgress(items, ticks, progress) {
+      const out = {};
+      items.forEach((i) => { if (PlanLogic.pendingProgress(i, ticks, progress)) out[i.key] = progress[i.key]; });
+      return out;
+    },
+    // The keys to hide in the middle and right columns: the second card of a pull request in the same column.
+    hiddenTwins(items, places) {
+      const seen = new Set();
+      const out = new Set();
+      items.forEach((i) => {
+        const place = places[i.key];
+        if (!i.pr || !place || place === 'home') return;
+        const id = place + ' ' + i.pr;
+        if (seen.has(id)) out.add(i.key); else seen.add(id);
+      });
+      return out;
+    },
+    // The new order of a list after its visible items were rearranged: keys shown elsewhere (in the middle or right
+    // column) keep their position, the visible ones fill the other positions in their new order.
+    fillOrder(full, visible) {
+      const shown = new Set(visible);
+      let i = 0;
+      return full.map((k) => (shown.has(k) ? visible[i++] : k));
+    },
     // The keys ticked together with `key`: every item with the same pull request URL, the item itself included.
     twins(items, key) {
       const item = items.find((i) => i.key === key);
@@ -60,16 +125,18 @@
       const text = String(notes[key] || '').trim();
       return text && !(sent || []).includes(text) ? text : '';
     },
-    // One line per item with a new tick or a new note, in page order, then the note for the whole plan, then one
-    // line per list whose order differs from the plan.
-    lines(items, ticks, notes, generalSent, orders) {
+    // One line per item with a new tick, a new place on the board or a new note, in page order, then the note for
+    // the whole plan, then one line per list whose order differs from the plan.
+    lines(items, ticks, notes, generalSent, orders, progress) {
       const out = [];
       items.forEach((i) => {
         const done = !i.done && !!ticks[i.key];
+        const moved = PlanLogic.pendingProgress(i, ticks, progress || {});
         const note = PlanLogic.pendingNote(i.key, i.sent, notes);
-        if (!done && !note) return;
+        if (!done && !moved && !note) return;
         const line = { key: i.key, label: i.label };
         if (done) line.done = true;
+        if (moved) Object.assign(line, moved);
         if (note) line.note = note;
         out.push(line);
       });
@@ -82,9 +149,10 @@
     },
     summary(lines) {
       const done = lines.filter((l) => l.done).length;
+      const moved = lines.filter((l) => 'progress' in l).length;
       const notes = lines.filter((l) => l.note).length;
       const lists = lines.filter((l) => l.order).length;
-      return [done ? done + ' done' : '', notes ? notes + (notes === 1 ? ' note' : ' notes') : '',
+      return [done ? done + ' done' : '', moved ? moved + ' moved' : '', notes ? notes + (notes === 1 ? ' note' : ' notes') : '',
         lists ? lists + (lists === 1 ? ' list reordered' : ' lists reordered') : '']
         .filter(Boolean).join(' · ');
     },
@@ -201,10 +269,23 @@
     }
     get data() {
       return { key: this.getAttribute('key') || '', label: this.getAttribute('label') || '',
-        done: this.hasAttribute('done'), sent: this.sent, pr: this.getAttribute('pr') || '' };
+        done: this.hasAttribute('done'), sent: this.sent, pr: this.getAttribute('pr') || '',
+        progress: this.getAttribute('progress') || '', waitingFor: this.getAttribute('waiting-for') || '' };
     }
     get noteInput() {
       return this.mine.querySelector('.nin');
+    }
+    // "Waiting for" text of a card in the Waiting column of the board (shown there only, by plan.css).
+    waitingInput(value) {
+      if (!this.wfor) {
+        this.wfor = el('input', 'wfor');
+        this.wfor.type = 'text';
+        this.wfor.placeholder = 'waiting for…';
+        this.wfor.setAttribute('aria-label', 'Waiting for');
+        (this.nbtn || this.box).after(this.wfor);
+      }
+      if (document.activeElement !== this.wfor) this.wfor.value = value;
+      return this.wfor;
     }
     show(on) {
       const done = this.hasAttribute('done');
@@ -254,6 +335,18 @@
     }
   }
 
+  // The board view: the sections of every left column (one gray column per group) and the columns in the middle and on
+  // the right. Every other section stays below the board.
+  const BOARD_LEFT = [['code_review'], ['deep_work', 'priorities'], ['my_prs', 'needs_attention'],
+    ['outside_limit', 'follow_ups']];
+  const BOARD_ON = new Set(BOARD_LEFT.flat());
+  const LANES = [
+    { place: 'in_progress', title: 'In progress', hint: 'What you are working on now', empty: 'Drag a card here when you start it' },
+    { place: 'waiting', title: 'Waiting', hint: 'Started, but waiting: an agent session, a conversation, an answer',
+      empty: 'Drag a card here while you wait for it' },
+    { place: 'done', title: 'Done', hint: 'Drop a card here to tick it', empty: 'Nothing done yet' },
+  ];
+
   class PlanPage extends HTMLElement {
     connectedCallback() {
       if (this.ready) return;
@@ -262,6 +355,8 @@
       this.file = file;
       this.storage = PlanLogic.storageKey(file);
       this.notesStorage = PlanLogic.notesKey(file);
+      this.progressStorage = PlanLogic.progressKey(file);
+      this.boardStorage = PlanLogic.boardKey(file);
       this.nodes = [...this.querySelectorAll('plan-item')];
       this.sections = [...this.querySelectorAll('plan-section')];
       this.editing = null;
@@ -270,24 +365,26 @@
       this.generalSent = sentTexts(general && general.querySelector(':scope > .reqs[data-key="' + GENERAL + '"]'));
       this.ticks = PlanLogic.prune(this.items(), load(this.storage));
       this.notes = PlanLogic.pruneNotes(this.items(), load(this.notesStorage), this.generalSent);
+      this.progress = PlanLogic.pruneProgress(this.items(), this.ticks, load(this.progressStorage));
+      this.boardOrder = load(this.boardStorage);
       save(this.storage, this.ticks);
       save(this.notesStorage, this.notes);
+      save(this.progressStorage, this.progress);
 
-      // Sortable lists: the order arranged in the browser is applied on top of the plan's order.
+      // Every list of items with its own items as rendered; sortable lists also get the order arranged in the browser.
       this.orderStorage = PlanLogic.orderKey(file);
-      this.lists = [...this.querySelectorAll('plan-section[sortable]')]
-        .map((s) => ({ name: s.getAttribute('name') || '', box: s.querySelector(':scope > .items') }))
+      this.homes = this.sections
+        .map((s) => ({ name: s.getAttribute('name') || '', section: s, box: s.querySelector(':scope > .items'),
+          sortable: s.hasAttribute('sortable') }))
         .filter((l) => l.box)
-        .map((l) => Object.assign(l, { keys: keysOf(l.box) }));
+        .map((l) => Object.assign(l, { keys: keysOf(l.box), items: itemsOf(l.box) }));
+      this.homeOf = new Map();
+      this.homes.forEach((l) => l.items.forEach((item) => this.homeOf.set(item, l)));
+      this.lists = this.homes.filter((l) => l.sortable);
       this.orders = PlanLogic.pruneOrders(this.lists, load(this.orderStorage));
       save(this.orderStorage, this.orders);
       this.drag = null;
-      this.lists.forEach((l) => {
-        this.arrange(l, PlanLogic.mergeOrder(l.keys, this.orders[l.name]));
-        const items = itemsOf(l.box);
-        if (items.length > 1) items.forEach((item) => item.prepend(grip()));
-      });
-      this.nodes = [...this.querySelectorAll('plan-item')];
+      this.lists.forEach((l) => { if (l.items.length > 1) l.items.forEach((item) => item.prepend(grip())); });
 
       if (general) {
         this.ginput = noteInput('e.g. “move everything unfinished to tomorrow” or “add a card: call the accountant”');
@@ -307,6 +404,7 @@
       this.bar.append(this.counter, button, this.ok);
       document.body.append(this.bar);
 
+      this.addSwitch();
       this.addEventListener('change', (ev) => {
         const item = ev.target.closest('plan-item');
         if (!item || ev.target !== item.box) return;
@@ -314,7 +412,17 @@
           if (ev.target.checked) this.ticks[key] = true; else delete this.ticks[key];
         });
         save(this.storage, this.ticks);
+        this.layout();
         this.update();
+      });
+      this.addEventListener('input', (ev) => {
+        const item = ev.target.classList && ev.target.classList.contains('wfor') && ev.target.closest('plan-item');
+        if (!item) return;
+        PlanLogic.twins(this.items(), item.data.key).forEach((key) => {
+          this.progress[key] = { state: 'waiting', waitingFor: ev.target.value };
+        });
+        this.saveProgress();
+        this.updateBar();
       });
       this.addEventListener('click', (ev) => {
         const hit = ev.target.closest('.nbtn, .mytext');
@@ -327,10 +435,11 @@
         if ((ev.key === 'Enter' && !ev.shiftKey) || ev.key === 'Escape') { ev.preventDefault(); this.closeNote(); }
       });
       this.addEventListener('dragstart', (ev) => {
+        if (this.board) { this.boardDragStart(ev); return; }
         const item = ev.target.classList && ev.target.classList.contains('grip') && ev.target.closest('plan-item');
         const list = item && this.listOf(item);
         if (!list) return;
-        this.drag = { item, list, before: keysOf(list.box), dropped: false };
+        this.drag = { item, list, dropped: false };
         ev.dataTransfer.effectAllowed = 'move';
         ev.dataTransfer.setData('text/plain', item.getAttribute('label') || '');
         ev.dataTransfer.setDragImage(item, 12, 12);
@@ -342,6 +451,7 @@
       document.addEventListener('dragover', (ev) => {
         const d = this.drag;
         if (!d) return;
+        if (d.board) { this.boardDragOver(ev); return; }
         ev.preventDefault();
         ev.dataTransfer.dropEffect = 'move';
         const over = ev.target.closest && ev.target.closest('plan-item');
@@ -350,17 +460,20 @@
         over[ev.clientY > box.top + box.height / 2 ? 'after' : 'before'](d.item);
       });
       document.addEventListener('drop', (ev) => {
-        if (!this.drag) return;
+        const d = this.drag;
+        if (!d) return;
+        // On the board only a drop over an allowed column counts; anywhere else the card goes back.
+        if (d.board && !d.target) return;
         ev.preventDefault();
-        this.drag.dropped = true;
+        d.dropped = true;
       });
       this.addEventListener('dragend', () => {
         const d = this.drag;
         if (!d) return;
         this.drag = null;
         d.item.classList.remove('dragging');
-        if (!d.dropped) this.arrange(d.list, d.before);
-        this.commit(d.list);
+        if (d.board) { this.boardDrop(d); return; }
+        if (d.dropped) this.commit(d.list); else this.layout();
       });
       this.addEventListener('focusout', (ev) => {
         if (this.editing && ev.target === this.editing.noteInput) this.closeNote();
@@ -371,33 +484,202 @@
           this.ok.textContent = 'Copied, paste it into the session';
         });
       });
-      this.update();
+      this.setView(load(PlanLogic.VIEW_KEY).view === 'board' ? 'board' : 'list');
     }
     items() {
       return this.nodes.map((n) => n.data);
     }
     lines() {
       return PlanLogic.lines(this.items(), this.ticks, this.notes, this.generalSent,
-        PlanLogic.pendingOrders(this.lists, this.orders));
+        PlanLogic.pendingOrders(this.lists, this.orders), this.progress);
     }
     listOf(item) {
       return this.lists.find((l) => l.box === item.parentElement);
     }
-    // Puts the items of a list into the given key order.
-    arrange(list, keys) {
-      const byKey = new Map();
-      itemsOf(list.box).forEach((item) => {
-        const key = item.getAttribute('key') || '';
-        byKey.set(key, (byKey.get(key) || []).concat(item));
+    // The order of a list: the plan's, with the order arranged in the browser on top.
+    orderOf(list) {
+      return list.sortable ? PlanLogic.mergeOrder(list.keys, this.orders[list.name]) : list.keys;
+    }
+    placeOf(item) {
+      return this.board && BOARD_ON.has(this.homeOf.get(item)?.name)
+        ? PlanLogic.place(item.data, this.ticks, this.progress) : 'home';
+    }
+    // Puts every item where it belongs: in the list view into its own list, in the list's order; on the board the
+    // items of the board's lists into their column (the middle and right ones in the order arranged there).
+    layout() {
+      const lanes = { in_progress: [], waiting: [], done: [] };
+      this.homes.forEach((list) => {
+        const byKey = new Map();
+        list.items.forEach((item) => byKey.set(item.data.key, (byKey.get(item.data.key) || []).concat(item)));
+        this.orderOf(list).forEach((key) => {
+          (byKey.get(key) || []).forEach((item) => {
+            const place = this.placeOf(item);
+            if (place === 'home') list.box.append(item); else lanes[place].push(item);
+          });
+        });
       });
-      keys.forEach((key) => { (byKey.get(key) || []).forEach((item) => list.box.append(item)); byKey.delete(key); });
+      if (!this.board) return;
+      const places = {};
+      this.nodes.forEach((n) => { places[n.data.key] = this.placeOf(n); });
+      const hidden = PlanLogic.hiddenTwins(this.items(), places);
+      this.nodes.forEach((n) => {
+        n.classList.toggle('twin', hidden.has(n.data.key));
+        n.draggable = BOARD_ON.has(this.homeOf.get(n)?.name);
+      });
+      Object.keys(lanes).forEach((place) => {
+        const box = this.lanes[place];
+        const items = lanes[place];
+        const keys = PlanLogic.mergeOrder(items.map((i) => i.data.key), this.boardOrder[place]);
+        keys.forEach((key) => items.filter((i) => i.data.key === key).forEach((i) => box.append(i)));
+        if (place === 'waiting') items.forEach((i) => i.waitingInput(PlanLogic.waitingOf(i.data, this.progress)));
+      });
+    }
+    // The List / Board switch at the top of the header.
+    addSwitch() {
+      const rail = this.querySelector(':scope > .rail');
+      if (!rail) return;
+      this.switch = el('div', 'viewsw');
+      this.switch.setAttribute('role', 'group');
+      this.switch.setAttribute('aria-label', 'View');
+      ['list', 'board'].forEach((view) => {
+        const b = el('button', '', view === 'list' ? 'List' : 'Board');
+        b.type = 'button';
+        b.dataset.view = view;
+        b.addEventListener('click', () => { this.setView(view); save(PlanLogic.VIEW_KEY, { view }); });
+        this.switch.append(b);
+      });
+      rail.prepend(this.switch);
+    }
+    setView(view) {
+      const board = view === 'board';
+      if (board && !this.boardEl) this.buildBoard();
+      this.board = board;
+      this.classList.toggle('board-on', board);
+      if (this.switch) {
+        [...this.switch.children].forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.view === view)));
+      }
+      // The board's sections move into the board and back to their place in the page.
+      (this.moved || []).forEach(({ section, mark, lane }) => { if (board) lane.append(section); else mark.after(section); });
+      if (!board) this.nodes.forEach((n) => { n.classList.remove('twin'); n.draggable = false; });
+      this.layout();
+      this.update();
+    }
+    buildBoard() {
+      const main = this.querySelector(':scope > main');
+      this.boardEl = el('div', 'board');
+      const pills = el('div', 'pills');
+      this.querySelectorAll('plan-section[name="meetings"] > .items > plan-item').forEach((m) => {
+        const t = m.querySelector(':scope > .cbody > .t');
+        if (t) pills.append(el('div', 'pill', t.textContent));
+      });
+      const cols = el('div', 'bcols');
+      const left = el('div', 'bcol');
+      const mid = el('div', 'bcol');
+      const right = el('div', 'bcol');
+      this.moved = [];
+      BOARD_LEFT.forEach((names) => {
+        const sections = names.map((n) => this.querySelector(':scope > main > plan-section[name="' + n + '"]')).filter(Boolean);
+        if (!sections.length) return;
+        const lane = el('div', 'lane');
+        left.append(lane);
+        sections.forEach((section) => {
+          const mark = document.createComment(' ' + section.getAttribute('name') + ' ');
+          section.before(mark);
+          this.moved.push({ section, mark, lane });
+        });
+      });
+      this.lanes = {};
+      this.laneCounts = {};
+      LANES.forEach((l) => {
+        const lane = el('div', 'lane ' + l.place);
+        lane.dataset.place = l.place;
+        const h2 = el('h2', '', l.title);
+        this.laneCounts[l.place] = el('span', 'cnt');
+        h2.append(this.laneCounts[l.place]);
+        const box = el('div', 'items drop');
+        box.dataset.empty = l.empty;
+        lane.append(h2, el('p', 'hint', l.hint), box);
+        this.lanes[l.place] = box;
+        (l.place === 'done' ? right : mid).append(lane);
+      });
+      cols.append(left, mid, right);
+      if (pills.children.length) this.boardEl.append(pills);
+      this.boardEl.append(cols);
+      main.prepend(this.boardEl);
+    }
+    // The column a dragged card may go to under the pointer: its own list (anywhere in the gray column that holds
+    // it), In progress, Waiting or Done. A card the JSON marks done only moves within Done.
+    targetOf(node, d) {
+      const lane = node.closest && node.closest('.lane');
+      if (!lane || !this.boardEl.contains(lane)) return null;
+      const place = lane.dataset.place;
+      if (d.item.data.done) return place === 'done' ? this.lanes.done : null;
+      if (place) return this.lanes[place];
+      return lane.contains(d.home.section) ? d.home.box : null;
+    }
+    boardDragStart(ev) {
+      if (ev.target.closest && ev.target.closest('.wfor, .nin, a')) return;
+      const item = ev.target.closest && ev.target.closest('plan-item');
+      if (!item || !item.draggable) return;
+      this.closeNote();
+      this.drag = { board: true, item, home: this.homeOf.get(item), target: null, dropped: false };
+      ev.dataTransfer.effectAllowed = 'move';
+      ev.dataTransfer.setData('text/plain', item.getAttribute('label') || '');
+      requestAnimationFrame(() => { if (this.drag && this.drag.item === item) item.classList.add('dragging'); });
+    }
+    // The card follows the pointer: before or after the card under it, or to the end of an empty column; it does not
+    // move while the pointer is over the card itself, so it does not jump back and forth.
+    boardDragOver(ev) {
+      const d = this.drag;
+      const box = this.targetOf(ev.target, d);
+      d.target = box;
+      if (!box) { ev.dataTransfer.dropEffect = 'none'; return; }
+      ev.preventDefault();
+      ev.dataTransfer.dropEffect = 'move';
+      const over = ev.target.closest('plan-item');
+      if (over === d.item) return;
+      if (over && over.parentElement === box) {
+        const r = over.getBoundingClientRect();
+        over[ev.clientY > r.top + r.height / 2 ? 'after' : 'before'](d.item);
+      } else if (d.item.parentElement !== box) {
+        const first = [...box.children].find((c) => c.localName === 'plan-item' && !c.classList.contains('twin'));
+        if (first && ev.clientY < first.getBoundingClientRect().top) box.prepend(d.item); else box.append(d.item);
+      }
+      this.countLanes();
+    }
+    boardDrop(d) {
+      const box = d.dropped ? d.item.parentElement : null;
+      const place = box && Object.keys(this.lanes).find((p) => this.lanes[p] === box);
+      if (!box) { this.layout(); this.update(); return; }
+      PlanLogic.twins(this.items(), d.item.data.key).forEach((key) => {
+        const data = this.items().find((i) => i.key === key);
+        if (!data || data.done) return;
+        if (place === 'done') { this.ticks[key] = true; delete this.progress[key]; return; }
+        delete this.ticks[key];
+        if (place) this.progress[key] = { state: place, waitingFor: PlanLogic.waitingOf(data, this.progress) };
+        else this.progress[key] = { state: '' };
+      });
+      save(this.storage, this.ticks);
+      this.saveProgress();
+      if (place) {
+        this.boardOrder[place] = keysOf(box);
+        save(this.boardStorage, this.boardOrder);
+      } else {
+        this.commit(d.home);
+      }
+      this.layout();
+      this.update();
+    }
+    saveProgress() {
+      this.progress = PlanLogic.pruneProgress(this.items(), this.ticks, this.progress);
+      save(this.progressStorage, this.progress);
     }
     // The list was rearranged: remember its order, unless it is the plan's order again.
     commit(list) {
-      const keys = keysOf(list.box);
+      if (!list.sortable) return;
+      const keys = PlanLogic.fillOrder(this.orderOf(list), keysOf(list.box));
       if (PlanLogic.sameOrder(keys, list.keys)) delete this.orders[list.name]; else this.orders[list.name] = keys;
       save(this.orderStorage, this.orders);
-      this.nodes = [...this.querySelectorAll('plan-item')];
       this.updateBar();
     }
     moveByKey(ev) {
@@ -430,12 +712,19 @@
       this.setNote(item.data.key, input ? input.value : '');
       this.update();
     }
+    countLanes() {
+      if (!this.board) return;
+      Object.keys(this.lanes).forEach((place) => {
+        this.laneCounts[place].textContent = String(itemsOf(this.lanes[place]).filter((i) => !i.classList.contains('twin')).length);
+      });
+    }
     update() {
       this.nodes.forEach((n) => {
         n.show(!!this.ticks[n.data.key]);
         if (n !== this.editing) n.showNote(PlanLogic.pendingNote(n.data.key, n.sent, this.notes));
       });
       this.sections.forEach((s) => s.count());
+      this.countLanes();
       this.updateBar();
     }
     updateBar() {

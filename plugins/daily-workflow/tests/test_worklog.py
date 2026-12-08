@@ -503,6 +503,34 @@ class PlanChecksTest(WorklogTestCase):
         stored = json.loads(path.read_text())
         self.assertTrue(stored["priorities"][0]["done"] and stored["code_review"][0]["done"])
 
+    def test_plan_apply_moves_cards_on_the_board_and_a_tick_clears_the_move(self):
+        a, b = "https://www.notion.so/a", "https://jira.test/PROJ-1"
+        data = {"date": "2026-11-26", "mode": "work",
+                "priorities": [{"title": "Task A", "url": a}, {"title": "Task B", "url": b, "progress": "in_progress"}],
+                "meetings": [{"start": "10:00", "title": "Sync", "agenda": ["Point"]}]}
+        path = self.write_plan(data)
+        lines = "\n".join([
+            "/daily-workflow:morning apply plans/2026-11-26.json",
+            json.dumps({"key": f"priorities|{a}", "label": "Task A", "progress": "waiting", "waiting_for": " agent run "}),
+            json.dumps({"key": f"priorities|{b}", "label": "Task B", "done": True}),
+            json.dumps({"key": "agenda|10:00 Sync|Point", "label": "Point", "progress": "waiting"}),
+        ])
+        result = json.loads(self.run_cli("plan-apply", "plans/2026-11-26.json", stdin=lines).stdout)
+        self.assertEqual(result["progress"], [{"key": f"priorities|{a}", "label": "Task A", "progress": "waiting",
+                                               "waiting_for": "agent run"}])
+        stored = json.loads(path.read_text())
+        self.assertEqual((stored["priorities"][0]["progress"], stored["priorities"][0]["waiting_for"]), ("waiting", "agent run"))
+        self.assertTrue(stored["priorities"][1]["done"])
+        self.assertNotIn("progress", stored["priorities"][1])
+        page = path.with_suffix(".html").read_text()
+        self.assertIn(f'key="priorities|{a}" label="Task A" url="{a}" progress="waiting" waiting-for="agent run">', page)
+        back = "\n".join(["/daily-workflow:morning apply plans/2026-11-26.json",
+                          json.dumps({"key": f"priorities|{a}", "label": "Task A", "progress": ""})])
+        self.run_cli("plan-apply", "plans/2026-11-26.json", stdin=back)
+        stored = json.loads(path.read_text())
+        self.assertNotIn("progress", stored["priorities"][0])
+        self.assertNotIn("waiting_for", stored["priorities"][0])
+
     def test_plan_apply_stores_notes_and_plan_result_stores_what_became_of_them(self):
         path = self.write_plan(self.plan_data())
         lines = "\n".join([
