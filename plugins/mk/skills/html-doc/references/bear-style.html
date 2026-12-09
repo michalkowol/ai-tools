@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
+    <title>Style reference</title>
+</head>
+<style>
+    html,body,div,span,h1,h2,h3,h4,h5,h6,p,blockquote,pre,a,code,em,img,strong,ol,ul,li,table,tr,th,td,article,aside,footer,header,nav,section{margin:0;padding:0;border:0;font:inherit;font-size:100%;vertical-align:baseline}
+    html{line-height:1}
+    ol,ul{list-style:none}
+    *{box-sizing:border-box}
+
+    html{font-size:14px;line-height:1.6em;-webkit-text-size-adjust:100%}
+    body{background:#fcfcfc;color:#545454;text-rendering:optimizeLegibility;font-family:'Inter',system-ui,-apple-system,sans-serif;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}
+
+    a{color:#de4c4f;text-decoration:none}
+
+    h1,h2,h3{font-family:'Inter',system-ui,-apple-system,sans-serif;color:#333;font-weight:600}
+    h1{font-size:1.6em;line-height:1.3em;margin-bottom:.78571em}
+    h2{font-size:1.3em;line-height:1.2em;margin-bottom:.62857em}
+    h3{font-size:1.15em;line-height:1.2em;margin-bottom:.47143em}
+    p{margin-bottom:1em}
+
+    b,strong{font-weight:700;color:#333}
+    i,em{font-style:italic}
+
+    hr{height:1px;border:0;background-color:#dedede;margin:1.5em auto}
+
+    code{font-family:'JetBrains Mono','Menlo','Consolas','Monaco',monospace}
+
+    ul li{text-indent:-0.35em}
+    ul li:before{content:"•";color:#e06e73;display:inline-block;margin-right:0.3em}
+    ol{counter-reset:ol_counter}
+    ol li{text-indent:-1.45em}
+    ol li:before{content:counter(ol_counter) ".";counter-increment:ol_counter;color:#e06e73;text-align:right;display:inline-block;min-width:1em;margin-right:0.5em}
+
+    blockquote{display:block;margin-left:-1em;padding-left:0.8em;border-left:0.2em solid #e06e73;color:#333}
+
+    u{text-decoration:none;background-image:linear-gradient(to bottom, rgba(0,0,0,0) 50%,#e06e73 50%);background-repeat:repeat-x;background-size:2px 2px;background-position:0 1.05em}
+    s{color:#878787}
+    mark{color:inherit;display:inline;padding:0.1em 0.4em;background-color:#fcffc0}
+
+    .code-inline{display:inline;background:#fff;border:solid 1px #dedede;padding:0.15em 0.45em;font-size:0.9em}
+    .code-multiline{display:block;background:#fff;border:solid 1px #dedede;padding:0.8em 1em;font-size:0.9em;overflow-x:auto;white-space:pre;margin-bottom:1em}
+
+    .hashtag{display:inline-block;color:#fff;background:#b8bfc2;padding:0 .5em;border-radius:1em;font-size:.9em}
+
+    .note-wrapper{max-width:60em;margin:0 auto;padding:1.57143em 3.14286em}
+
+    .eyebrow{font-size:.78em;letter-spacing:.08em;text-transform:uppercase;color:#878787;margin-bottom:.4em}
+
+    .swatch-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(15em,1fr));gap:.9em;margin-bottom:1.5em}
+    .swatch{display:flex;align-items:center;gap:.7em}
+    .swatch .chip{width:2.4em;height:2.4em;border:1px solid #dedede;flex-shrink:0}
+    .swatch .meta{font-family:'JetBrains Mono','Menlo','Consolas','Monaco',monospace;font-size:.85em;color:#545454;line-height:1.3}
+    .swatch .meta b{display:block;font-family:'Inter',system-ui,-apple-system,sans-serif;color:#333;font-weight:600;font-size:.95em;margin-bottom:.1em}
+
+    table.spec{width:100%;border-collapse:collapse;margin-bottom:1em}
+    table.spec th{font-weight:600;color:#333;border-bottom:2px solid #dedede;padding:.55em .6em;font-size:.95em;text-align:left}
+    table.spec td{padding:.5em .6em;border-bottom:1px solid #ededed;vertical-align:top}
+    table.spec td.mono{font-family:'JetBrains Mono','Menlo','Consolas','Monaco',monospace;font-size:.9em;color:#545454;white-space:nowrap}
+
+    .btn{font:inherit;font-weight:600;padding:.55em 1.2em;border:0;background:#de4c4f;color:#fff;cursor:pointer}
+    .btn:hover{background:#c43a3d}
+    .btn.secondary{background:#fff;color:#333;border:1px solid #dedede}
+    .btn.secondary:hover{background:#fafafa}
+
+    input.field{font:inherit;padding:.45em .6em;border:1px solid #dedede;background:#fff;color:#545454;width:100%}
+    input.field:focus{outline:none;border-color:#de4c4f}
+
+    .row{display:flex;gap:.6em;align-items:center;flex-wrap:wrap;margin-bottom:1em}
+</style>
+<body>
+
+<!--
+  This file is a style reference. It documents the palette, typography and
+  a handful of small primitives in the Bear-note aesthetic. It is
+  intentionally not a layout template — there is no required structure
+  (no fixed header, no specific content order). Compose pages however the
+  content demands.
+-->
+
+<div class="note-wrapper">
+
+    <p class="eyebrow">Style reference</p>
+    <h1>Palette, type and a few primitives</h1>
+    <p>
+        Paper-like background, a single warm red accent, classic note-app
+        bullets. Use these tokens to keep things visually consistent —
+        nothing here prescribes a page layout.
+    </p>
+
+    <hr>
+
+    <h2>Palette</h2>
+    <div class="swatch-grid">
+        <div class="swatch"><div class="chip" style="background:#fcfcfc"></div><div class="meta"><b>Paper</b>#fcfcfc · page bg</div></div>
+        <div class="swatch"><div class="chip" style="background:#ffffff"></div><div class="meta"><b>White</b>#ffffff · surface, code bg</div></div>
+        <div class="swatch"><div class="chip" style="background:#ededed"></div><div class="meta"><b>Hairline</b>#ededed · row dividers</div></div>
+        <div class="swatch"><div class="chip" style="background:#dedede"></div><div class="meta"><b>Border</b>#dedede · borders, rules</div></div>
+        <div class="swatch"><div class="chip" style="background:#b8bfc2"></div><div class="meta"><b>Slate</b>#b8bfc2 · hashtag bg</div></div>
+        <div class="swatch"><div class="chip" style="background:#878787"></div><div class="meta"><b>Muted</b>#878787 · secondary text</div></div>
+        <div class="swatch"><div class="chip" style="background:#545454"></div><div class="meta"><b>Body</b>#545454 · body text</div></div>
+        <div class="swatch"><div class="chip" style="background:#333333"></div><div class="meta"><b>Ink</b>#333 · headings, strong</div></div>
+        <div class="swatch"><div class="chip" style="background:#de4c4f"></div><div class="meta"><b>Red</b>#de4c4f · links, primary</div></div>
+        <div class="swatch"><div class="chip" style="background:#c43a3d"></div><div class="meta"><b>Red dark</b>#c43a3d · primary hover</div></div>
+        <div class="swatch"><div class="chip" style="background:#e06e73"></div><div class="meta"><b>Coral</b>#e06e73 · bullets, underline, quote</div></div>
+        <div class="swatch"><div class="chip" style="background:#fcffc0"></div><div class="meta"><b>Highlight</b>#fcffc0 · &lt;mark&gt;</div></div>
+        <div class="swatch"><div class="chip" style="background:#0da35e"></div><div class="meta"><b>Green</b>#0da35e · address underline</div></div>
+    </div>
+
+    <hr>
+
+    <h2>Typography</h2>
+
+    <p class="eyebrow">Sans — Inter</p>
+    <h1>A long-form heading</h1>
+    <h2>A section heading</h2>
+    <h3>A subsection heading</h3>
+    <p>
+        Body copy uses Inter at 14px / 1.6 line height. Default color is a
+        soft <strong>ink #545454</strong> against a paper background, which
+        feels closer to print than to UI.
+    </p>
+
+    <p class="eyebrow">Mono — JetBrains Mono</p>
+    <p>Inline like <span class="code-inline">paginate(rows, after)</span> or as a block:</p>
+    <pre class="code-multiline"><code>function paginate(rows, after) {
+  return rows.filter(r =&gt; r.id &lt; after);
+}</code></pre>
+
+    <p class="eyebrow">Inline marks</p>
+    <p>
+        Emphasis with <em>italic</em> and <strong>bold</strong>,
+        a <u>red underline</u> for soft emphasis,
+        <s>strikethrough</s> for removed text,
+        a <mark>yellow highlight</mark> for a single phrase,
+        and a <span class="hashtag">#tag</span> pill for taxonomy.
+    </p>
+
+    <hr>
+
+    <h2>Lists & quotes</h2>
+
+    <h3>Bulleted</h3>
+    <ul>
+        <li>Coral round bullet, slight negative text-indent</li>
+        <li>Tight vertical rhythm — designed for notes, not marketing</li>
+        <li>Nests one level deep without changing markers</li>
+    </ul>
+
+    <h3>Numbered</h3>
+    <ol>
+        <li>Counter renders in coral, right-aligned</li>
+        <li>Numbers sit in the gutter, not the text column</li>
+        <li>Reads like a hand-written outline</li>
+    </ol>
+
+    <h3>Quote</h3>
+    <blockquote>
+        Block quotes hang on a coral rule. Useful when a single sentence
+        should stand apart from the surrounding note.
+    </blockquote>
+
+    <hr>
+
+    <h2>Small primitives</h2>
+
+    <div class="row">
+        <button class="btn">Primary</button>
+        <button class="btn secondary">Secondary</button>
+        <span class="hashtag">#draft</span>
+    </div>
+
+    <p class="eyebrow">Input</p>
+    <div class="row">
+        <input class="field" type="text" placeholder="Search notes…">
+    </div>
+
+    <table class="spec">
+        <thead>
+            <tr><th>Token</th><th>Value</th><th>Use</th></tr>
+        </thead>
+        <tbody>
+            <tr><td class="mono">red</td><td class="mono">#de4c4f</td><td>Links, primary button, focused border</td></tr>
+            <tr><td class="mono">coral</td><td class="mono">#e06e73</td><td>List bullets, ordered counters, quote rule, underline</td></tr>
+            <tr><td class="mono">ink</td><td class="mono">#333333</td><td>Headings, strong text, table headers</td></tr>
+            <tr><td class="mono">body</td><td class="mono">#545454</td><td>Default paragraph color</td></tr>
+            <tr><td class="mono">muted</td><td class="mono">#878787</td><td>Strikethrough, captions, eyebrows</td></tr>
+            <tr><td class="mono">paper</td><td class="mono">#fcfcfc</td><td>Page background</td></tr>
+        </tbody>
+    </table>
+
+    <hr>
+
+    <p class="eyebrow">Note</p>
+    <p style="color:#878787">
+        This file is a reference, not a template. Lift the tokens and
+        primitives, but build the page structure the content asks for.
+    </p>
+
+</div>
+</body>
+</html>

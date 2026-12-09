@@ -1,0 +1,389 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Style reference</title>
+  <style>
+    :root {
+      --ivory:    #FAF9F5;
+      --slate:    #141413;
+      --clay:     #D97757;
+      --oat:      #E3DACC;
+      --olive:    #788C5D;
+      --gray-150: #F0EEE6;
+      --gray-300: #D1CFC5;
+      --gray-500: #87867F;
+      --gray-700: #3D3D3A;
+      --white:    #FFFFFF;
+
+      --serif: ui-serif, Georgia, 'Times New Roman', serif;
+      --sans:  system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+      --mono:  ui-monospace, 'SF Mono', Menlo, Monaco, monospace;
+    }
+
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    body {
+      font-family: var(--sans);
+      background: var(--ivory);
+      color: var(--gray-700);
+      line-height: 1.55;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    a { color: var(--clay); }
+
+    code {
+      font-family: var(--mono);
+      font-size: 0.92em;
+      background: var(--gray-150);
+      padding: 1px 6px;
+      border-radius: 4px;
+    }
+
+    h1, h2, h3 {
+      font-family: var(--serif);
+      font-weight: 500;
+      color: var(--slate);
+      letter-spacing: -0.01em;
+    }
+
+    h1 { font-size: 38px; line-height: 1.15; }
+    h2 { font-size: 24px; line-height: 1.2; }
+    h3 { font-size: 18px; line-height: 1.3; }
+
+    p { font-size: 15px; }
+
+    .eyebrow {
+      font-size: 12px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--gray-500);
+    }
+
+    blockquote {
+      border-left: 4px solid var(--clay);
+      padding: 8px 0 8px 18px;
+      color: var(--gray-700);
+      font-family: var(--serif);
+      font-size: 17px;
+      line-height: 1.5;
+    }
+
+    hr {
+      border: 0;
+      border-top: 1.5px solid var(--gray-300);
+    }
+
+    .swatch {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .swatch .chip {
+      width: 44px;
+      height: 44px;
+      border-radius: 10px;
+      border: 1.5px solid var(--gray-300);
+      flex-shrink: 0;
+    }
+
+    .swatch .meta {
+      font-family: var(--mono);
+      font-size: 12.5px;
+      color: var(--gray-700);
+    }
+
+    .swatch .meta strong {
+      display: block;
+      font-family: var(--sans);
+      font-size: 14px;
+      color: var(--slate);
+      margin-bottom: 2px;
+    }
+
+    .code-block {
+      background: var(--slate);
+      border-radius: 12px;
+      padding: 18px 20px;
+      overflow-x: auto;
+    }
+
+    .code-block pre {
+      font-family: var(--mono);
+      font-size: 12.5px;
+      line-height: 1.65;
+      color: #E8E6DE;
+      white-space: pre;
+    }
+
+    .code-block .kw  { color: var(--clay); }
+    .code-block .str { color: var(--olive); }
+    .code-block .cm  { color: var(--gray-500); }
+    .code-block .fn  { color: #C9B98A; }
+
+    .pill {
+      display: inline-block;
+      font-family: var(--mono);
+      font-size: 11.5px;
+      background: var(--gray-150);
+      border: 1.5px solid var(--gray-300);
+      color: var(--gray-700);
+      padding: 4px 10px;
+      border-radius: 999px;
+    }
+
+    .tag {
+      display: inline-block;
+      font-family: var(--mono);
+      font-size: 11px;
+      background: var(--oat);
+      color: var(--slate);
+      padding: 2px 8px;
+      border-radius: 6px;
+    }
+
+    button.btn {
+      font-family: var(--sans);
+      font-size: 14px;
+      padding: 9px 16px;
+      border-radius: 10px;
+      border: 1.5px solid var(--gray-300);
+      background: var(--white);
+      color: var(--slate);
+      cursor: pointer;
+    }
+
+    button.btn.primary {
+      background: var(--slate);
+      border-color: var(--slate);
+      color: var(--ivory);
+    }
+
+    button.btn.accent {
+      background: var(--clay);
+      border-color: var(--clay);
+      color: var(--ivory);
+    }
+
+    input.field {
+      font-family: var(--sans);
+      font-size: 14px;
+      padding: 9px 12px;
+      border-radius: 10px;
+      border: 1.5px solid var(--gray-300);
+      background: var(--white);
+      color: var(--slate);
+      width: 100%;
+    }
+
+    input.field:focus {
+      outline: none;
+      border-color: var(--slate);
+    }
+
+    table.spec {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 14px;
+    }
+
+    table.spec th, table.spec td {
+      text-align: left;
+      padding: 10px 14px;
+      border-bottom: 1.5px solid var(--gray-300);
+    }
+
+    table.spec th {
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--gray-500);
+      font-weight: 600;
+    }
+
+    table.spec td.mono {
+      font-family: var(--mono);
+      font-size: 13px;
+    }
+  </style>
+</head>
+<body>
+
+  <!--
+    This file is a style reference. It documents the palette, typography and
+    a handful of small UI primitives. It is intentionally not a layout
+    template — there is no required structure (no cards, no prompt-on-top,
+    no three-column grid). Compose pages however the content demands.
+  -->
+
+  <section style="padding: 56px 32px 32px;">
+    <div style="max-width: 760px; margin: 0 auto;">
+      <div class="eyebrow" style="margin-bottom: 12px;">Style reference</div>
+      <h1 style="margin-bottom: 16px;">Palette, type and a few primitives</h1>
+      <p style="color: var(--gray-700); max-width: 60ch;">
+        Use these tokens to keep things visually consistent. Nothing here
+        prescribes a page layout — the same palette works equally well for a
+        long-form article, a settings screen, a dashboard, or a single
+        focused form.
+      </p>
+    </div>
+  </section>
+
+  <section style="padding: 24px 32px;">
+    <div style="max-width: 1100px; margin: 0 auto;">
+      <h2 style="margin-bottom: 18px;">Palette</h2>
+      <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 18px;">
+
+        <div class="swatch">
+          <div class="chip" style="background: var(--ivory);"></div>
+          <div class="meta"><strong>Ivory</strong>#FAF9F5 · page bg</div>
+        </div>
+        <div class="swatch">
+          <div class="chip" style="background: var(--white);"></div>
+          <div class="meta"><strong>White</strong>#FFFFFF · surface</div>
+        </div>
+        <div class="swatch">
+          <div class="chip" style="background: var(--gray-150);"></div>
+          <div class="meta"><strong>Gray 150</strong>#F0EEE6 · subtle fill</div>
+        </div>
+        <div class="swatch">
+          <div class="chip" style="background: var(--gray-300);"></div>
+          <div class="meta"><strong>Gray 300</strong>#D1CFC5 · borders</div>
+        </div>
+        <div class="swatch">
+          <div class="chip" style="background: var(--gray-500);"></div>
+          <div class="meta"><strong>Gray 500</strong>#87867F · muted text</div>
+        </div>
+        <div class="swatch">
+          <div class="chip" style="background: var(--gray-700);"></div>
+          <div class="meta"><strong>Gray 700</strong>#3D3D3A · body text</div>
+        </div>
+        <div class="swatch">
+          <div class="chip" style="background: var(--slate);"></div>
+          <div class="meta"><strong>Slate</strong>#141413 · headings, code bg</div>
+        </div>
+        <div class="swatch">
+          <div class="chip" style="background: var(--clay);"></div>
+          <div class="meta"><strong>Clay</strong>#D97757 · accent</div>
+        </div>
+        <div class="swatch">
+          <div class="chip" style="background: var(--oat);"></div>
+          <div class="meta"><strong>Oat</strong>#E3DACC · soft tag</div>
+        </div>
+        <div class="swatch">
+          <div class="chip" style="background: var(--olive);"></div>
+          <div class="meta"><strong>Olive</strong>#788C5D · positive</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <hr style="margin: 56px 32px;">
+
+  <section style="padding: 24px 32px;">
+    <div style="max-width: 760px; margin: 0 auto;">
+      <h2 style="margin-bottom: 18px;">Typography</h2>
+
+      <div style="margin-bottom: 28px;">
+        <div class="eyebrow" style="margin-bottom: 8px;">Serif — headings & quotes</div>
+        <h1 style="margin-bottom: 6px;">A long-form heading</h1>
+        <h2 style="margin-bottom: 6px;">A section heading</h2>
+        <h3>A subsection heading</h3>
+      </div>
+
+      <div style="margin-bottom: 28px;">
+        <div class="eyebrow" style="margin-bottom: 8px;">Sans — body</div>
+        <p>
+          Body copy uses the system sans stack at 15px with a 1.55 line
+          height. It stays readable in dense paragraphs and pairs well with
+          the serif headings without competing for attention.
+        </p>
+      </div>
+
+      <div style="margin-bottom: 28px;">
+        <div class="eyebrow" style="margin-bottom: 8px;">Mono — code, labels, metadata</div>
+        <p>Inline like <code>encode(after)</code> or as a label / pill.</p>
+      </div>
+
+      <blockquote>
+        Pull quotes lean on the serif face and a clay rule on the left —
+        useful when a single sentence should slow the reader down.
+      </blockquote>
+    </div>
+  </section>
+
+  <hr style="margin: 56px 32px;">
+
+  <section style="padding: 24px 32px;">
+    <div style="max-width: 760px; margin: 0 auto;">
+      <h2 style="margin-bottom: 18px;">Small primitives</h2>
+
+      <div style="display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 24px;">
+        <button class="btn primary">Primary</button>
+        <button class="btn accent">Accent</button>
+        <button class="btn">Secondary</button>
+        <span class="pill">pill · neutral</span>
+        <span class="tag">tag</span>
+      </div>
+
+      <div style="margin-bottom: 24px;">
+        <label class="eyebrow" style="display: block; margin-bottom: 6px;">Input</label>
+        <input class="field" type="text" placeholder="Search orders by id or merchant">
+      </div>
+
+      <div class="code-block" style="margin-bottom: 24px;">
+<pre><span class="cm">// Code blocks: slate background, mono, no chrome.</span>
+<span class="kw">function</span> <span class="fn">paginate</span>(rows, after) {
+  <span class="kw">return</span> rows.<span class="fn">filter</span>(r =&gt; r.id &lt; <span class="str">after</span>);
+}</pre>
+      </div>
+
+      <table class="spec">
+        <thead>
+          <tr>
+            <th>Token</th>
+            <th>Value</th>
+            <th>Use</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="mono">--clay</td>
+            <td class="mono">#D97757</td>
+            <td>Accent: links, primary highlight, callouts</td>
+          </tr>
+          <tr>
+            <td class="mono">--olive</td>
+            <td class="mono">#788C5D</td>
+            <td>Positive signal, success states</td>
+          </tr>
+          <tr>
+            <td class="mono">--oat</td>
+            <td class="mono">#E3DACC</td>
+            <td>Soft tags, gentle emphasis on light bg</td>
+          </tr>
+          <tr>
+            <td class="mono">--slate</td>
+            <td class="mono">#141413</td>
+            <td>Headings, code background, primary button</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section style="padding: 56px 32px 96px;">
+    <div style="max-width: 760px; margin: 0 auto;">
+      <p class="eyebrow" style="margin-bottom: 10px;">Note</p>
+      <p style="color: var(--gray-500);">
+        This file is a reference, not a template. Lift the tokens and
+        primitives, but build the page structure the content asks for.
+      </p>
+    </div>
+  </section>
+
+</body>
+</html>

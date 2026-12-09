@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="html-spec" content="1">
+  <title>mk: a skill that writes an HTML document in the michalkowol/html style</title>
+  <link rel="stylesheet" href="assets/style.css">
+  <script defer src="assets/global-components.js"></script>
+  <script defer src="assets/local-components.js"></script>
+</head>
+<body>
+<main>
+
+  <spec-header date="2026-12-09" status="implemented">
+    <h1>mk: a skill that writes an HTML document in the michalkowol/html style</h1>
+    <p>A new skill in the <code>mk</code> plugin that turns content (a conversation, notes, a file) into one HTML file in the style of the references in the <code>michalkowol/html</code> repo.</p>
+  </spec-header>
+
+  <section id="context">
+    <h2>Context</h2>
+    <p>The <code>michalkowol/html</code> repo holds single-file style references: a palette, typography and a few small primitives. They are references, not layout templates: the tokens and primitives are lifted, the page structure is built for the content. There is no skill that turns any content into an HTML document in this style without copying the CSS by hand.</p>
+  </section>
+
+  <section id="facts">
+    <h2>Facts</h2>
+    <h3>The michalkowol/html repo</h3>
+    <ul>
+      <li>Three files: <code>index-claude-style.html</code> (ivory, clay, olive, serif headings), <code>index-bear-style.html</code> (paper, Inter and JetBrains Mono, red and coral accents), <code>index-simple.html</code> (Bootstrap 4.1 from a CDN). <cite><code>README.md</code> in michalkowol/html</cite></li>
+      <li>README: "Lift the tokens and primitives into your own pages — don't copy the layout." The comment in the files: no required structure, compose the page for the content. <cite><code>README.md</code>, comment in <code>index-claude-style.html</code></cite></li>
+      <li>Claude style: tokens <code>--ivory</code>, <code>--slate</code>, <code>--clay</code>, <code>--oat</code>, <code>--olive</code>, <code>--gray-150/300/500/700</code>, <code>--white</code>, stacks <code>--serif/--sans/--mono</code>; primitives <code>.eyebrow</code>, <code>blockquote</code>, <code>.code-block</code> (with <code>.kw .str .cm .fn</code>), <code>.pill</code>, <code>.tag</code>, <code>button.btn</code> (<code>.primary</code>, <code>.accent</code>), <code>input.field</code>, <code>table.spec</code>; a 760px column. <cite><code>index-claude-style.html</code></cite></li>
+      <li>Bear style: body 14px/1.6, links <code>#de4c4f</code>, coral list bullets, <code>mark</code>, <code>u</code> as a red underline, <code>.hashtag</code>, <code>.code-inline</code>, <code>.code-multiline</code>, <code>.note-wrapper</code> 60em. <cite><code>index-bear-style.html</code></cite></li>
+      <li>Claude style and Bear style have no external dependencies (system fonts or fonts by name); <code>index-simple.html</code> loads Bootstrap, jQuery and Popper from CDNs. <cite>heads of the three files</cite></li>
+    </ul>
+    <h3>The ai-tools repo</h3>
+    <ul>
+      <li>The <code>mk</code> plugin is at version 4.1.0, skills in <code>plugins/mk/skills/&lt;name&gt;/SKILL.md</code>, commands in <code>plugins/mk/commands/</code>. <cite><code>plugins/mk/.claude-plugin/plugin.json</code>, <code>ls plugins/mk</code></cite></li>
+      <li>Every plugin change needs a <code>version</code> bump. <cite><code>README.md</code></cite></li>
+      <li>The same Claude style palette is already in <code>.agents/docs/specs/assets/style.css</code> (html-spec) and in daily-workflow's <code>plan.css</code>. <cite>token table in the html-spec skill, <code>plugins/daily-workflow/scripts/wl/assets/plan.css</code></cite></li>
+      <li>The skills that generate pages (html-spec, morning, html-review) end the answer with an <code>open …</code> command in its own code block. <cite><code>skills/morning/SKILL.md</code>, the html-spec skill</cite></li>
+      <li>The repo is public: no real data in files. <cite><code>AGENTS.md</code></cite></li>
+    </ul>
+  </section>
+
+  <section id="out-of-scope">
+    <h2>Out of scope</h2>
+    <ul>
+      <li>Changes to the <code>michalkowol/html</code> repo.</li>
+      <li>The html-spec components and workflow (questions, decisions, prompt).</li>
+      <li>Export to PDF and publishing the document anywhere.</li>
+    </ul>
+  </section>
+
+  <section id="decisions">
+    <h2>Decision log</h2>
+
+    <spec-decision did="D1" round="1" from="Q1" topic="Skill">
+      <p class="q">What is the skill called?</p>
+      <spec-option value="A" label="html-doc" recommended chosen>Short, says what it produces: <code>/mk:html-doc</code>.</spec-option>
+      <spec-option value="B" label="html-page">Broader, also suggests interactive pages.</spec-option>
+      <spec-option value="C" label="styled-html">Stresses the style more than the document.</spec-option>
+      <p class="why">A short name that says what it produces.</p>
+    </spec-decision>
+
+    <spec-decision did="D2" round="1" from="Q2" topic="Style">
+      <p class="q">Which styles from the repo does the skill support?</p>
+      <spec-option value="A" label="Claude style only" recommended>One style (ivory, clay, olive, serif), the same as in html-spec and the daily-workflow pages. The simplest skill.</spec-option>
+      <spec-option value="B" label="Claude and Bear, selectable">A <code>bear</code> argument switches to the note style (Inter, red accent). Two sets of rules in the skill.</spec-option>
+      <spec-option value="C" label="All three" chosen>Also <code>index-simple.html</code> (Bootstrap from a CDN), which does not work without internet.</spec-option>
+      <p class="why">The skill covers every style in the repo, including the Bootstrap one that needs internet.</p>
+    </spec-decision>
+
+    <spec-decision did="D3" round="1" from="Q3" topic="Style">
+      <p class="q">Which style is the default?</p>
+      <spec-option value="A" label="Claude style" recommended chosen>Consistent with the other tools in the repo.</spec-option>
+      <spec-option value="B" label="Bear style">More note-like, lighter.</spec-option>
+      <p class="why">Without a named style the document is in Claude style, consistent with the other tools in the repo.</p>
+    </spec-decision>
+
+    <spec-decision did="D4" round="1" from="Q4" topic="Style">
+      <p class="q">Where does the skill get the style from?</p>
+      <spec-option value="A" label="A copy of the reference files in the skill" recommended chosen>The files from <code>michalkowol/html</code> sit in the skill directory. Works offline, the version is pinned; a change in the html repo needs a manual copy and a version bump.</spec-option>
+      <spec-option value="B" label="Fetched from GitHub on every use">Always the current style, but needs the network and <code>gh</code>/<code>curl</code> on every call.</spec-option>
+      <spec-option value="C" label="Tokens and rules written into SKILL.md">No files, but the token table and the primitives duplicate the reference and drift easily.</spec-option>
+      <p class="why">Works offline with a pinned version; a change in the html repo is a manual copy and a version bump.</p>
+    </spec-decision>
+
+    <spec-decision did="D5" round="1" from="Q5" topic="Document">
+      <p class="q">What does the output file look like?</p>
+      <spec-option value="A" label="One self-contained file, CSS in &lt;style&gt;" recommended chosen>Opens anywhere (file://, email, attachment), no dependencies. The CSS repeats in every document.</spec-option>
+      <spec-option value="B" label="HTML plus a shared style.css next to it">Less repetition, but the file breaks without the CSS next to it.</spec-option>
+      <p class="why">The file opens anywhere without other files next to it.</p>
+    </spec-decision>
+
+    <spec-decision did="D6" round="1" from="Q6" topic="Document">
+      <p class="q">Where does the skill save the document when the user gives no path?</p>
+      <spec-option value="A" label="~/.ai/docs/YYYY-MM-DD-slug.html" recommended>Outside the repo, so nothing lands in a commit by accident (a repo may be public). One place for all documents.</spec-option>
+      <spec-option value="B" label="The current directory" chosen>The document sits with the project, but is easy to commit.</spec-option>
+      <spec-option value="C" label="Always ask">Nothing lands in the wrong place, but one more question on every use.</spec-option>
+      <p class="why">The document sits with the project it is made in; the risk of committing it is accepted.</p>
+    </spec-decision>
+
+    <spec-decision did="D7" round="1" from="Q7" topic="Document">
+      <p class="q">What is the document made from?</p>
+      <spec-option value="A" label="Any content" recommended chosen>The argument, pasted text, a file (md, txt) or the current conversation: a note, a summary, a report, an explanation. The skill picks the structure for the content.</spec-option>
+      <spec-option value="B" label="File conversion only">Markdown or text to HTML 1:1, without reworking the content.</spec-option>
+      <p class="why">The skill picks the structure for the content: a note, a summary, a report, an explanation.</p>
+    </spec-decision>
+
+    <spec-decision did="D8" round="1" from="Q8" topic="Document">
+      <p class="q">May the document contain JavaScript?</p>
+      <spec-option value="A" label="No, static HTML and CSS only" recommended>Simple, safe to send, prints well.</spec-option>
+      <spec-option value="B" label="Yes, when the content needs it" chosen>E.g. a copy button on code, tabs, collapsible sections. More code to look after.</spec-option>
+      <p class="note">Then use Alpine.js from a CDN.</p>
+      <p class="why">Interaction only where the content needs it, and always through Alpine.js from a CDN instead of custom JS.</p>
+    </spec-decision>
+
+    <spec-decision did="D9" round="1" from="Q9" topic="Document">
+      <p class="q">What language is the document in?</p>
+      <spec-option value="A" label="The language of the request or the content" recommended chosen>A Polish note gives a Polish document, an English one an English document.</spec-option>
+      <spec-option value="B" label="Always English">Consistent with the rest of the repo, but Polish notes have to be translated.</spec-option>
+      <p class="why">The document speaks the language the content was written in.</p>
+    </spec-decision>
+
+    <spec-decision did="D10" round="1" from="Q10" topic="Document">
+      <p class="q">What does the skill do after saving the file?</p>
+      <spec-option value="A" label="Prints the open command in a code block" recommended chosen>As html-spec and daily-workflow do: the session runs in a container, the user opens the file on the host.</spec-option>
+      <spec-option value="B" label="Tries to open the file itself">Handy locally, does not work in a container.</spec-option>
+      <p class="why">The session runs in a container and the file opens on the host, as in html-spec and daily-workflow.</p>
+    </spec-decision>
+
+    <spec-decision did="D11" round="2" from="Q11" topic="Style">
+      <p class="q">How does the user pick the style?</p>
+      <spec-option value="A" label="A word in the argument" recommended chosen><code>/mk:html-doc bear …</code>, <code>/mk:html-doc simple …</code> or the name in a plain sentence ("in bear style"). Without one, Claude style (<a href="#D3">D3</a>).</spec-option>
+      <spec-option value="B" label="The skill picks the style for the content">E.g. a note in Bear, a report in Claude. Less typing, but the result is harder to predict.</spec-option>
+      <p class="why">The style is predictable: named by the user, otherwise Claude style.</p>
+    </spec-decision>
+
+    <spec-decision did="D12" round="2" from="Q12" topic="Style">
+      <p class="q">Which Bootstrap does the simple style use?</p>
+      <spec-option value="A" label="The one from the reference, 4.1.0" recommended>The document looks like the reference; the copy in the skill stays 1:1.</spec-option>
+      <spec-option value="B" label="Bootstrap 5 without jQuery" chosen>The current version, fewer scripts, but differs from the reference.</spec-option>
+      <p class="why">The current Bootstrap without jQuery and Popper as separate scripts; the copy of <code>index-simple.html</code> in the skill differs from the reference only in the Bootstrap tags (<a href="#D4">D4</a>).</p>
+    </spec-decision>
+
+    <spec-decision did="D13" round="2" from="Q13" topic="Document">
+      <p class="q">How does the document load Alpine.js?</p>
+      <spec-option value="A" label="The official alpinejs@3.x.x snippet" recommended>A <code>&lt;script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"&gt;</code> tag. Always the latest 3.x, nothing to maintain.</spec-option>
+      <spec-option value="B" label="A pinned version with SRI" chosen>An exact version and <code>integrity</code>: safe against a change on the CDN, but the version has to be bumped by hand.</spec-option>
+      <p class="why">A CDN change cannot alter a document that was already written; the version is bumped by hand together with the skill.</p>
+    </spec-decision>
+    <spec-decision did="D14" after-implementation="2026-12-09" topic="Document">
+      <p class="q">What is the file called in the current directory, and what if it exists?</p>
+      <p class="choice"><code>&lt;slug&gt;.html</code>, with a short kebab-case English slug. If the file exists and was not written in this session, the skill asks before overwriting it.</p>
+      <p class="why"><a href="#D6">D6</a> set the directory, not the name; asking keeps the skill from overwriting the user's own file.</p>
+    </spec-decision>
+
+    <spec-decision did="D15" after-implementation="2026-12-09" topic="Style">
+      <p class="q">Which CDN and versions are pinned?</p>
+      <p class="choice">jsDelivr with SRI: Bootstrap 5.3.9 (<code>bootstrap.min.css</code> and <code>bootstrap.bundle.min.js</code>, which includes Popper) and Alpine.js 3.17.6. In <code>simple</code> the Bootstrap bundle is included only when a Bootstrap component needs it.</p>
+      <p class="why">The latest releases at implementation time, from one CDN; the hashes were computed from the served files and checked in a browser (<a href="#D12">D12</a>, <a href="#D13">D13</a>).</p>
+    </spec-decision>
+
+    <spec-decision did="D16" after-implementation="2026-12-09" topic="Style">
+      <p class="q">How are the reference copies stored and used?</p>
+      <p class="choice"><code>plugins/mk/skills/html-doc/references/claude-style.html</code>, <code>bear-style.html</code> and <code>simple-style.html</code>. The skill reads the chosen one, lifts the <code>:root</code> tokens and the rules of the primitives the document uses, and leaves out the palette swatches and demo sections. Text from files, pastes or tools is escaped and never copied as markup or scripts.</p>
+      <p class="why">The references are style guides, not templates (Facts); escaping keeps gathered content from injecting markup or scripts into the document.</p>
+    </spec-decision>
+  </section>
+
+  <section id="prompt">
+    <h2>Prompt</h2>
+    <spec-prompt file=".agents/docs/specs/2026-12-09-mk-html-document-skill.html"></spec-prompt>
+  </section>
+
+</main>
+</body>
+</html>
