@@ -30,6 +30,12 @@
       "description": "Code review on an HTML page: side-by-side diff of a PR or of the local branch, LLM findings, your comments and Viewed marks, with a prompt back to the session",
       "source": "./plugins/html-review",
       "category": "productivity"
+    },
+    {
+      "name": "risk-review",
+      "description": "Code review by risk on an HTML page: intent, a risk map with three levels per file, evidence from CI and tests, confirmed findings only and a record of what was read",
+      "source": "./plugins/risk-review",
+      "category": "productivity"
     }
   ]
 }

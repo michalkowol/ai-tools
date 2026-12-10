@@ -1,0 +1,11 @@
+{
+  "name": "risk-review",
+  "version": "0.1.0",
+  "description": "Code review by risk on an HTML page: the intent of the change, a risk map with three levels per file (read line by line, skim, skip), the evidence from CI and tests, a design description with check questions, confirmed findings only and a record of what was read, for a pull request or for the local branch",
+  "author": {
+    "name": "Michał Kowol",
+    "email": "michal.kowol@gmail.com"
+  },
+  "repository": "https://github.com/michalkowol/ai-tools",
+  "license": "MIT"
+}

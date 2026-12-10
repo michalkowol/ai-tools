@@ -10,6 +10,7 @@ Personal slash commands, skills and hooks for Claude Code, packaged as a plugin 
 /plugin install html-spec@michalkowol       # HTML specs, see below
 /plugin install daily-workflow@michalkowol   # optional, see plugins/daily-workflow/README.md
 /plugin install html-review@michalkowol      # optional, see plugins/html-review/README.md
+/plugin install risk-review@michalkowol      # optional, see plugins/risk-review/README.md
 ```
 
 Restart Claude Code (or run `/reload-plugins`) afterwards.
@@ -24,6 +25,7 @@ Push the changes first, the marketplace is fetched from GitHub (not needed when 
 /plugin update html-spec@michalkowol
 /plugin update daily-workflow@michalkowol
 /plugin update html-review@michalkowol
+/plugin update risk-review@michalkowol
 ```
 
 Restart Claude Code (or run `/reload-plugins`) afterwards. Bump `version` in the changed plugin's `.claude-plugin/plugin.json` with every change, otherwise `update` may not see it.
@@ -47,6 +49,10 @@ Work Logger hooks that record work from parallel Claude Code sessions into a loc
 ## Plugin `html-review`
 
 `/html-review:review` renders a code review page for a pull request or for the local changes of a branch: a side-by-side diff, LLM findings, your comments and Viewed marks, with a prompt back to the session. Usage: [plugins/html-review/README.md](plugins/html-review/README.md).
+
+## Plugin `risk-review`
+
+`/risk-review:review` renders a code review page that sorts a change by risk instead of asking you to read every line: the intent of the change and whether the diff does it, a risk map with three levels per file (read line by line, skim, skip), the evidence from CI and tests, a design description with check questions, confirmed findings only and a record of what you read. It works for a pull request and for the local changes of a branch, and is separate from `html-review`. Usage and the rules file: [plugins/risk-review/README.md](plugins/risk-review/README.md).
 
 ## License
 

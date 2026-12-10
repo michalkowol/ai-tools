@@ -1,0 +1,472 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="html-spec" content="1">
+  <title>Code review by risk, intent and evidence instead of reading every line</title>
+  <link rel="stylesheet" href="assets/style.css">
+  <script defer src="assets/global-components.js"></script>
+  <script defer src="assets/local-components.js"></script>
+</head>
+<body>
+<main>
+
+  <spec-header date="2026-12-10" status="implemented">
+    <h1>Code review by risk, intent and evidence instead of reading every line</h1>
+    <p>A new plugin, <code>risk-review</code>, with a review page on which a person reads line by line only what is risky and judges the rest by intent, evidence and the findings of the AI review.</p>
+  </spec-header>
+
+  <section id="context">
+    <h2>Context</h2>
+    <p>The current <code>html-review</code> assumes that a person reads the whole diff: all files are equal and progress is Viewed per file. Most code is written by agents today, so there are more changes than anyone can read line by line. The user thinks code review should no longer mean checking every line.</p>
+    <p>Evidence was gathered before the decisions: articles from the last 3 months, material from Anthropic, OpenAI and Google, and the discussions on Hacker News. The spec settles what review consists of instead, and how the tools in this repo change.</p>
+  </section>
+
+  <section id="analysis">
+    <h2>What the research says</h2>
+    <ul>
+      <li><strong>Agreement:</strong> the bottleneck is review, not writing. A person reading every line does not keep up with agents and is often already a formality: an approval with no comment, on an older commit.</li>
+      <li><strong>The dominant answer:</strong> review by risk. A person reads line by line the changes with a large blast radius; AI and automation check the rest. Even the strongest supporters of "the end of review" keep a person on security, money and critical systems.</li>
+      <li><strong>Where the person's attention goes:</strong> intent (whether to build it and whether the diff does what it was meant to), architecture, tests and evidence, risk, ownership of the outcome.</li>
+      <li><strong>AI first:</strong> the first pass is done by a reviewer independent of the author (another context or model). Precision matters more than the number of findings.</li>
+      <li><strong>Disputes:</strong> whether lighter review hurts quality (company self-reports say no, industry telemetry says yes); whether AI can review AI; where knowledge sharing goes; whether a spec is easier to review than code.</li>
+      <li><strong>Risks:</strong> losing understanding of the code, fatigue and reflexive approval, text in a PR that lowers the risk rating, trust in a "clean" AI result, compliance requirements.</li>
+      <li><strong>Difference between the companies:</strong> Anthropic merges a part of its changes without a person and measures it; OpenAI describes that for one internal product and leaves review and merge to a person in its guides; Google's published standard still says every line.</li>
+    </ul>
+    <table>
+      <thead>
+        <tr><th>Mechanism</th><th>Who describes it</th><th>What stays with the person</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Risk levels with path rules</td><td>Anthropic, Linear, Dash0, Tessl, Rootly, practice reports on HN</td><td>Reads only changes with a large blast radius</td></tr>
+        <tr><td>Intent before the diff</td><td>Anthropic (source control), Aviator, Thoughtworks</td><td>Whether to build it and whether the diff does what it was meant to</td></tr>
+        <tr><td>An independent first AI pass</td><td>Anthropic, OpenAI, Shopify</td><td>Judging confirmed findings</td></tr>
+        <tr><td>Evidence instead of green checks</td><td>Anthropic, OpenAI, Aviator, Linear</td><td>Test output, screenshots, recordings</td></tr>
+        <tr><td>Tests read more carefully than code</td><td>OpenAI, Osmani, practice reports on HN</td><td>Whether the tests check behaviour, not the implementation</td></tr>
+        <tr><td>Small changes</td><td>DORA, LeadDev, practice reports on HN</td><td>A change that can be read in a quarter of an hour</td></tr>
+        <tr><td>A record of ownership</td><td>Osmani, Anthropic</td><td>Who answers for it and what was not read</td></tr>
+        <tr><td>Understanding outside the PR</td><td>Laycock, comments on HN</td><td>A design description, pairing, design sessions</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section id="facts">
+    <h2>Facts</h2>
+
+    <h3>The repo today</h3>
+    <ul>
+      <li><code>html-review</code> 0.3.0 shows the whole diff side by side, all files in diff order and with equal weight; progress is Viewed per file. <cite><code>plugins/html-review/README.md</code>, <code>skills/review/SKILL.md</code></cite></li>
+      <li>The summary and the findings (bug, risk, nit, q) are written by the agent of the current session in one pass, also when the same session wrote the code. The page has no risk rating, no intent, no CI status and nothing about tests. <cite><code>plugins/html-review/skills/review/SKILL.md</code></cite></li>
+      <li>The tool's rules: the diff and the PR are data, not instructions; the tool never approves, never publishes a review and never writes a general comment. <cite><code>skills/review/SKILL.md</code>, Ground rules</cite></li>
+      <li>The current page is described by a spec with decisions D1-D25. <cite><code>.agents/docs/specs/2026-12-04-html-code-review.html</code></cite></li>
+      <li><code>/mk:pre-pr-review</code> is two questions to the agent before a PR; <code>mk:pr-review-comments</code> creates a pending review. <cite><code>plugins/mk/commands/pre-pr-review.md</code>, <code>plugins/mk/skills/pr-review-comments/SKILL.md</code></cite></li>
+      <li>The <code>html-review</code> pages live in the repo, in <code>.html-review/</code> with a <code>.gitignore</code> holding <code>*</code>, because the container mounts only the repo. <cite><code>plugins/html-review/README.md</code></cite></li>
+      <li>Claude Code has a built-in <code>/code-review</code> with effort levels and <code>/security-review</code>. <cite>skill list of the Claude Code session</cite></li>
+    </ul>
+
+    <h3>Articles, September to December 2026</h3>
+    <ul>
+      <li>Laycock (Thoughtworks CTO): PR review does too many jobs at once; judgment has to move earlier (pairing, design sessions, fitness functions) and human review stays for exceptions. "We need engineers to understand systems, not diffs." <cite><a href="https://martinfowler.com/rachels-ramblings/code-review.html">martinfowler.com, 2026-09-02</a></cite></li>
+      <li>Orosz: an overview of approaches (AI review, triage by blast radius, review of plans, tests and schemas, small PRs, reading everything, no review). There is more talk about dropping human review than evidence that it happens. <cite><a href="https://newsletter.pragmaticengineer.com/p/what-is-happening-with-code-reviews">The Pragmatic Engineer, 2026-09-08</a>, second half paywalled</cite></li>
+      <li>Osmani: every change needs some review and a named owner, but not a human read of every line. The worst order is to drop reading before other checks exist. <cite><a href="https://addyo.substack.com/p/the-code-nobody-reads">The Code Nobody Reads, 2026-09-28</a></cite></li>
+      <li>Companies with risk rules: Linear (an agent reviews every PR, the author may self-approve; author-only merges 1-4% → 53%), Dash0 (46% of merges approved automatically, a score, a dry run, protected paths), Tessl (about 75% of PRs without a person, six change types always with a person), Shopify (four gates, two isolated reviewer agents, then an engineer). <cite><a href="https://linear.app/data/code-review">Linear</a>, <a href="https://dash0.com/blog/moving-fast-with-ai-without-losing-control">Dash0, 2026-11-17</a>, <a href="https://tessl.io/blog/75-of-tessls-prs-now-merge-without-human-review">Tessl, 2026-10-16</a>, <a href="https://shopify.engineering/helix">Shopify, 2026-09-21</a>; self-reports</cite></li>
+      <li>Paths that always get a person in these policies: auth and permissions, billing, migrations and non-additive schema changes, CI, deploy and infra configuration, dependencies, public API. <cite><a href="https://rootly.com/blog/when-should-ai-be-allowed-to-approve-a-pull-request">Rootly, 2026-11-17</a>, <a href="https://linear.app/data/code-review">Linear</a>, The Pragmatic Engineer</cite></li>
+      <li>Rootly on 3,661 PRs: 90.5% of approvals had no human comment, 1.1% got a change request, 43.3% of the last approvals were on an older commit. In a back-test the AI reviewer missed three substantive problems that people had raised. <cite><a href="https://rootly.com/blog/when-should-ai-be-allowed-to-approve-a-pull-request">Rootly, 2026-11-17</a></cite></li>
+      <li>LeadDev survey (n=377): 82% manually review most AI code, 26% fully understand the AI code they review, 45% name review as the biggest bottleneck, 14% have consistent review standards. <cite><a href="https://leaddev.com/wp-content/uploads/2026/11/FINALL-AI-Code-Review-Report-2026.pdf">LeadDev AI Code Review Report 2026</a>, sponsored by CodeRabbit</cite></li>
+      <li>Faros telemetry (22,000 developers): merges without review +76.3%, PR size +71.8%, monthly incidents +125.4%, incidents per PR +14.5%. <cite><a href="https://www.faros.ai/blog/ai-speed-trap-takeaways">Faros, 2026-09-18</a>, summary of the report</cite></li>
+      <li>incident.io: the share of PRs with no human reviewer 12% → 43%, incidents per 1,000 PRs -60%, the total number of incidents rose. <cite><a href="https://newsletter.pragmaticengineer.com/p/the-pulse-details-of-incidentios">The Pragmatic Engineer, 2026-11-12</a>, company self-report</cite></li>
+      <li>Jain (Aviator) at QCon SF: six layers instead of line reading, 11,000 review comments turned into 64 invariants with owners. He admitted that his earlier essay on reviewing intent ignored human judgment. Mugrage: a spec is often harder to review than code. <cite><a href="https://infoq.com/news/2026/11/qcon-sf-26-kill-code-review">InfoQ, 2026-11-26</a>, <a href="https://www.thoughtworks.com/insights/blog/agile-engineering-practices/where-does-the-rigor-go">Thoughtworks, 2026-02-20</a></cite></li>
+      <li>Voices for reading: review transfers knowledge and ownership of the code, not only catches defects; approving unread code destroys both. Cognitive debt grows unnoticed behind working code and green tests. <cite><a href="https://getdx.com/blog/what-are-code-reviews-even-for/">DX, 2026-08-05</a>, <a href="https://hauleth.dev/post/review-requires-reading/">Niemier, 2026-06-04</a>, <a href="https://arxiv.org/abs/2610.37888">arXiv 2610.37888</a> (abstract)</cite></li>
+    </ul>
+
+    <h3>Anthropic</h3>
+    <ul>
+      <li>The Claude Code team: seven layers, human approval by risk (0, 1 or 2 people). "We didn't remove review. But we did move most of the reading to machines". Sensitive paths and CI files always get a person; an agent's approval never counts as a person's. <cite><a href="https://claude.dev/blog/solving-code-review-at-anthropic/">How the Claude Code team does code review, 2026-10-15</a></cite></li>
+      <li>What stays with the person: whether to build it at all, risky code (billing, auto-updater, CI), architecture that sets a pattern, reading the evidence (test output, screenshots, reviewer findings) and ownership of the outcome. <cite><a href="https://claude.dev/blog/solving-code-review-at-anthropic/">ibid.</a></cite></li>
+      <li>In early November 96% of changes landed with one person or none, about a third with no human review; reverts per 1,000 changes 4.9 → 1.6 with seven times as many changes. <cite><a href="https://claude.dev/blog/our-prs-doubled-every-45-days/">Our PRs doubled every 45 days, 2026-12-08</a>, self-report</cite></li>
+      <li>Verification by running the change; checks cannot be modified by the change they judge. <code>REVIEW.md</code> is read from the base branch, never from the PR. <cite><a href="https://claude.dev/blog/how-the-claude-code-team-thinks-about-verification/">verification, 2026-11-16</a>, <a href="https://code.claude.com/docs/en/code-review">Code Review docs</a></cite></li>
+      <li>The source control team still reviews every change, but examines its intent instead of reading every line. <cite><a href="https://www.anthropic.com/engineering/redesigning-source-control">Redesigning source control, 2026-10-13</a></cite></li>
+      <li>Cautions: there are no circuit breakers yet that tighten approval when reverts rise; a review with no findings does not mean the code is correct; text in a PR can sway the review and lower what the PR needs; an author agent and a reviewer agent can loop (one PR went through over 50 rounds, hence a cap of three). <cite><a href="https://claude.dev/blog/solving-code-review-at-anthropic/">code review</a>, <a href="https://claude.dev/blog/the-work-after-you-open-a-pr/">shipping guide, 2026-11-24</a></cite></li>
+      <li>The product is more careful than the internal practice: Code Review "won't approve PRs", and automatic approvals (beta) are recommended to start in observe mode. <cite><a href="https://claude.com/resources/articles/code-review">Bringing Code Review to Claude Code</a>, <a href="https://claude.com/resources/articles/introducing-claude-ship">Introducing Claude Ship, 2026-11-23</a></cite></li>
+    </ul>
+
+    <h3>OpenAI</h3>
+    <ul>
+      <li>The guide: an engineer delegates the first review to an agent but owns the final review and the merge; that means "reading and understanding the implications of the change". Tests written by the model have to be reviewed thoroughly. <cite><a href="https://learn.chatgpt.com/guides/build-ai-native-engineering-team">Building an AI-Native Engineering Team</a>, undated</cite></li>
+      <li>One internal product with no hand-written code: "Humans may review pull requests, but aren’t required to." The authors state that the approach should not be assumed to generalize without similar investment. <cite><a href="https://openai.com/index/harness-engineering/">Harness engineering, 2026-02-11</a></cite></li>
+      <li>Codex reviews 100% of PRs at OpenAI and reports only P0 and P1 (precision over the number of findings). "Over reliance is a serious risk"; the reviewer and the generator are the same model. <cite><a href="https://learn.chatgpt.com/guides/best-practices">best practices</a>, <a href="https://openai.com/safety-alignment/scaling-code-verification/">A Practical Approach to Verifying Code at Scale, 2025-12-01</a></cite></li>
+      <li>In production teams a separate Codex session tries to disprove a diagnosis or a fix, the person gets a packet with evidence (also video), and an engineer reviews and merges. <cite><a href="https://openai.com/index/how-openai-performance-factory-keeps-chatgpt-fast/">Performance Factory, 2026-11-19</a>, <a href="https://openai.com/index/open-source-codex-orchestration-symphony/">Symphony, 2026-04-27</a></cite></li>
+    </ul>
+
+    <h3>Google</h3>
+    <ul>
+      <li>The published standard, from before agents: "In the general case, look at every line of code that you have been assigned to review." <cite><a href="https://google.github.io/eng-practices/review/reviewer/looking-for.html">eng-practices</a>, last commit 2024-09-19</cite></li>
+      <li>75% of new code at Google is generated by AI and "approved by engineers". No first-party description of how that review works across the company was found. <cite><a href="https://blog.google/innovation-and-ai/infrastructure-and-cloud/google-cloud/cloud-next-2026-sundar-pichai/">Pichai, Cloud Next, 2026-04-22</a></cite></li>
+      <li>One Google Cloud team: the bottleneck moved to review; they stopped nitpicking style in disposable agent-written code and focused on architecture; a conditional LGTM that depends on tests; a warning against clicking Approve reflexively. <cite><a href="https://cloud.google.com/transform/when-ai-writes-the-code-who-reviews-it-cto-google-cloud">When AI writes the code, who reviews it?, 2026-04-29</a></cite></li>
+      <li>DORA: a "verification tax"; one approval process for all changes is inefficient; more AI adoption came with faster review (+3.1%) and lower delivery stability (-7.2%). <cite><a href="https://dora.dev/insights/balancing-ai-tensions/">Balancing AI tensions, 2026-03-10</a>, <a href="https://dora.dev/capabilities/streamlining-change-approval/">Streamlining change approval</a>, <a href="https://cloud.google.com/blog/products/devops-sre/announcing-the-2024-dora-report">2024 DORA report</a></cite></li>
+      <li>Security fixes: an agent writes the patch and checks it in a sandbox, people review and merge. <cite><a href="https://cloud.google.com/transform/how-google-does-it-using-agents-help-find-track-and-fix-vulnerabilities">How Google Does It, 2026-10-27</a></cite></li>
+    </ul>
+
+    <h3>Hacker News, September to December 2026</h3>
+    <ul>
+      <li>31 threads were read. The largest: an Ask HN about shipping AI code one does not understand (630 points, 767 comments), review in the Claude Code team (488/481), "if you stop writing code, you also get worse at reviewing it" (408/187), the Harvard study (334/471). <cite><a href="https://news.ycombinator.com/item?id=50151036">50151036</a>, <a href="https://news.ycombinator.com/item?id=50122951">50122951</a>, <a href="https://news.ycombinator.com/item?id=50573886">50573886</a>, <a href="https://news.ycombinator.com/item?id=50538303">50538303</a></cite></li>
+      <li>The split is not binary. The largest group is in the middle: read less, but by risk, and move human judgment to design and tests. Vendor posts draw the most opposition: in the thread about Anthropic about 24 of the 28 top-ranked comments were critical. <cite>analysis of threads <a href="https://news.ycombinator.com/item?id=50151036">50151036</a>, <a href="https://news.ycombinator.com/item?id=50122951">50122951</a>, <a href="https://news.ycombinator.com/item?id=50538303">50538303</a></cite></li>
+      <li>Arguments for moving away from every line: reading does not scale with what agents produce; people were never good at catching bugs line by line and models do it better; the measure is conformance to the specification. <cite><a href="https://news.ycombinator.com/item?id=50538303">50538303</a>, <a href="https://news.ycombinator.com/item?id=49857281">49857281</a></cite></li>
+      <li>Arguments against: tests do not catch unintended behaviour an agent added, and an agent's tests are often tautological; review keeps a shared understanding of the code and accountability; a SOC 2 auditor required review by a person; some people went back to manual review. <cite><a href="https://news.ycombinator.com/item?id=50059523">50059523</a>, <a href="https://news.ycombinator.com/item?id=50122951">50122951</a>, <a href="https://news.ycombinator.com/item?id=50151036">50151036</a></cite></li>
+      <li>Practices reported from work: a "needs a person" tag by path (about half of the PRs), review only of breaking changes, migrations and billing, small changes ("a diff that cannot be read in 10 minutes goes back"), cross-review by two models, writing critical areas by hand, review of a working demo instead of the code. <cite><a href="https://news.ycombinator.com/item?id=50151036">50151036</a>, <a href="https://news.ycombinator.com/item?id=50780860">50780860</a>, <a href="https://news.ycombinator.com/item?id=50538303">50538303</a>; unverified self-reports</cite></li>
+      <li>Open source: bans on AI contributions (QGIS, Pop!_OS, MicroZig, a directory of 30 projects) justified by reviewer capacity. In Torvalds's first LLM-assisted patch series the human review found a race condition. <cite><a href="https://news.ycombinator.com/item?id=50054751">50054751</a>, <a href="https://news.ycombinator.com/item?id=50451102">50451102</a>, <a href="https://news.ycombinator.com/item?id=50090842">50090842</a></cite></li>
+      <li>The Harvard and Jellyfish study (718 firms, a working paper): lines of code +30%, PRs +23%, review takes 49% longer, no measurable rise in closed tasks. <cite>the article from thread <a href="https://news.ycombinator.com/item?id=50538303">50538303</a>; the paper itself was not read</cite></li>
+    </ul>
+
+    <h3>Limits of the evidence</h3>
+    <ul>
+      <li>No controlled study was found that compares defects in agent-written code with and without a human reading the lines. Company data are "before and after" self-reports with no control, overlapping with model upgrades; some come from vendors describing their own product. <cite>three research reports, session of 2026-12-10</cite></li>
+      <li>Three sub-agents collected and read the sources. 14 key quotes were checked a second time in the fetched copies of the pages and all matched; the rest were not re-checked. <cite>session of 2026-12-10</cite></li>
+    </ul>
+  </section>
+
+  <section id="rules-file">
+    <h2>Rules file</h2>
+    <p>The example the user saw when choosing the format (<a href="#D28">D28</a>): <code>.agents/review-rules.toml</code>. Levels: <code>read</code> ("Read line by line"), <code>skim</code> ("Skim"), <code>skip</code> ("Skip"). Only <code>paths</code> and <code>level</code> decide the level (<a href="#D4">D4</a>).</p>
+    <pre><code>split_above = 400   # changed lines in "read" before the page proposes a split
+
+[[rule]]
+name   = "auth"
+level  = "read"
+paths  = ["**/auth/**", "**/security/**"]
+reason = "A mistake here lets the wrong user in."
+
+[[rule]]
+name   = "generated"
+level  = "skip"
+paths  = ["**/generated/**", "*.lock"]
+reason = "Generated, not written by hand."</code></pre>
+  </section>
+
+  <section id="out-of-scope">
+    <h2>Out of scope</h2>
+    <ul>
+      <li>Automatic approval and merging of PRs: the tool still approves nothing.</li>
+      <li>Organisation policy: branch protection, required approvals, rules for the whole team in GitHub.</li>
+      <li>Review skills from other repos and plugins.</li>
+      <li>Changes to the current <code>review</code> skill and its page (<a href="#D1">D1</a>).</li>
+      <li>Running the tests or the code of the change by the agent (<a href="#D9">D9</a>).</li>
+      <li>Sub-agents as reviewers (<a href="#D10">D10</a>).</li>
+      <li>A user-level rules file (<a href="#D28">D28</a>).</li>
+    </ul>
+  </section>
+
+  <section id="decisions">
+    <h2>Decision log</h2>
+
+    <spec-decision did="D1" round="1" from="Q1" topic="Scope">
+      <p class="q">What do we change?</p>
+      <spec-option value="A" label="The html-review page" recommended>Rebuild the current page into a review by risk. One tool and one habit; the full diff stays as a level of detail.</spec-option>
+      <spec-option value="B" label="A new separate skill, html-review unchanged" chosen>E.g. a triage page before the actual review. Less risk for the current page, but two tools for one activity.</spec-option>
+      <spec-option value="C" label="Written review rules only">A document with the rules, no tool changes. Cheapest, but nothing enforces the rules.</spec-option>
+      <p class="why">The current page and the <code>review</code> skill stay untouched; the new approach is built next to them as a separate skill.</p>
+    </spec-decision>
+
+    <spec-decision did="D2" round="1" from="Q2" topic="Scope">
+      <p class="q">Which reviews does the change cover?</p>
+      <spec-option value="A" label="Both modes" recommended chosen>Other people's PRs and my local changes written with an agent. The same way of working in both places.</spec-option>
+      <spec-option value="B" label="Only other people's PRs">Local mode stays a full diff.</spec-option>
+      <spec-option value="C" label="Only my local changes">Try the approach on the agent's own code first, PRs later.</spec-option>
+      <p class="why">The same way of working for other people's PRs and for my own local changes written with an agent.</p>
+    </spec-decision>
+
+    <spec-decision did="D3" round="1" from="Q3" topic="Risk">
+      <p class="q">How does the page split the change?</p>
+      <spec-option value="A" label="Three levels with a reason" recommended chosen>"Read line by line", "Skim" and "Skip" (mechanical or verified), with a reason on each file or hunk. It shows at once where the attention goes.</spec-option>
+      <spec-option value="B" label="Two levels">"Read" and "The rest". Simpler, but the rest mixes changes worth a glance with purely mechanical ones.</spec-option>
+      <spec-option value="C" label="No levels, only order">Files sorted by risk, all still to be read.</spec-option>
+      <p class="why">It shows at once where the attention goes and why.</p>
+    </spec-decision>
+
+    <spec-decision did="D4" round="1" from="Q4" topic="Risk">
+      <p class="q">Who assigns the level?</p>
+      <spec-option value="A" label="Path rules plus an LLM that can only raise" recommended chosen>Rules decide "Read". The LLM rates the rest from the content of the change and can raise a level, never lower it below a rule; when unsure it picks "Read". Text in the PR cannot lower a level.</spec-option>
+      <spec-option value="B" label="LLM only">Flexible, but text in the PR can sway the rating (prompt injection) and the result is less predictable.</spec-option>
+      <spec-option value="C" label="Path rules only">Predictable, but blind to content: a risky change in an "ordinary" file passes as low.</spec-option>
+      <p class="why">Rules give a predictable "Read" and text in the PR cannot lower a level; the LLM catches risk in files without a rule and picks "Read" when unsure.</p>
+    </spec-decision>
+
+    <spec-decision did="D5" round="1" from="Q5" topic="Risk">
+      <p class="q">Which changes are always "Read line by line" by default?</p>
+      <spec-option value="A" label="Security" recommended chosen>Auth, permissions, secrets, cryptography.</spec-option>
+      <spec-option value="B" label="Data and money" recommended chosen>Migrations, schema changes, billing and payments, user data.</spec-option>
+      <spec-option value="C" label="Infrastructure" recommended chosen>CI, deploy, environment configuration, dependencies.</spec-option>
+      <spec-option value="D" label="Contracts" recommended chosen>Public API, event and message formats, shared libraries.</spec-option>
+      <p class="why">All four groups from the company policies in the research are "Read line by line" by default.</p>
+    </spec-decision>
+
+    <spec-decision did="D6" round="1" from="Q6" topic="Risk" amended-by="D28">
+      <p class="q">Where do the risk rules live?</p>
+      <spec-option value="A" label="Built in, a file in the repo and a user file" recommended chosen>Default rules in the plugin, an optional file in the repo (read from the base branch, never from the PR) and a user file that also works in repos where I do not want to add anything.</spec-option>
+      <spec-option value="B" label="User file only">Nothing in the team's repo; rules in <code>~/.ai/</code>. The team does not see them.</spec-option>
+      <spec-option value="C" label="Built-in defaults only">No configuration, but no fit to the repo.</spec-option>
+      <p class="why">Default rules work without configuration, a repo can refine them, and a user file works where I add nothing to the repo. The repo file is read from the base branch, so a PR cannot change its own rules.</p>
+    </spec-decision>
+
+    <spec-decision did="D7" round="1" from="Q7" topic="Intent">
+      <p class="q">What does the page start with?</p>
+      <spec-option value="A" label="Intent and the risk map" recommended chosen>First: what the change is meant to do, whether the diff does it, what goes beyond the scope, the risk map and the evidence. The diff below, in risk order.</spec-option>
+      <spec-option value="B" label="The diff, as today">Intent and risk in a side panel. A smaller change, but the habit of reading everything stays.</spec-option>
+      <p class="why">The review starts with whether the change does what it was meant to; the diff is below, in risk order.</p>
+    </spec-decision>
+
+    <spec-decision did="D8" round="1" from="Q8" topic="Intent">
+      <p class="q">Where does the page take the intent of the change from?</p>
+      <spec-option value="A" label="PR title and description, linked issues" recommended chosen>Always available through <code>gh</code>.</spec-option>
+      <spec-option value="B" label="The ticket from the PR description or the branch name" recommended chosen>Through MCP when available; without it the page says it did not read the ticket.</spec-option>
+      <spec-option value="C" label="A spec in the repo" recommended chosen>A spec from <code>.agents/docs/specs/</code> named in the PR or matching the change: its decisions become a checklist.</spec-option>
+      <spec-option value="D" label="In local mode: the request from the session" recommended chosen>What I asked the agent for in this session, and the spec it implemented.</spec-option>
+      <p class="why">Intent from every available source; when one cannot be read, the page says so.</p>
+    </spec-decision>
+
+    <spec-decision did="D9" round="1" from="Q9" topic="Evidence" amended-by="D43">
+      <p class="q">What evidence does the page show?</p>
+      <spec-option value="A" label="CI status" recommended chosen>Check results from GitHub (<code>gh pr checks</code>); locally: none until something was run.</spec-option>
+      <spec-option value="B" label="Map: changed behaviour → test" recommended chosen>Which tests check which changes, and a list of behaviour changes without a test.</spec-option>
+      <spec-option value="C" label="Test assessment" recommended chosen>Tautological tests, or tests that check the implementation instead of the behaviour, are marked; tests are read before the code.</spec-option>
+      <spec-option value="D" label="The agent runs the tests">The strongest evidence, but slow, and in PR mode it runs someone else's code.</spec-option>
+      <p class="why">Evidence without running code: CI status, test coverage of the changes and an assessment of the tests. Running the tests by the agent was not chosen.</p>
+    </spec-decision>
+
+    <spec-decision did="D10" round="1" from="Q10" topic="AI review">
+      <p class="q">Who does the first AI pass?</p>
+      <spec-option value="A" label="Sub-agents with a fresh context" recommended>Separate finders and a verifier; only confirmed findings reach the page. Independent of the author and less noise, but more tokens.</spec-option>
+      <spec-option value="B" label="The session agent in one pass, as today" chosen>Cheap, but in local mode the author judges itself.</spec-option>
+      <spec-option value="C" label="The built-in /code-review as the engine">Less code of our own, but a dependency on someone else's format and levels.</spec-option>
+      <p class="why">One pass by the session agent, as today; the accepted trade-off: in local mode the author judges itself.</p>
+    </spec-decision>
+
+    <spec-decision did="D11" round="1" from="Q11" topic="AI review" amended-by="D22">
+      <p class="q">Which AI findings reach the page?</p>
+      <spec-option value="A" label="Only confirmed bug and risk, questions when real" recommended chosen>Nits off by default. Precision matters more than the number of findings.</spec-option>
+      <spec-option value="B" label="As today: bug, risk, nit, q">More findings, more to reject.</spec-option>
+      <p class="why">Precision matters more than the number of findings; nits are off by default.</p>
+    </spec-decision>
+
+    <spec-decision did="D12" round="1" from="Q12" topic="Page">
+      <p class="q">What about mechanical changes?</p>
+      <spec-option value="A" label="Collapsed with a label and a reason" recommended chosen>E.g. "rename in 14 files". Expanded with one click.</spec-option>
+      <spec-option value="B" label="Shown like the rest">Nothing disappears from view, but it floods the page.</spec-option>
+      <p class="why">Mechanical changes do not flood the page, and one click shows them.</p>
+    </spec-decision>
+
+    <spec-decision did="D13" round="1" from="Q13" topic="Page">
+      <p class="q">What does "review finished" mean?</p>
+      <spec-option value="A" label="Viewed only for &quot;Read&quot;" recommended chosen>"Read" files need Viewed. "Skim" and "Skip" are accepted in bulk, with one click per level.</spec-option>
+      <spec-option value="B" label="Viewed for every file, as today">Levels only order the files.</spec-option>
+      <p class="why">Progress counts where the person really reads; the rest is accepted in bulk.</p>
+    </spec-decision>
+
+    <spec-decision did="D14" round="1" from="Q14" topic="Page">
+      <p class="q">What about a change that is too large?</p>
+      <spec-option value="A" label="A warning and a proposed split" recommended chosen>Above a threshold for the "Read" part the page proposes a split before the review: in a PR as a comment to the author, locally as a split plan.</spec-option>
+      <spec-option value="B" label="A warning only">Information, no proposal.</spec-option>
+      <spec-option value="C" label="No limit">Every size treated the same.</spec-option>
+      <p class="why">A "Read" part that is too large is a signal to split the change before the review.</p>
+    </spec-decision>
+
+    <spec-decision did="D15" round="1" from="Q15" topic="Understanding">
+      <p class="q">How does the page help to understand the change?</p>
+      <spec-option value="A" label="A description of the design of the change" recommended>Briefly: how it works, which decisions were made and what one has to know to maintain it.</spec-option>
+      <spec-option value="B" label="The description plus check questions" chosen>Also 2-3 questions before the review ends. Stronger against losing understanding, but slower.</spec-option>
+      <spec-option value="C" label="Only a summary, as today">No change.</spec-option>
+      <p class="why">The design description and the check questions are there to protect against losing understanding of the code.</p>
+    </spec-decision>
+
+    <spec-decision did="D16" round="1" from="Q16" topic="Record">
+      <p class="q">Does the review record what the person read?</p>
+      <spec-option value="A" label="Yes, on the page and in the prompt" recommended chosen>"Line by line: …, skimmed: …, accepted on evidence: …". Nothing goes to the PR.</spec-option>
+      <spec-option value="B" label="As A, plus a text to paste into the PR">A ready sentence for the author at "Finish your review". Open to the team, but unusual.</spec-option>
+      <spec-option value="C" label="No">No record.</spec-option>
+      <p class="why">The record of what was read stays with the reviewer; nothing goes to the PR.</p>
+    </spec-decision>
+
+    <spec-decision did="D17" round="2" from="Q17" topic="Skill">
+      <p class="q">Where does the new skill live?</p>
+      <spec-option value="A" label="In the html-review plugin, as a second skill" recommended>Shares the diff, comment and PR payload code. The <code>review</code> skill and its page stay unchanged (<a href="#D1">D1</a>).</spec-option>
+      <spec-option value="B" label="In the mk plugin">Next to the other personal skills; the diff code has to be copied or called from another plugin.</spec-option>
+      <spec-option value="C" label="A new plugin" chosen>Full independence, but a third plugin and a copy of the code.</spec-option>
+      <p class="why">Full independence from <code>html-review</code>; the accepted cost: a third plugin and a copy of the diff, comment and payload code.</p>
+    </spec-decision>
+
+    <spec-decision did="D18" round="2" from="Q18" topic="Skill" amended-by="D27">
+      <p class="q">What is the new skill called?</p>
+      <spec-option value="A" label="risk-review" recommended chosen>Says how it differs from <code>review</code>: review by risk.</spec-option>
+      <spec-option value="B" label="triage">Short, but suggests only the split, without reading and comments.</spec-option>
+      <spec-option value="C" label="guided-review">Stresses guiding through the change.</spec-option>
+      <p class="why">The name says how the new skill differs from <code>review</code>.</p>
+    </spec-decision>
+
+    <spec-decision did="D19" round="2" from="Q19" topic="Page">
+      <p class="q">How does the new page relate to the review page?</p>
+      <spec-option value="A" label="One new page with everything, shared folder and state" recommended>Intent, risk map, evidence, the diff by level, comments and the prompt. Shares the review folder with the <code>review</code> skill, so comments and Viewed are shared and one can switch to the full diff.</spec-option>
+      <spec-option value="B" label="An overview with links only">Intent, map and evidence on the new page; the diff and comments stay on the <code>review</code> page.</spec-option>
+      <spec-option value="C" label="One new page with everything, its own folder and state" chosen>Nothing in common with <code>review</code>; comments are written in one place or the other.</spec-option>
+      <p class="why">The new page has its own folder and state and shares nothing with <code>review</code>; comments on one change are written on one of the pages.</p>
+    </spec-decision>
+
+    <spec-decision did="D20" round="2" from="Q20" topic="Risk">
+      <p class="q">Does a level apply to a file or to a hunk?</p>
+      <spec-option value="A" label="A file, with the risky parts marked" recommended chosen>A file with one risky part is "Read" as a whole, and the reason points to that part. A simple page and a simple Viewed.</spec-option>
+      <spec-option value="B" label="A hunk">More precise: in one file a part is "Read" and a part "Skip". Viewed and the page layout get complicated.</spec-option>
+      <p class="why">A simple page and a simple Viewed; the reason on the file points to the risky part. Refines <a href="#D3">D3</a>.</p>
+    </spec-decision>
+
+    <spec-decision did="D21" round="2" from="Q21" topic="Risk">
+      <p class="q">Who can assign "Skip"?</p>
+      <spec-option value="A" label="Deterministic detection only" recommended chosen>A rename with no content change, a whitespace-only change, lockfiles, generated files by markers and rules. The LLM gives "Skim" at the lowest. Text in the PR cannot hide a change.</spec-option>
+      <spec-option value="B" label="The LLM too, with a reason">Catches more mechanical changes, e.g. the same rename in many files, but can be wrong or give in to the PR text.</spec-option>
+      <p class="why">Text in the PR cannot hide a change: only deterministic detection gives "Skip", and the LLM gives "Skim" at the lowest. Refines <a href="#D4">D4</a> and <a href="#D12">D12</a>.</p>
+    </spec-decision>
+
+    <spec-decision did="D22" round="2" from="Q22" topic="AI review" amends="D11" amended-by="D41">
+      <p class="q">What does a "confirmed finding" mean with one agent pass?</p>
+      <spec-option value="A" label="A second check in the code, with evidence" recommended chosen>After collecting the findings the agent checks each one again in the code around the change and writes down the evidence: a scenario in which it breaks, or the lines. Findings without evidence are dropped.</spec-option>
+      <spec-option value="B" label="No separate step">Limiting to bug and risk is enough.</spec-option>
+      <p class="why">Without a separate verifier (<a href="#D10">D10</a>) a finding is confirmed when the agent checked it a second time in the code and wrote down the evidence; the rest is dropped.</p>
+    </spec-decision>
+
+    <spec-decision did="D23" round="2" from="Q23" topic="Understanding">
+      <p class="q">How do the check questions work?</p>
+      <spec-option value="A" label="Self-check" recommended chosen>2-3 questions with the answer hidden until revealed. They do not block the end of the review.</spec-option>
+      <spec-option value="B" label="Answers go into the prompt">I type the answers, and after the prompt is pasted the agent says what does not match.</spec-option>
+      <spec-option value="C" label="They block the end of the review">Without answers the review is not finished.</spec-option>
+      <p class="why">The questions are for checking one's own understanding and do not block the review. Refines <a href="#D15">D15</a>.</p>
+    </spec-decision>
+
+    <spec-decision did="D24" round="2" from="Q24" topic="Page">
+      <p class="q">From how many changed lines in "Read" does the page propose a split?</p>
+      <spec-option value="A" label="400" recommended chosen>The middle value.</spec-option>
+      <spec-option value="B" label="200">Stricter, more frequent split proposals.</spec-option>
+      <spec-option value="C" label="800">Only really large changes.</spec-option>
+      <p class="why">A split is proposed from 400 changed lines in "Read"; the threshold can be changed in the rules. Refines <a href="#D14">D14</a>.</p>
+    </spec-decision>
+
+    <spec-decision did="D25" round="2" from="Q25" topic="Risk" outcome="deferred">
+      <p class="q">Where are the rule files?</p>
+      <spec-option value="A" label=".agents/review-rules.toml and ~/.ai/html-review/rules.toml" recommended>In line with the <code>.agents/</code> convention in the repo and <code>~/.ai/</code> for user files.</spec-option>
+      <spec-option value="B" label=".github/review-rules.toml and ~/.ai/html-review/rules.toml">Next to CODEOWNERS, more visible to the team.</spec-option>
+      <p class="note">And why not .agents/&lt;something&gt;/review-rule-1.md?</p>
+      <p class="why">The note asks about another layout: a folder in <code>.agents/</code> with one rule per Markdown file. The question came back in the next round (<a href="#D26">D26</a>).</p>
+    </spec-decision>
+
+    <spec-decision did="D26" round="3" from="Q26" topic="Risk" outcome="deferred">
+      <p class="q">How are the risk rules written?</p>
+      <spec-option value="A" label="A folder of Markdown rules with front matter" recommended><code>.agents/review-rules/&lt;name&gt;.md</code> in the repo and <code>~/.ai/risk-review/rules/&lt;name&gt;.md</code> for the user. Front matter: <code>paths</code> (globs) and <code>level</code>. Body: why and what to check; the page shows it as the reason and the LLM gets it as guidance. The size threshold in a separate settings file in that folder.</spec-option>
+      <spec-option value="B" label="One TOML file"><code>.agents/review-rules.toml</code> and <code>~/.ai/risk-review/rules.toml</code>. Everything in one place, but no description of what to check.</spec-option>
+      <spec-option value="C" label="One Markdown file with a table of rules"><code>.agents/review-rules.md</code>: a table of globs and levels, the description below. One file to read, but parsing a table is fragile.</spec-option>
+      <p class="note">What would such a TOML look like?</p>
+      <p class="why">The note asks what the TOML file would look like. The question came back in the next round with an example of both formats (<a href="#D28">D28</a>).</p>
+    </spec-decision>
+
+    <spec-decision did="D27" round="3" from="Q27" topic="Skill" amends="D18">
+      <p class="q">What are the plugin and the command called?</p>
+      <spec-option value="A" label="Plugin risk-review, command /risk-review:review" recommended chosen>The plugin carries the name, the skill inside is called <code>review</code>, as in <code>html-review</code>. The prompt from the page starts with <code>/risk-review:review apply</code>.</spec-option>
+      <spec-option value="B" label="Plugin risk-review, command /risk-review:risk-review">The skill literally as in <a href="#D18">D18</a>, but the name repeats in the command.</spec-option>
+      <p class="why">The plugin carries the name <code>risk-review</code>; the skill inside is called <code>review</code>, as in <code>html-review</code>.</p>
+    </spec-decision>
+
+    <spec-decision did="D28" round="4" from="Q28" topic="Risk" amends="D6">
+      <p class="q">How are the risk rules written?</p>
+      <spec-option value="A" label="A folder of Markdown rules with front matter" recommended><code>.agents/review-rules/&lt;name&gt;.md</code> in the repo and <code>~/.ai/risk-review/rules/&lt;name&gt;.md</code> for the user. Room for the reason and a checklist; more small files. The size threshold in a separate settings file in that folder.</spec-option>
+      <spec-option value="B" label="One TOML file" chosen><code>.agents/review-rules.toml</code> and <code>~/.ai/risk-review/rules.toml</code>. All rules and the threshold visible at once; the reason is one sentence, with no checklist.</spec-option>
+      <spec-option value="C" label="TOML with the rules, descriptions in Markdown next to it">Levels and globs in <code>.agents/review-rules.toml</code>; a rule can point to an <code>.md</code> file with a checklist. One place for the rules and full descriptions, but two formats.</spec-option>
+      <p class="note"><code>.agents/review-rules.toml</code> is enough, <code>~/.agents/review-rules.toml</code> is not needed.</p>
+      <p class="why">All rules and the threshold in one file in the repo, in the form shown in <a href="#rules-file">Rules file</a>. There is no user-level file: the rules are the built-in defaults plus <code>.agents/review-rules.toml</code>, which changes <a href="#D6">D6</a> in that part.</p>
+    </spec-decision>
+    <spec-decision did="D29" after-implementation="2026-12-10" topic="Page">
+      <p class="q">Where do the review folder and the browser state live?</p>
+      <p class="choice"><code>.risk-review/</code> in the repo root, one review per repo or worktree, with a <code>.gitignore</code> holding <code>*</code>. With <code>RISK_REVIEW_HOME</code> set: <code>$RISK_REVIEW_HOME/&lt;owner&gt;/&lt;repo&gt;/pr-&lt;n&gt;/</code> or <code>…/branch-&lt;name&gt;/</code>. The browser state is in localStorage under <code>risk-review:&lt;review&gt;</code>.</p>
+      <p class="why"><a href="#D19">D19</a> asks for an own folder and state but names neither. The layout is the one html-review uses, so the page also works in a container that mounts only the repo.</p>
+    </spec-decision>
+    <spec-decision did="D30" after-implementation="2026-12-10" topic="Risk">
+      <p class="q">In what order do the rules apply, and how are paths matched?</p>
+      <p class="choice">The rules of <code>.agents/review-rules.toml</code> top to bottom, then the built-in rules; the first rule that matches counts. A rule matches the new or the old path of a file. Globs work like in <code>.gitignore</code> (<code>**</code> crosses folders, <code>*</code> stays in one, a pattern without <code>/</code> matches the name in any folder) and ignore case.</p>
+      <p class="why"><a href="#D6">D6</a> says the repo refines the defaults, so its rules come first and can also lower a built-in level. First match is the easiest order to predict from the file.</p>
+    </spec-decision>
+    <spec-decision did="D31" after-implementation="2026-12-10" topic="Risk">
+      <p class="q">What when a "read" rule and a mechanical change meet?</p>
+      <p class="choice">The "read" rule holds: a pure rename or a whitespace-only change in such a path is "Read line by line". In every other case the mechanical detection gives "Skip", also when a rule says "Skim".</p>
+      <p class="why"><a href="#D4">D4</a> (rules decide "Read") and <a href="#D21">D21</a> (mechanical changes are "Skip") meet here and neither settles it. Renaming a migration or a CI workflow changes behaviour without changing content, so the cautious level wins.</p>
+    </spec-decision>
+    <spec-decision did="D32" after-implementation="2026-12-10" topic="Risk">
+      <p class="q">What are the built-in rules?</p>
+      <p class="choice">Two "skip" rules, checked first: lockfiles (<code>package-lock.json</code>, <code>yarn.lock</code>, <code>poetry.lock</code>, <code>go.sum</code>, <code>*.lock</code> …) and generated paths (<code>**/generated/**</code>, <code>*.min.js</code>, <code>*.pb.go</code>, <code>*_pb2.py</code> …). Then four "read" rules, one per group of <a href="#D5">D5</a>: security, data and money, infrastructure, contracts, each a list of common folder and file names. The lists are <code>BUILTIN_RULES</code> in <code>plugins/risk-review/scripts/risk_review.py</code>.</p>
+      <p class="why"><a href="#D5">D5</a> names the groups and <a href="#D21">D21</a> names lockfiles and generated files; the globs had to be chosen. A repo that needs other paths adds them in its rules file.</p>
+    </spec-decision>
+    <spec-decision did="D33" after-implementation="2026-12-10" topic="Risk">
+      <p class="q">What level does a change to the rules file itself get?</p>
+      <p class="choice">Always "Read line by line". No rule of the repo lowers it.</p>
+      <p class="why">The file decides how every later review is sorted, so a change to it is read.</p>
+    </spec-decision>
+    <spec-decision did="D34" after-implementation="2026-12-10" topic="Risk">
+      <p class="q">What counts as a whitespace-only change?</p>
+      <p class="choice">Every hunk has the same words in the same order on both sides, so only the amount of whitespace and the line breaks differ. Whitespace that appears or disappears between two characters is a change. In files where indentation carries meaning (Python, YAML, Makefile and similar) only trailing whitespace and blank lines may differ.</p>
+      <p class="why"><a href="#D21">D21</a> names the case, not the test. Words glued together or split apart, and indentation in such files, can change what the code does.</p>
+    </spec-decision>
+    <spec-decision did="D35" after-implementation="2026-12-10" topic="Risk">
+      <p class="q">Which generated-file marker counts?</p>
+      <p class="choice"><code>@generated</code>, <code>DO NOT EDIT</code>, <code>Code generated by</code> or <code>auto-generated</code> on an unchanged line among the first 5 lines of the file. A marker the change adds does not count.</p>
+      <p class="why"><a href="#D21">D21</a>: text in the change cannot hide a change, so the marker has to be there before the change.</p>
+    </spec-decision>
+    <spec-decision did="D36" after-implementation="2026-12-10" topic="Risk">
+      <p class="q">Where is the rules file read from in each mode, and what about a broken file?</p>
+      <p class="choice">PR mode: from the base branch, through the GitHub API. Local mode: from the merge-base with the default branch. A rule that is not valid is left out and the page shows the error; a file that is not valid TOML leaves only the built-in rules.</p>
+      <p class="why"><a href="#D6">D6</a> says "from the base branch, never from the PR"; local mode needed the same guarantee. A broken file should neither stop the review nor lower a level without notice.</p>
+    </spec-decision>
+    <spec-decision did="D37" after-implementation="2026-12-10" topic="Risk">
+      <p class="q">What level does a file get that nobody rated?</p>
+      <p class="choice">"Read line by line". A "skip" from the LLM counts as no level. <code>render</code> lists such files so the agent can rate them. Files the script rated "Skip" need no LLM entry; the agent writes one only to raise the level.</p>
+      <p class="why"><a href="#D4">D4</a>: when unsure, "Read". Reading lockfiles and generated files costs tokens and <a href="#D21">D21</a> keeps the LLM away from "Skip" anyway.</p>
+    </spec-decision>
+    <spec-decision did="D38" after-implementation="2026-12-10" topic="Page">
+      <p class="q">In what order are files shown inside a level?</p>
+      <p class="choice">Test files first, found by path (<code>tests/</code>, <code>test_*.py</code>, <code>*.test.ts</code>, <code>*Test.kt</code> …), then the order of the diff.</p>
+      <p class="why"><a href="#D9">D9</a>: tests are read before the code.</p>
+    </spec-decision>
+    <spec-decision did="D39" after-implementation="2026-12-10" topic="Page">
+      <p class="q">What happens to the review when the diff changes?</p>
+      <p class="choice">Intent, evidence and design stay from the newest version that has them, marked "written for version N", until the agent writes them again (<code>start</code> reports <code>needs_overview</code>). Per-file entries carry over while the content of the file is unchanged. A file whose diff changed loses Viewed or its bulk acceptance and shows what changed since.</p>
+      <p class="why">No decision covered a second version. A small fix should not empty the top of the page, and an acceptance must not outlive the content it was given for.</p>
+    </spec-decision>
+    <spec-decision did="D40" after-implementation="2026-12-10" topic="Page">
+      <p class="q">Who writes the split proposal and how does it reach the author?</p>
+      <p class="choice">The agent writes it into the LLM file when <code>render</code> reports the "Read" part above the limit: 2 to 5 parts in merge order. The page shows it in the Risk map, and a button adds it as a comment on the whole review. In PR mode the tool does not post that comment: the agent gives the English text for the user to add in GitHub. In local mode it is a plan, and the agent splits the branch only after the user confirms.</p>
+      <p class="why"><a href="#D14">D14</a> names the two forms but not the path. The tool never posts a general review comment, and rewriting branches is the user's call.</p>
+    </spec-decision>
+    <spec-decision did="D41" after-implementation="2026-12-10" topic="AI review" amends="D22">
+      <p class="q">Does a question need evidence, and who enforces the filter?</p>
+      <p class="choice">A question needs none. The script drops every finding that is not a bug, a risk or a question, and every bug or risk without <code>evidence</code>; <code>render</code> reports how many were dropped. The evidence is shown under the finding.</p>
+      <p class="why"><a href="#D11">D11</a> keeps real questions, and a question is what is left when there is no proof. Enforcing it in the script means an unconfirmed finding cannot reach the page.</p>
+    </spec-decision>
+    <spec-decision did="D42" after-implementation="2026-12-10" topic="Intent">
+      <p class="q">What does the script collect about the intent?</p>
+      <p class="choice"><code>intent-v&lt;N&gt;.json</code>: the PR title, description and linked issues, in local mode the commit subjects, ticket keys found in the branch name and in those texts, and spec paths named there or changed in the diff. The agent reads the tickets and specs; a source it could not read is listed on the page as not read.</p>
+      <p class="why"><a href="#D8">D8</a> lists the sources; this is the part of them a script can gather without judging.</p>
+    </spec-decision>
+    <spec-decision did="D43" after-implementation="2026-12-10" topic="Evidence" amends="D9">
+      <p class="q">Where does the CI status come from?</p>
+      <p class="choice">From <code>statusCheckRollup</code> of <code>gh pr view</code>, not from <code>gh pr checks</code>, refreshed on every <code>start</code>. Linked issues are read through the GraphQL API.</p>
+      <p class="why"><code>gh pr checks --json</code> and the linked-issues field of <code>gh pr view</code> are missing in older gh versions. The data is the same.</p>
+    </spec-decision>
+    <spec-decision did="D44" after-implementation="2026-12-10" topic="Record">
+      <p class="q">Is the record in the prompt when there are no comments?</p>
+      <p class="choice">No. The prompt exists only when there are comments to send, and every prompt carries the record. The record is always on the page. On apply the agent repeats it in the answer and never puts it into a PR comment, the payload or the code.</p>
+      <p class="why"><a href="#D16">D16</a>: on the page and in the prompt, nothing to the PR. Without comments there is nothing to apply.</p>
+    </spec-decision>
+  </section>
+
+  <section id="prompt">
+    <h2>Prompt</h2>
+    <spec-prompt file=".agents/docs/specs/2026-12-10-risk-based-code-review.html"></spec-prompt>
+  </section>
+
+</main>
+</body>
+</html>

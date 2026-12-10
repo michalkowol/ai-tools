@@ -1,0 +1,453 @@
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "risk_review.py"
+sys.path.insert(0, str(SCRIPT.parent))
+
+import risk_review as rr  # noqa: E402
+
+PATCH = """diff --git a/app.py b/app.py
+index 1111111..2222222 100644
+--- a/app.py
++++ b/app.py
+@@ -1,4 +1,5 @@ def main():
+ import os
+-x = compute(1)
++x = compute(2)
++--- not a header
+ print(x)
+
+@@ -20,2 +21,2 @@ def tail():
+-old = 1
++new = 1
+ end()
+\\ No newline at end of file
+diff --git a/img.png b/img.png
+new file mode 100644
+Binary files /dev/null and b/img.png differ
+diff --git a/a.txt b/b.txt
+similarity index 90%
+rename from a.txt
+rename to b.txt
+"""
+
+
+def git(cwd, *args):
+    subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True)
+
+
+def one_file(path, old, new, context=(), status_lines=""):
+    """A patch of one file with one hunk: context lines first, then the old lines replaced by the new ones."""
+    body = [f" {x}" for x in context] + [f"-{x}" for x in old] + [f"+{x}" for x in new]
+    head = f"@@ -1,{len(context) + len(old)} +1,{len(context) + len(new)} @@"
+    return f"diff --git a/{path} b/{path}\n{status_lines}--- a/{path}\n+++ b/{path}\n{head}\n" + "\n".join(body) + "\n"
+
+
+def rated(patch, repo_rules=()):
+    files = rr.build_files(patch)
+    rr.rate_files(files, {"rules": list(repo_rules)})
+    return {f["path"]: f["det"] for f in files}
+
+
+def page_data(folder):
+    return json.loads((Path(folder) / "index.html").read_text().split('id="review-data">')[1].split("</script>")[0])
+
+
+class ParseTest(unittest.TestCase):
+    def test_hunks_binary_rename_and_dash_lines(self):
+        files = rr.parse_patch(PATCH)
+        self.assertEqual([(f["path"], f["status"], f["binary"]) for f in files],
+                         [("app.py", "modified", False), ("img.png", "added", True), ("b.txt", "renamed", False)])
+        self.assertEqual(files[2]["old_path"], "a.txt")
+        first, second = files[0]["hunks"]
+        self.assertEqual([(ln["t"], ln["o"], ln["n"], ln["s"]) for ln in first["lines"]], [
+            ("ctx", 1, 1, "import os"), ("del", 2, None, "x = compute(1)"), ("add", None, 2, "x = compute(2)"),
+            ("add", None, 3, "--- not a header"), ("ctx", 3, 4, "print(x)"), ("ctx", 4, 5, "")])
+        self.assertEqual(first["header"], "def main():")
+        self.assertEqual([ln["t"] for ln in second["lines"]], ["del", "add", "ctx"])
+
+    def test_hash_ignores_line_numbers(self):
+        a = rr.build_files(PATCH)[0]["hash"]
+        b = rr.build_files(PATCH.replace("@@ -20,2 +21,2 @@", "@@ -30,2 +31,2 @@"))[0]["hash"]
+        c = rr.build_files(PATCH.replace("+new = 1", "+new = 2"))[0]["hash"]
+        self.assertEqual(a, b)
+        self.assertNotEqual(a, c)
+
+
+class RulesTest(unittest.TestCase):
+    def test_globs_work_like_gitignore(self):
+        hit = lambda pattern, path: bool(rr.glob_re(pattern).match(path))
+        self.assertTrue(hit("**/auth/**", "src/auth/guard.py"))
+        self.assertTrue(hit("**/auth/**", "auth/guard.py"))
+        self.assertFalse(hit("**/auth/**", "src/author.py"))
+        self.assertTrue(hit("*.lock", "deep/down/yarn.lock"))       # no slash: the name in any folder
+        self.assertTrue(hit("docs/*.md", "docs/a.md"))
+        self.assertFalse(hit("docs/*.md", "docs/deep/a.md"))        # * stays in one folder
+        self.assertFalse(hit("docs/*.md", "src/docs/a.md"))         # a slash anchors the pattern at the root
+        self.assertTrue(hit("docs/**", "docs/deep/a.md"))
+        self.assertTrue(hit("Dockerfile*", "svc/dockerfile.dev"))   # case does not matter
+        self.assertFalse(hit("*.sql", "a.sqlite"))
+
+    def test_rules_file(self):
+        out = rr.parse_rules('split_above = 150\n[[rule]]\nname = "ui"\nlevel = "skim"\npaths = ["ui/**"]\nreason = "R"\n')
+        self.assertEqual((out["file"], out["split_above"], out["error"]), (True, 150, None))
+        self.assertEqual(out["rules"], [{"name": "ui", "level": "skim", "paths": ["ui/**"], "reason": "R"}])
+        self.assertEqual(rr.parse_rules(None), {"file": False, "split_above": 400, "rules": [], "error": None})
+
+    def test_a_broken_rule_is_left_out_and_reported(self):
+        out = rr.parse_rules('[[rule]]\nlevel = "ignore"\npaths = ["a/**"]\n[[rule]]\nlevel = "read"\npaths = ["b/**"]\n')
+        self.assertEqual([r["paths"] for r in out["rules"]], [["b/**"]])
+        self.assertIn("rule 1", out["error"])
+        broken = rr.parse_rules("[[rule]\nlevel = ")
+        self.assertEqual(broken["rules"], [])
+        self.assertIn("not valid TOML", broken["error"])
+        self.assertEqual(rr.parse_rules("split_above = 0\n")["split_above"], 400)
+
+    def test_builtin_rules(self):
+        patch = "".join(one_file(p, ["a = 1"], ["a = 2"]) for p in (
+            "src/auth/guard.py", "db/migrations/0002_add.py", ".github/workflows/ci.yml", "api/openapi.yaml",
+            "package-lock.json", "src/generated/client.ts", "src/view.py", ".agents/review-rules.toml"))
+        got = {p: (d["level"], d["source"]) for p, d in rated(patch).items()}
+        self.assertEqual(got, {
+            "src/auth/guard.py": ("read", "built-in:security"),
+            "db/migrations/0002_add.py": ("read", "built-in:data-and-money"),
+            ".github/workflows/ci.yml": ("read", "built-in:infrastructure"),
+            "api/openapi.yaml": ("read", "built-in:contracts"),
+            "package-lock.json": ("skip", "built-in:lockfiles"),
+            "src/generated/client.ts": ("skip", "built-in:generated"),
+            "src/view.py": (None, ""),
+            ".agents/review-rules.toml": ("read", "built-in:rules-file"),
+        })
+
+    def test_repo_rules_come_first_and_the_first_match_counts(self):
+        rules = [{"name": "fixtures", "level": "skim", "paths": ["**/auth/fixtures/**"], "reason": "F"},
+                 {"name": "views", "level": "read", "paths": ["src/view.py"], "reason": "V"},
+                 {"name": "all", "level": "skim", "paths": ["src/**"], "reason": "A"},
+                 {"name": "toml", "level": "skip", "paths": ["*.toml"], "reason": "T"}]
+        patch = "".join(one_file(p, ["a = 1"], ["a = 2"]) for p in (
+            "src/auth/fixtures/users.py", "src/auth/guard.py", "src/view.py", ".agents/review-rules.toml"))
+        got = {p: (d["level"], d["source"]) for p, d in rated(patch, rules).items()}
+        self.assertEqual(got, {
+            "src/auth/fixtures/users.py": ("skim", "rule:fixtures"),
+            "src/auth/guard.py": ("skim", "rule:all"),            # the repo refines the built-in rules
+            "src/view.py": ("read", "rule:views"),
+            ".agents/review-rules.toml": ("read", "built-in:rules-file"),  # no rule lowers the rules file itself
+        })
+
+    def test_mechanical_changes_are_skip(self):
+        rename = "diff --git a/old.txt b/new.txt\nsimilarity index 100%\nrename from old.txt\nrename to new.txt\n"
+        patch = (rename
+                 + one_file("fmt.js", ["if (a) { b() }"], ["if (a) {", "    b()", "}"])
+                 + one_file("real.js", ["if (a) { b() }"], ["if (a) { c() }"])
+                 + one_file("glued.js", ["return x"], ["returnx"])
+                 + one_file("indent.py", ["x = 1", "    y = 2"], ["x = 1", "y = 2"])
+                 + one_file("trail.py", ["x = 1   ", "", "y = 2"], ["x = 1", "y = 2"]))
+        got = {p: (d["level"], d["source"]) for p, d in rated(patch).items()}
+        self.assertEqual(got, {
+            "new.txt": ("skip", "mechanical:rename"),
+            "fmt.js": ("skip", "mechanical:whitespace"),
+            "real.js": (None, ""),
+            "glued.js": (None, ""),                                # whitespace that disappears is a change
+            "indent.py": (None, ""),                               # indentation carries meaning in Python
+            "trail.py": ("skip", "mechanical:whitespace"),
+        })
+
+    def test_a_read_rule_holds_for_mechanical_changes(self):
+        rename = ("diff --git a/db/migrations/0002_a.sql b/db/migrations/0001_a.sql\nsimilarity index 100%\n"
+                  "rename from db/migrations/0002_a.sql\nrename to db/migrations/0001_a.sql\n")
+        moved_out = ("diff --git a/src/auth/guard.py b/src/guard.py\nsimilarity index 100%\n"
+                     "rename from src/auth/guard.py\nrename to src/guard.py\n")
+        patch = rename + moved_out + one_file("src/auth/token.js", ["a( b )"], ["a(b)"])
+        got = {p: (d["level"], d["source"]) for p, d in rated(patch).items()}
+        self.assertEqual(got, {
+            "db/migrations/0001_a.sql": ("read", "built-in:data-and-money"),
+            "src/guard.py": ("read", "built-in:security"),         # the old path matches too
+            "src/auth/token.js": ("read", "built-in:security"),
+        })
+
+    def test_generated_marker_counts_only_on_an_unchanged_line(self):
+        patch = (one_file("client.ts", ["a = 1"], ["a = 2"], context=["// Code generated by tool. DO NOT EDIT."])
+                 + one_file("sneaky.ts", ["a = 1"], ["// @generated", "a = evil()"])
+                 + one_file("late.ts", ["a = 1"], ["a = 2"], context=["x"] * 5 + ["// @generated"]))
+        got = {p: (d["level"], d["source"]) for p, d in rated(patch).items()}
+        self.assertEqual(got, {"client.ts": ("skip", "mechanical:generated"), "sneaky.ts": (None, ""), "late.ts": (None, "")})
+
+    def test_the_llm_only_raises(self):
+        level = lambda det, entry: (lambda x: (x["level"], x["source"]))(rr.final_level(det, entry))
+        none = {"level": None, "source": "", "reason": ""}
+        skim = {"level": "skim", "source": "rule:ui", "reason": "U"}
+        read = {"level": "read", "source": "built-in:security", "reason": "S"}
+        skip = {"level": "skip", "source": "built-in:lockfiles", "reason": "L"}
+        self.assertEqual(level(none, {"level": "skim", "reason": "x"}), ("skim", "llm"))
+        self.assertEqual(level(none, {"level": "skip"}), ("read", "default"))      # the LLM never gives skip
+        self.assertEqual(level(none, None), ("read", "default"))
+        self.assertEqual(level(skim, {"level": "read"}), ("read", "llm-raised"))
+        self.assertEqual(level(read, {"level": "skim"}), ("read", "built-in:security"))
+        self.assertEqual(level(skip, {"level": "skip"}), ("skip", "built-in:lockfiles"))
+        self.assertEqual(level(skip, {"level": "skim"}), ("skim", "llm-raised"))
+
+    def test_test_files_are_found_by_path(self):
+        files = rr.build_files("".join(one_file(p, ["a"], ["b"]) for p in (
+            "tests/test_a.py", "src/a.test.ts", "src/OrderServiceTest.kt", "src/contest.py", "src/latest/a.py")))
+        rr.rate_files(files, {"rules": []})
+        self.assertEqual([f["is_test"] for f in files], [True, True, True, False, False])
+
+
+class PullRequestDataTest(unittest.TestCase):
+    def test_checks_from_the_status_rollup(self):
+        rollup = [
+            {"__typename": "CheckRun", "name": "test", "workflowName": "CI", "status": "COMPLETED",
+             "conclusion": "SUCCESS", "detailsUrl": "https://example.com/1"},
+            {"__typename": "CheckRun", "name": "lint", "workflowName": "CI", "status": "IN_PROGRESS", "conclusion": ""},
+            {"__typename": "CheckRun", "name": "e2e", "status": "COMPLETED", "conclusion": "TIMED_OUT"},
+            {"__typename": "CheckRun", "name": "docs", "status": "COMPLETED", "conclusion": "SKIPPED"},
+            {"__typename": "StatusContext", "context": "deploy/preview", "state": "FAILURE", "targetUrl": "https://example.com/2"},
+            {"__typename": "StatusContext", "context": "license", "state": "PENDING"},
+        ]
+        self.assertEqual([(c["name"], c["state"]) for c in rr.pr_checks(rollup)], [
+            ("CI / test", "pass"), ("CI / lint", "pending"), ("e2e", "fail"), ("docs", "skipping"),
+            ("deploy/preview", "fail"), ("license", "pending")])
+        self.assertEqual(rr.pr_checks(rollup)[0]["url"], "https://example.com/1")
+        self.assertIsNone(rr.pr_checks([]))
+        self.assertIsNone(rr.pr_checks(None))
+
+    def test_intent_of_a_pull_request(self):
+        meta = {"mode": "pr", "title": "PROJ-7 Refund twice", "head_branch": "feature/shop-41-refund"}
+        pr = {"title": "PROJ-7 Refund twice", "url": "https://github.com/org/shop/pull/412",
+              "body": "Implements .agents/docs/specs/2026-01-01-refunds.html, see also PROJ-8 and utf-8.",
+              "issues": [{"number": 400, "url": "https://github.com/org/shop/issues/400", "title": "Refund"}]}
+        out = rr.intent_data(meta, [], pr)
+        self.assertEqual(out["ticket_candidates"], ["SHOP-41", "PROJ-7", "PROJ-8"])
+        self.assertEqual(out["specs"], [".agents/docs/specs/2026-01-01-refunds.html"])
+        self.assertEqual(out["issues"][0]["number"], 400)
+        self.assertEqual((out["title"], out["url"]), (pr["title"], pr["url"]))
+
+
+class LocalReviewTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name)
+        self.repo, self.home = root / "repo", root / "reviews"
+        self.repo.mkdir()
+        git(self.repo, "init", "-q", "-b", "main")
+        git(self.repo, "config", "user.email", "t@example.com")
+        git(self.repo, "config", "user.name", "T")
+        (self.repo / "calc.py").write_text("def add(a, b):\n    return a + b\n")
+        (self.repo / "ui").mkdir()
+        (self.repo / "ui" / "label.py").write_text("TEXT = 'a'\n")
+        (self.repo / ".agents").mkdir()
+        (self.repo / ".agents" / "review-rules.toml").write_text(
+            'split_above = 2\n[[rule]]\nname = "ui"\nlevel = "skim"\npaths = ["ui/**"]\nreason = "Display only."\n')
+        git(self.repo, "add", ".")
+        git(self.repo, "commit", "-qm", "init")
+        git(self.repo, "switch", "-qc", "feature/proj-12-x")
+        (self.repo / "calc.py").write_text("def add(a, b):\n    return a + b + 0\n")
+        (self.repo / "ui" / "label.py").write_text("TEXT = 'b'\n")
+        git(self.repo, "commit", "-qam", "PROJ-34 change the sum, see .agents/docs/specs/2026-01-01-sum.html")
+        (self.repo / "new.md").write_text("<script>alert(1)</script>\n")
+        self.env = {**os.environ, "RISK_REVIEW_HOME": str(self.home)}
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def cli(self, *args, stdin=None):
+        p = subprocess.run([sys.executable, str(SCRIPT), *args], cwd=self.repo, env=self.env, input=stdin,
+                           capture_output=True, text=True)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        return json.loads(p.stdout)
+
+    def test_start_rates_files_and_collects_the_intent(self):
+        out = self.cli("start")
+        self.assertEqual((out["mode"], out["version"], out["key"]), ("local", 1, "risk-review:local/repo@feature/proj-12-x"))
+        self.assertTrue(out["dir"].endswith("local/repo/branch-feature-proj-12-x"))
+        self.assertEqual({f["path"]: (f["level"], f["source"]) for f in out["files"]},
+                         {"calc.py": (None, ""), "ui/label.py": ("skim", "rule:ui"), "new.md": (None, "")})
+        self.assertEqual(out["not_rated"], ["calc.py", "new.md"])
+        self.assertEqual(out["needs_llm"], ["calc.py", "ui/label.py", "new.md"])
+        self.assertEqual(out["rules"], {"file": ".agents/review-rules.toml", "from": "main", "error": None, "split_above": 2})
+        self.assertTrue(out["needs_overview"])
+        self.assertIsNone(out["checks"])
+        intent = json.loads(Path(out["intent_file"]).read_text())
+        self.assertEqual(intent["ticket_candidates"], ["PROJ-12", "PROJ-34"])
+        self.assertEqual(intent["specs"], [".agents/docs/specs/2026-01-01-sum.html"])
+        self.assertEqual(len(intent["commits"]), 1)
+        self.assertEqual(self.cli("start")["version"], 1)  # nothing changed: same version
+
+    def test_rules_come_from_the_base_not_from_the_change(self):
+        (self.repo / ".agents" / "review-rules.toml").write_text(
+            '[[rule]]\nname = "all"\nlevel = "skip"\npaths = ["**"]\nreason = "Nothing to see."\n')
+        out = self.cli("start")
+        levels = {f["path"]: (f["level"], f["source"]) for f in out["files"]}
+        self.assertEqual(levels["ui/label.py"], ("skim", "rule:ui"))
+        self.assertEqual(levels["calc.py"], (None, ""))
+        self.assertEqual(levels[".agents/review-rules.toml"], ("read", "built-in:rules-file"))
+        self.assertEqual(out["rules"]["split_above"], 2)
+
+    def test_render_levels_findings_overview_and_escaping(self):
+        first = self.cli("start")
+        folder = Path(first["dir"])
+        (folder / "llm-v1.json").write_text(json.dumps({
+            "summary": "S",
+            "intent": {"summary": "I", "matches": "partly", "verdict": "V", "beyond": ["B"],
+                       "sources": [{"label": "Request", "read": True}, {"label": "PROJ-12", "read": False, "note": "no tool"},
+                                   {"label": "x", "url": "javascript:alert(1)"}],
+                       "checklist": [{"text": "C", "state": "bogus"}]},
+            "evidence": {"behaviours": [{"text": "adds 0", "tests": []}], "tests": [{"path": "t.py", "verdict": "weak"}]},
+            "design": {"text": "D", "questions": [{"q": "Q1", "a": "A1"}, {"q": "no answer"}, {"q": "Q2", "a": "A2"},
+                                                  {"q": "Q3", "a": "A3"}, {"q": "Q4", "a": "A4"}]},
+            "split": [{"title": "Part 1", "why": "W", "files": ["calc.py"]}],
+            "files": {
+                "calc.py": {"summary": "calc", "level": "read", "reason": "Changes every sum.",
+                            "risky": [{"line": 2, "text": "the sum"}, {"line": 90, "text": "outside the diff"}],
+                            "findings": [
+                                {"line": 2, "kind": "bug", "text": "adds 0", "evidence": "add(1, 1) still returns 2"},
+                                {"line": 2, "kind": "risk", "text": "no evidence"},
+                                {"line": 2, "kind": "nit", "text": "naming", "evidence": "x"},
+                                {"line": 99, "kind": "q", "text": "outside"}]},
+                "ui/label.py": {"level": "read", "reason": "Shown to every user."},
+                "new.md": {"level": "skip", "findings": [
+                    {"line": 1, "kind": "bug", "text": "<img src=x onerror=alert(1)>", "evidence": "e"}]}}}))
+        out = self.cli("render", str(folder))
+        self.assertEqual(out["levels"], {"read": 3, "skim": 0, "skip": 0})
+        self.assertEqual(out["dropped_findings"], 2)                       # the nit and the risk without evidence
+        self.assertEqual(out["read_by_default"], ["new.md"])               # "skip" from the LLM is not a level
+        self.assertEqual(out["split"], {"limit": 2, "over": True, "proposal": True})
+        page = (folder / "index.html").read_text()
+        self.assertNotIn("<script>alert", page)
+        self.assertNotIn("<img", page)
+        self.assertTrue((folder / "assets" / "review.js").exists())
+        self.assertRegex(page, r'<script defer src="https://cdn\.jsdelivr\.net/[^"]+@11\.[^"]+/highlight\.min\.js" integrity="sha384-')
+        data = page_data(folder)
+        files = {f["path"]: f for f in data["files"]}
+        self.assertEqual([(x["kind"], x["line"], x["evidence"]) for x in files["calc.py"]["findings"]],
+                         [("bug", 2, "add(1, 1) still returns 2"), ("q", None, "")])
+        self.assertEqual(files["calc.py"]["risky"], [{"line": 2, "end_line": 2, "text": "the sum"}])
+        self.assertEqual((files["ui/label.py"]["level"], files["ui/label.py"]["source"], files["ui/label.py"]["rule"]),
+                         ("read", "llm-raised", "rule:ui gave skim"))
+        self.assertEqual(files["new.md"]["findings"][0]["text"], "<img src=x onerror=alert(1)>")
+        self.assertEqual((data["summary"], data["read_lines"], data["split_above"]), ("S", 5, 2))
+        self.assertEqual(data["split"], [{"title": "Part 1", "why": "W", "files": ["calc.py"]}])
+        self.assertEqual(data["intent"]["matches"], "partly")
+        self.assertEqual([s["read"] for s in data["intent"]["sources"]], [True, False, True])
+        self.assertEqual(data["intent"]["checklist"], [{"text": "C", "source": "", "state": "unclear"}])
+        self.assertEqual(data["evidence"]["behaviours"], [{"text": "adds 0", "tests": [], "files": []}])
+        self.assertEqual([q["q"] for q in data["design"]["questions"]], ["Q1", "Q2", "Q3"])   # at most 3, with an answer
+        self.assertEqual(data["rules"], {"file": ".agents/review-rules.toml", "error": None, "from": "main"})
+
+    def test_a_new_version_keeps_unchanged_files_and_the_older_overview(self):
+        folder = Path(self.cli("start")["dir"])
+        (folder / "llm-v1.json").write_text(json.dumps({
+            "intent": {"summary": "I"}, "design": {"text": "D"},
+            "files": {"calc.py": {"level": "skim", "reason": "old"}, "ui/label.py": {"summary": "label"},
+                      "new.md": {"level": "skim", "reason": "Text."}}}))
+        (self.repo / "calc.py").write_text("def add(a, b):\n    return a + b + 1\n")
+        second = self.cli("start")
+        self.assertEqual((second["version"], second["needs_llm"], second["needs_overview"]), (2, ["calc.py"], True))
+        self.cli("render", str(folder))
+        data = page_data(folder)
+        files = {f["path"]: f for f in data["files"]}
+        self.assertEqual((files["calc.py"]["level"], files["calc.py"]["source"]), ("read", "default"))
+        self.assertEqual(len(files["calc.py"]["since"]), 1)
+        self.assertEqual((files["new.md"]["level"], files["new.md"]["llm_version"]), ("skim", 1))
+        self.assertEqual((data["overview_version"], data["version"], data["intent"]["summary"]), (1, 2, "I"))
+        self.assertEqual([f["path"] for f in data["files"]], ["calc.py", "ui/label.py", "new.md"])  # read first
+
+    def test_payload_is_only_for_pull_requests(self):
+        folder = self.cli("start")["dir"]
+        p = subprocess.run([sys.executable, str(SCRIPT), "payload", folder], env=self.env, input="[]",
+                           capture_output=True, text=True)
+        self.assertNotEqual(p.returncode, 0)
+
+
+class RepoFolderTest(unittest.TestCase):
+    """Without RISK_REVIEW_HOME the review lives in .risk-review in the repo root."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.repo = Path(self.tmp.name) / "repo"
+        self.repo.mkdir()
+        git(self.repo, "init", "-q", "-b", "main")
+        git(self.repo, "config", "user.email", "t@example.com")
+        git(self.repo, "config", "user.name", "T")
+        (self.repo / "calc.py").write_text("x = 1\n")
+        git(self.repo, "add", ".")
+        git(self.repo, "commit", "-qm", "init")
+        git(self.repo, "switch", "-qc", "one")
+        (self.repo / "calc.py").write_text("x = 2\n")
+        (self.repo / "sub").mkdir()
+        self.env = {k: v for k, v in os.environ.items() if k != "RISK_REVIEW_HOME"}
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def run_cli(self, *args, cwd=None):
+        return subprocess.run([sys.executable, str(SCRIPT), *args], cwd=cwd or self.repo, env=self.env,
+                              capture_output=True, text=True)
+
+    def test_folder_ignores_itself_and_open_is_relative(self):
+        p = self.run_cli("start", cwd=self.repo / "sub")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        out = json.loads(p.stdout)
+        folder = self.repo / ".risk-review"
+        self.assertEqual(Path(out["dir"]).resolve(), folder.resolve())
+        self.assertEqual((folder / ".gitignore").read_text(), "*\n")
+        self.assertEqual([f["path"] for f in out["files"]], ["calc.py"])  # the review folder is not in the diff
+        self.assertEqual(out["rules"]["file"], None)                       # no rules file on the base
+        status = subprocess.run(["git", "status", "--porcelain"], cwd=self.repo, capture_output=True, text=True).stdout
+        self.assertEqual(status.strip(), "M calc.py")
+        self.assertEqual(json.loads(self.run_cli("start").stdout)["version"], 1)
+        p = self.run_cli("render", str(folder))
+        self.assertEqual(json.loads(p.stdout)["open"], "open .risk-review/index.html")
+
+    def test_another_review_in_the_folder_is_an_error(self):
+        self.assertEqual(self.run_cli("start").returncode, 0)
+        git(self.repo, "switch", "-qc", "two")
+        p = self.run_cli("start")
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("risk-review:local/repo@one", p.stderr)
+        self.assertIn("rm -rf", p.stderr)
+
+
+class PayloadTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.folder = Path(self.tmp.name)
+        files = rr.build_files(PATCH)
+        rr.write_json(self.folder / "v1.json", {"n": 1, "at": "x", "meta": {"head": "abc123"}, "files": files, "threads": []})
+        rr.write_json(self.folder / "review.json", {"mode": "pr", "repo": "org/shop", "number": 412,
+                                                    "key": "risk-review:org/shop#412", "versions": [{"n": 1}]})
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_lines_ranges_sides_and_file_comments(self):
+        comments = [
+            {"path": "app.py", "line": 3, "body": "ok right"},
+            {"path": "app.py", "line": 2, "side": "old", "body": "ok left"},
+            {"path": "app.py", "start_line": 2, "line": 4, "body": "ok range"},
+            {"path": "app.py", "start_line": 4, "line": 21, "body": "two hunks"},
+            {"path": "app.py", "line": 10, "body": "outside"},
+            {"path": "app.py", "file": True, "body": "about the file"},
+            {"path": "nope.py", "line": 1, "body": "x"},
+            {"path": "app.py", "line": 3, "body": "  "},
+        ]
+        p = subprocess.run([sys.executable, str(SCRIPT), "payload", str(self.folder)], input=json.dumps(comments),
+                           capture_output=True, text=True)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        out = json.loads(p.stdout)
+        payload = json.loads(Path(out["payload"]).read_text())
+        self.assertEqual(set(payload), {"commit_id", "comments"})  # no body, no event: stays pending
+        self.assertEqual(payload["commit_id"], "abc123")
+        self.assertEqual([(c["line"], c["side"], c.get("start_line")) for c in payload["comments"]],
+                         [(3, "RIGHT", None), (2, "LEFT", None), (4, "RIGHT", 2), (1, "RIGHT", None)])
+        self.assertEqual(len(out["rejected"]), 4)
+        self.assertIn("repos/org/shop/pulls/412/reviews", out["command"])
+
+
+if __name__ == "__main__":
+    unittest.main()
