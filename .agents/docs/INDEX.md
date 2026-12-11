@@ -4,6 +4,7 @@
 
 | Date | Title | Status | File |
 |------|-------|--------|------|
+| 2026-12-11 | Inbox: PR state at processing, priorities, editable project and Today without a Reminder | implemented | [2026-12-11-inbox-pr-status-priorities-project.html](specs/2026-12-11-inbox-pr-status-priorities-project.html) |
 | 2026-12-11 | pr-steward: the scheduler lock file is not an uncommitted change | implemented | [2026-12-11-pr-steward-ignore-scheduler-lock.html](specs/2026-12-11-pr-steward-ignore-scheduler-lock.html) |
 | 2026-12-10 | Code review by risk, intent and evidence instead of reading every line | implemented | [2026-12-10-risk-based-code-review.html](specs/2026-12-10-risk-based-code-review.html) |
 | 2026-12-09 | mk: a skill that writes an HTML document in the michalkowol/html style | implemented | [2026-12-09-mk-html-document-skill.html](specs/2026-12-09-mk-html-document-skill.html) |

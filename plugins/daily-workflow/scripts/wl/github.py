@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
@@ -13,6 +14,14 @@ PR_FIELDS = (
     "additions,deletions,changedFiles,latestReviews,statusCheckRollup,headRefName,"
     "baseRefName,labels,comments"
 )
+# The live state of one PR for the Inbox: is it still open, who approved it, did I review it.
+STATE_FIELDS = (
+    "number,title,url,author,state,isDraft,createdAt,mergedAt,closedAt,additions,deletions,changedFiles,"
+    "reviews,reviewRequests"
+)
+PR_URL = re.compile(r"^https://github\.com/([^/\s]+)/([^/\s]+)/pull/(\d+)")
+# A comment does not change what a reviewer said before, so only these states count as their last word.
+OPINIONS = ("APPROVED", "CHANGES_REQUESTED", "DISMISSED")
 
 
 class GhError(RuntimeError):
@@ -159,4 +168,114 @@ def gather() -> dict[str, Any]:
 
     seen = {p["url"] for p in result["review_requested"]} | {p["url"] for p in result["my_prs"]}
     result["team_repo_prs"] = [p for p in team_prs if p["url"] not in seen]
+    return result
+
+
+# ---------------------------------------------------------------- live state for the Inbox
+
+def pr_key(url: str | None) -> str | None:
+    """`https://github.com/<owner>/<repo>/pull/<n>` without anything after the number, or None for another URL."""
+    match = PR_URL.match((url or "").strip())
+    return f"https://github.com/{match[1]}/{match[2]}/pull/{match[3]}" if match else None
+
+
+def epoch(ts: str | None) -> int | None:
+    try:
+        return int(core.parse_ts((ts or "").replace("Z", "+00:00")).timestamp())
+    except (TypeError, ValueError):
+        return None
+
+
+def last_opinions(reviews: list[dict[str, Any]] | None) -> dict[str, dict[str, Any]]:
+    """Per reviewer the last approval, request for changes or dismissal; `reviews` is oldest first."""
+    last: dict[str, dict[str, Any]] = {}
+    for review in sorted(reviews or [], key=lambda r: r.get("submittedAt") or ""):
+        login = (review.get("author") or {}).get("login")
+        if login and review.get("state") in OPINIONS:
+            last[login] = {"state": review["state"], "at": review.get("submittedAt")}
+    return last
+
+
+def review_state(pr: dict[str, Any], me: str) -> dict[str, Any]:
+    """What the Inbox proposal needs from one PR (`gh pr view --json STATE_FIELDS`).
+
+    `trash` is the reason when the card has nothing left to do: the PR is merged or closed, or it is someone
+    else's PR that I already reviewed and nobody asked me again in GitHub. `marks` are the labels for the page."""
+    author = (pr.get("author") or {}).get("login") or ""
+    mine = author == me
+    state = (pr.get("state") or "OPEN").lower()
+    opinions = last_opinions(pr.get("reviews"))
+    approved_by = sorted(login for login, o in opinions.items()
+                         if o["state"] == "APPROVED" and login not in (me, author))
+    my_review = opinions.get(me) or {}
+    requests = pr.get("reviewRequests") or []
+    requested_from_me = me in [r.get("login") for r in requests]
+    reviewed_by_me = (state == "open" and not mine and not requested_from_me
+                      and my_review.get("state") in ("APPROVED", "CHANGES_REQUESTED"))
+    url = pr_key(pr.get("url")) or pr.get("url") or ""
+    repo = "/".join(url.split("/")[3:5])
+
+    marks: list[dict[str, str]] = []
+    trash = ""
+    if state == "merged":
+        marks.append({"kind": "merged", "text": "Merged"})
+        trash = "PR merged"
+    elif state == "closed":
+        marks.append({"kind": "closed", "text": "Closed"})
+        trash = "PR closed"
+    elif not mine:
+        if approved_by:
+            marks.append({"kind": "approved", "text": "Approved by " + ", ".join(approved_by)})
+        if reviewed_by_me:
+            marks.append({"kind": "reviewed", "text": "Reviewed by you"})
+            trash = "already reviewed by you"
+    return {
+        "url": url,
+        "repo": repo,
+        "number": pr.get("number"),
+        "title": pr.get("title"),
+        "author": author,
+        "mine": mine,
+        "state": state,
+        "draft": bool(pr.get("isDraft")),
+        "created_at": pr.get("createdAt"),
+        "created_epoch": epoch(pr.get("createdAt")),  # the `after` of the Slack search for a direct ask
+        "merged_at": pr.get("mergedAt"),
+        "closed_at": pr.get("closedAt"),
+        "size": {"additions": pr.get("additions"), "deletions": pr.get("deletions"), "files": pr.get("changedFiles"),
+                 "estimate": estimate(pr.get("changedFiles")), "small": is_small(pr.get("changedFiles"))},
+        "approved_by": approved_by if state == "open" and not mine else [],
+        "my_review": my_review.get("state"),
+        "my_review_at": my_review.get("at"),
+        "requested_from_me": requested_from_me,
+        "reviewed_by_me": reviewed_by_me,
+        # The phrase that finds messages with a link to this PR in Slack; the repo name alone keeps it short.
+        "slack_phrase": f"{repo.split('/')[-1]}/pull/{pr.get('number')}",
+        "trash": trash,
+        "marks": marks,
+    }
+
+
+def states(urls: list[str]) -> dict[str, Any]:
+    """The live state of every PR among `urls` (other URLs are ignored), keyed by the PR URL."""
+    result: dict[str, Any] = {"generated_at": core.now_iso(), "me": None, "prs": [], "errors": []}
+    keys = list(dict.fromkeys(k for k in (pr_key(u) for u in urls) if k))
+    if not keys:
+        return result
+    try:
+        me = gh_json("api", "user")["login"]
+    except (GhError, KeyError, TypeError) as exc:
+        result["errors"].append(f"GitHub user lookup failed, is gh authenticated? {exc}")
+        return result
+    result["me"] = me
+
+    def one(url: str) -> dict[str, Any] | None:
+        try:
+            return review_state(gh_json("pr", "view", url, "--json", STATE_FIELDS), me)
+        except GhError as exc:
+            result["errors"].append(str(exc))
+            return None
+
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        result["prs"] = [p for p in pool.map(one, keys) if p]
     return result

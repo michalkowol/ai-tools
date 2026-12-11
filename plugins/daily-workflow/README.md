@@ -70,6 +70,14 @@ proposal; `j` / `→` accepts it and moves on, so only change what is wrong: cli
 After the last entry the summary holds the prompt to paste into the session. Progress survives a page reload.
 Capture creates new Inbox cards without asking. Every other Notion change comes from the pasted prompt.
 
+Processing reads the state of every PR in the Inbox again, and marks under the entry title show it. A merged or
+closed PR and a PR you already reviewed get the proposal Trash. A PR that someone else approved drops to P4 and
+is no longer urgent. A PR that someone asked you about directly on Slack (a DM, a group DM or a mention next to
+the link) is P1 with a link to the message, also when it is small or already approved; the message itself gets
+no second card. The project of a card is a list on the page: pick another one, "no project", or "New project…"
+and type a name, which the pasted prompt creates in Notion. Picking Today or Today candidates sets no Reminder
+and clears one on today.
+
 Slack To-dos and Saved: keep tasks in To-dos and material in Saved. Capture takes the to-dos whose message is at
 most 30 days old (the search is `is:todos`; Slack has no API for them, so completed ones cannot be told apart,
 to-dos typed by hand are not found and to-dos in Slack Connect channels are not visible, which every capture

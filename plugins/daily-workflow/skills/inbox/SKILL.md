@@ -39,8 +39,10 @@ Runs only when the user asks. Tell the user it takes a few minutes, then work th
 3. Keep only items that want something from the user and are still open (rules in `capture.md`). Slack to-dos are
    kept whatever they are: the user keeps tasks there on purpose, and processing still decides when one is
    something to read or information. Saved is not read. Every capture that read To-dos reports in
-   `missing_sources` that Slack Connect to-dos are not visible. Small PRs waiting for review are skipped and only counted. One candidate per
-   thread, PR or email, keyed by its source URL.
+   `missing_sources` that Slack Connect to-dos are not visible. Small PRs waiting for review are skipped and only counted,
+   unless someone asked the user about one directly on Slack. One candidate per thread, PR or email, keyed by its
+   source URL; a Slack message that only asks for a review of a PR with its own card is not a candidate
+   (`capture.md`, Review asks).
 4. Duplicates: pipe the candidate URLs as a JSON list into `worklog inbox check`, drop `known`, and drop `knowledge`
    (already stored as knowledge in the knowledge base) for candidates that come only from To-dos. Then look up the
    `new` URLs in Notion (one query on the URL field over the whole database, not only the Inbox) and drop those that
@@ -61,13 +63,15 @@ fixes what is wrong. An entry can become several cards.
 
 1. Read the whole Inbox view (`[notion].view_inbox`): cards added by hand and from the phone too. Fetch the body of
    entries whose title alone does not say what to do.
-2. Fetch the context once: existing Project options from the data source schema, the Agenda cards
-   (`view_agenda_errands`, Status Agenda), the knowledge base files from `worklog knowledge files`, today's date
-   from `worklog dates`.
+2. Fetch the context once: existing Project options from the data source schema (they also go into the page JSON
+   as `projects`), the Agenda cards (`view_agenda_errands`, Status Agenda), the knowledge base files from
+   `worklog knowledge files`, today's date from `worklog dates`, the live state of every PR in the Inbox from
+   `worklog inbox prs` and, for the open PRs of other people, the direct asks on Slack (`processing.md`, PRs).
 3. Propose for every entry (rules in `processing.md`): one or more cards, each with an action title, status,
    Category, Estimate, priority, Reminder / Due Date and Project from existing options; split the entry when it holds
    several independent actions; one line of reason for the entry; for entries that meet the two-minute rule the
-   concrete action in `two_minute`. An entry with nothing to do is `reading` (material to read or watch later) or
+   concrete action in `two_minute`. A PR entry follows the live state: merged, closed or already reviewed is
+   `trash`, a direct ask on Slack is P1, an approval by someone else is P4 and not urgent, and `marks` show it. An entry with nothing to do is `reading` (material to read or watch later) or
    `reference` (information to keep, with the knowledge base file it goes to).
 4. Write `~/.ai/worklog/inbox/<YYYY-MM-DD-HHMM>.json` (schema in `processing.md`) and run
    `worklog render-inbox <file>`. It orders the entries (blocking others first), writes the page next to the JSON,
@@ -83,8 +87,8 @@ The pasted prompt is `/daily-workflow:inbox apply <file>` followed by one JSON l
 non-Keep card (single card or `cards` for a split, format in `processing.md`). Filling the page is the consent: apply
 every line without asking again, including Trash. Entries with no line stay in the Inbox. Then write the result per
 entry into the JSON (`result`), re-render, and answer with a short summary: counts per status, cards created,
-bullets added to the Reading list, entries added to the knowledge base, failures and skipped cards (e.g. Agenda
-without a person, Reading list without the page in the config, Reference without a file).
+bullets added to the Reading list, entries added to the knowledge base, projects created, failures and skipped
+cards (e.g. Agenda without a person, Reading list without the page in the config, Reference without a file).
 
 ## Knowledge (`knowledge [days]`)
 
@@ -137,7 +141,8 @@ open ~/.ai/worklog/knowledge
 - Never send messages or emails, never react, comment or mark anything as read in the sources. Never draft replies.
   Slack To-dos and Saved are only read: never complete, clear, save, move or remind on a message there.
 - Notion: capture only creates new Inbox cards. Every other change comes from an `apply` line. Tags and projects only
-  from existing options, never create a project.
+  from existing options. The one exception: a project name the user typed on the page, which `apply` creates. Never
+  propose a new project and never create one for any other reason.
 - The knowledge base is local files, written only by `worklog knowledge add`. Fetch only public pages for it, with
   nothing but the URL in the request; never fetch a link to a company system.
 - Quote only verbatim and briefly. The one exception: a DM or group DM that becomes a card from a to-do, a

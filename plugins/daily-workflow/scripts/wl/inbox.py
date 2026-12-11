@@ -5,7 +5,7 @@ State (`state/inbox.json`, written only by `worklog inbox …`):
   seen    - source URL -> capture time, a fast duplicate filter kept for REGISTRY_DAYS
 
 The processing page (`inbox/YYYY-MM-DD-HHMM.json` -> `.html`) is declarative markup for the components in
-`assets/` (`<inbox-app>`, `<inbox-entry>`, `<inbox-card>`), copied next to the page on every render. Every value
+`assets/` (`<inbox-app>`, `<inbox-entry>`, `<inbox-card>`, `<inbox-mark>`), copied next to the page on every render. Every value
 from Notion, Slack, GitHub or email is escaped plain text and only http(s) links are kept; the per-run HTML holds
 content only, the look and behaviour live in the assets."""
 from __future__ import annotations
@@ -29,6 +29,8 @@ ASSETS = ("inbox.css", "inbox-logic.js", "inbox-components.js")
 OUTCOMES = ("done", "next", "today_candidates", "today", "calendar", "waiting", "agenda", "reading", "reference",
             "someday", "icebox", "trash", "keep")
 CARD_ATTRS = ("outcome", "category", "estimate", "priority", "reminder", "due", "project", "agenda", "file")
+# Marks under the entry title: the PR state and a direct ask on Slack. An unknown kind is shown without a colour.
+MARK_KINDS = ("approved", "asked", "merged", "closed", "reviewed")
 
 
 # ---------------------------------------------------------------- state
@@ -154,16 +156,36 @@ def _category(value: Any) -> str:
     return "Home" if "Home" in cats else "Work"
 
 
-def _card(card: dict[str, Any], fallback_title: Any = "") -> str:
+def project_names(data: dict[str, Any]) -> list[str]:
+    """The existing Project options of the page JSON, in their order, without empty names and repeats."""
+    names = [str(p).strip() for p in data.get("projects") or [] if isinstance(p, str)]
+    return list(dict.fromkeys(n for n in names if n))
+
+
+def _card(card: dict[str, Any], fallback_title: Any = "", projects: list[str] | None = None) -> str:
     outcome = card.get("outcome") if card.get("outcome") in OUTCOMES else "keep"
     attrs = [("outcome", outcome), ("category", _category(card.get("category")))]
     attrs += [(k, card.get(k)) for k in CARD_ATTRS[2:-1]]
+    if projects and card.get("project") not in projects:
+        # The proposal uses only existing projects; a new one comes only from a name the user types on the page.
+        attrs = [(k, "" if k == "project" else v) for k, v in attrs]
     attrs.append(("file", card.get("file") if knowledge.valid_file(card.get("file")) else ""))
     title = card.get("title") or fallback_title
     return f"    <inbox-card{_attrs(attrs)}>{e(title)}</inbox-card>\n"
 
 
-def _entry(entry: dict[str, Any]) -> str:
+def _marks(entry: dict[str, Any]) -> str:
+    out = []
+    for mark in entry.get("marks") or []:
+        if not isinstance(mark, dict) or not str(mark.get("text") or "").strip():
+            continue
+        kind = mark.get("kind") if mark.get("kind") in MARK_KINDS else ""
+        out.append(f"    <inbox-mark{_attrs([('kind', kind), ('href', safe_url(mark.get('url')))])}>"
+                   f"{e(mark.get('text'))}</inbox-mark>\n")
+    return "".join(out)
+
+
+def _entry(entry: dict[str, Any], projects: list[str] | None = None) -> str:
     cards = [c for c in entry.get("cards") or [] if isinstance(c, dict)]
     if not cards:
         raise ValueError(f"entry {entry.get('id')!r} has no cards; the page JSON needs `cards` (format {PAGE_FORMAT})")
@@ -176,7 +198,8 @@ def _entry(entry: dict[str, Any]) -> str:
     return (
         f"  <inbox-entry{head}>\n"
         f"    <inbox-original{orig}>{e(entry.get('title'))}</inbox-original>\n"
-        + "".join(_card(c, entry.get("title") if i == 0 else "") for i, c in enumerate(cards))
+        + _marks(entry)
+        + "".join(_card(c, entry.get("title") if i == 0 else "", projects) for i, c in enumerate(cards))
         + why
         + two
         + "  </inbox-entry>\n"
@@ -203,7 +226,9 @@ def render(data: dict[str, Any], file_label: str) -> str:
         f"  <inbox-missing{_attrs([('source', m.get('source'))])}>{e(m.get('reason'))}</inbox-missing>\n"
         for m in data.get("missing_sources") or [] if isinstance(m, dict)
     )
-    body = "".join(_entry(x) for x in entries)
+    names = project_names(data)
+    projects = "".join(f"  <inbox-project{_attrs([('name', n)])}></inbox-project>\n" for n in names)
+    body = "".join(_entry(x, names) for x in entries)
     return (
         "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"UTF-8\">\n"
         "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n"
@@ -213,7 +238,7 @@ def render(data: dict[str, Any], file_label: str) -> str:
         "<script defer src=\"assets/inbox-logic.js\"></script>\n"
         "<script defer src=\"assets/inbox-components.js\"></script>\n"
         "</head>\n<body>\n"
-        f"<inbox-app{app}>\n{agenda}{files}{missing}{body}</inbox-app>\n"
+        f"<inbox-app{app}>\n{agenda}{files}{projects}{missing}{body}</inbox-app>\n"
         "</body>\n</html>\n"
     )
 

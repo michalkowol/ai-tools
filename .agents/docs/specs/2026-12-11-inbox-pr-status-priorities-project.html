@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="html-spec" content="1">
+  <title>Inbox: PR state at processing, priorities, editable project and Today without a Reminder</title>
+  <link rel="stylesheet" href="assets/style.css">
+  <script defer src="assets/global-components.js"></script>
+  <script defer src="assets/local-components.js"></script>
+</head>
+<body>
+<main>
+
+  <spec-header date="2026-12-11" status="implemented">
+    <h1>Inbox: PR state at processing, priorities, editable project and Today without a Reminder</h1>
+    <p>Processing reads the live state of every PR: an approval lowers the priority, a direct ask on Slack raises it, a merged PR goes to Trash. Also the P4 priority, a project that can be edited on the page, and Today without a Reminder on today.</p>
+  </spec-header>
+
+  <section id="context">
+    <h2>Context</h2>
+    <p>Inbox creates a PR card once and never checks the PR again. The card of a merged PR still gets a review proposal, and a PR that someone already approved has the same priority as a PR whose author is waiting. Five changes:</p>
+    <ol>
+      <li>Processing checks the state of the PR. When someone already approved it, the priority drops (to P4, <a href="#D13">D13</a>). When someone asked me directly on Slack, the priority is P1, also with an approval. Both are clearly visible in the card.</li>
+      <li>A merged PR gets the proposal Trash.</li>
+      <li>Picking Today does not add a Reminder on today.</li>
+      <li>Notion has a new priority, P4.</li>
+      <li>A project can be added to a card, but it cannot be edited on the page. It has to be editable.</li>
+    </ol>
+  </section>
+
+  <section id="facts">
+    <h2>Facts</h2>
+    <h3>PRs in the Inbox today</h3>
+    <ul>
+      <li><code>worklog github</code> returns only open PRs (queries with <code>is:open</code>): <code>review_requested</code>, <code>my_prs</code>, <code>team_repo_prs</code>. A merged PR is not in it. <cite><code>plugins/daily-workflow/scripts/wl/github.py</code>, <code>gather()</code></cite></li>
+      <li>Every PR already has <code>review_decision</code>, <code>latest_reviews</code> (author, state, time), <code>review_requested</code>, <code>requested_from_me_directly</code> and <code>ci</code>. It has no PR state and no merge date. <cite><code>github.py</code>, <code>PR_FIELDS</code> and <code>slim()</code></cite></li>
+      <li>"A PR is captured once; its card carries the state at capture time." <cite><code>skills/inbox/references/capture.md</code>, GitHub</cite></li>
+      <li>Processing reads the Inbox from Notion and does not refresh the PR state. It opens <code>worklog github</code> only for the size, when the card has no file count. <cite><code>skills/inbox/SKILL.md</code>, Process 1-3; <code>references/processing.md</code>, Proposal rules</cite></li>
+      <li>Priority: "one of P1, P2, P3. P1 for a review when the author is blocked." Reminder: "today for blocking items". <cite><code>references/processing.md:86</code> and the Reminder rule</cite></li>
+      <li>Small PRs waiting for review (fewer than 10 files): capture skips them, also on a direct request in GitHub, and processing proposes Trash. <cite><code>capture.md</code>, GitHub; <code>processing.md</code>; spec <code>2026-11-24-inbox-small-prs-and-pr-estimate.html</code></cite></li>
+      <li>One candidate per thread, PR or email, keyed by the source URL. A Slack message that asks for a review and the PR itself are two candidates and two cards. <cite><code>SKILL.md</code>, Capture 3; <code>capture.md</code>, Card</cite></li>
+      <li>Capture drops a Slack thread when I replied after the message or added a reaction to it. <cite><code>capture.md</code>, Slack</cite></li>
+    </ul>
+    <h3>The page</h3>
+    <ul>
+      <li>An entry shows "someone is waiting", the age, the original title with the source, the cards with their fields, the two-minute box and the reason line. It has no marks for the PR state. <cite><code>scripts/wl/assets/inbox-components.js</code>, <code>renderEntry()</code></cite></li>
+      <li>Order of the entries: two-minute rule, then <code>waiting_on_me</code>, then entries with a Due Date, the rest oldest first. <cite><code>scripts/wl/inbox.py</code>, <code>order()</code></cite></li>
+      <li>Picking Today or Today candidates on a card without a Reminder sets the Reminder to today. <cite><code>assets/inbox-logic.js</code>, <code>setField()</code>; spec <code>2026-11-27-inbox-dates-and-calendar.html</code>, D6</cite></li>
+      <li>The list of priorities on the page is <code>['P1', 'P2', 'P3']</code>; the Notion model in the skill also knows only P1, P2 and P3. <cite><code>assets/inbox-logic.js:18</code>; <code>skills/morning/references/gtd-rules.md:18</code> and <code>:39</code></cite></li>
+      <li>The project is on the page only when the card has one, as a field without editing ("Change the project with a note for AI"). A card without a project shows no field. The project changes only through the note for AI. <cite><code>assets/inbox-components.js:334-336</code> and <code>:213</code></cite></li>
+      <li>The page JSON has no list of projects. Processing fetches the Project options from the database schema only to propose a project. Agenda and the Reference file have lists in the JSON (<code>agenda_cards</code>, <code>knowledge_files</code>) and are choice lists on the page. <cite><code>SKILL.md</code>, Process 2; <code>processing.md</code>, Page JSON; <code>inbox-components.js</code>, <code>renderFields()</code></cite></li>
+      <li>Rule: tags and projects only from existing options, never create a project. <cite><code>SKILL.md</code>, Ground rules; <code>gtd-rules.md</code>, Rules for changes</cite></li>
+    </ul>
+    <h3>Notion</h3>
+    <ul>
+      <li>The Tags field already has the option P4. <cite>the user's message, 2026-12-11</cite></li>
+    </ul>
+    <h3>GitHub and Slack</h3>
+    <ul>
+      <li><code>gh pr view &lt;url&gt; --json</code> has the fields <code>state</code>, <code>mergedAt</code>, <code>closed</code>, <code>closedAt</code>, <code>latestReviews</code>, <code>reviewDecision</code>, <code>reviewRequests</code>, <code>isDraft</code>, <code>author</code>. <cite>field list of <code>gh pr view --json</code>, gh 2.45.0</cite></li>
+      <li>The PR state is OPEN, CLOSED or MERGED. <code>latestReviews</code> gives the last review of every person (APPROVED, CHANGES_REQUESTED, COMMENTED, DISMISSED). <code>reviewDecision</code> is APPROVED only when the branch rules are met. <cite>GitHub GraphQL: <code>PullRequestState</code>, <code>PullRequestReviewState</code>, <code>PullRequestReviewDecision</code></cite></li>
+      <li>A Slack search for the phrase <code>"&lt;repo&gt;/pull/&lt;n&gt;"</code> finds the messages with a link to that PR in DMs and in channels. A result gives the author, the time and the permalink, and the results are paged. <cite>checked with the Slack connector, 2026-12-11</cite></li>
+      <li>The search does not see Slack Connect channels. <cite><code>capture.md</code>, Slack</cite></li>
+    </ul>
+  </section>
+
+  <section id="out-of-scope">
+    <h2>Out of scope</h2>
+    <ul>
+      <li>Cards that already left the Inbox (Next Actions, Waiting for and others): their priority and status are not refreshed.</li>
+      <li>The day plan (Morning) and its rules for PRs.</li>
+      <li>Changes in GitHub and Slack: both sources are only read.</li>
+      <li>The PR state between building the page and apply: apply uses what is on the page.</li>
+      <li>The AI proposing a project that does not exist yet: it still proposes only existing options. A new project comes only from a name typed on the page (<a href="#D14">D14</a>).</li>
+    </ul>
+  </section>
+
+  <section id="decisions">
+    <h2>Decision log</h2>
+
+    <spec-decision did="D1" round="1" from="Q1" topic="Approval">
+      <p class="q">What does "someone already approved" mean?</p>
+      <spec-option value="A" label="At least one current approval by someone else" recommended chosen>The last review of that person is APPROVED. In a repo with two required approvals the priority drops after the first one.</spec-option>
+      <spec-option value="B" label="GitHub counts the PR as approved">The review decision is APPROVED, so the PR has as many approvals as the branch requires. With two required, one approval changes nothing.</spec-option>
+      <p class="why">The request says "someone already approved", so the first approval by another person is enough. It is about other people's PRs that wait for my review.</p>
+    </spec-decision>
+
+    <spec-decision did="D2" round="1" from="Q2" topic="Approval">
+      <p class="q">What does an approval change besides the priority?</p>
+      <spec-option value="A" label="The entry is no longer urgent" recommended chosen>No "someone is waiting", no place at the front of the queue and no Reminder on today. The author is no longer blocked by me.</spec-option>
+      <spec-option value="B" label="Only the priority P3">The order on the page and the Reminder as today.</spec-option>
+      <p class="why">After an approval the author is not blocked by me, so the entry loses what marks a blocking item.</p>
+    </spec-decision>
+
+    <spec-decision did="D3" round="1" from="Q3" topic="Slack">
+      <p class="q">What counts as a direct ask on Slack?</p>
+      <spec-option value="A" label="A DM or group DM to me" recommended chosen></spec-option>
+      <spec-option value="B" label="An @mention of me next to the link, in any channel" recommended chosen></spec-option>
+      <spec-option value="C" label="A post with the link in a followed channel, without a mention">A request to the team, not to me. It raises every PR posted to such a channel to P1.</spec-option>
+      <p class="why">Direct means addressed to me: a message with a link to the PR, from anyone but me, sent after the PR was opened. A post to a team channel is a request to the team.</p>
+    </spec-decision>
+
+    <spec-decision did="D4" round="1" from="Q4" topic="Slack">
+      <p class="q">When does Inbox look for the ask on Slack?</p>
+      <spec-option value="A" label="At processing, for every PR waiting for review in the Inbox" recommended chosen>One search for the link per PR. It works for old cards, for asks sent after capture and for asks I already answered ("ok, will look"). A few more queries per run.</spec-option>
+      <spec-option value="B" label="Only at capture">When a captured thread has a link to the PR, capture adds the ask to the PR card. No extra queries, but it misses later asks and the ones I answered, because capture drops such threads.</spec-option>
+      <p class="why">A search at processing also finds asks that capture never sees; the cost is one search per PR waiting for review.</p>
+    </spec-decision>
+
+    <spec-decision did="D5" round="1" from="Q5" topic="Slack">
+      <p class="q">The ask on Slack and the PR are two cards today. What happens to the Slack card?</p>
+      <spec-option value="A" label="One card: the PR" recommended chosen>Capture creates no card for such a message, the ask is shown on the PR card. A Slack card that is already in the Inbox gets the proposal Trash with the reason "covered by the PR card".</spec-option>
+      <spec-option value="B" label="Two cards, the Slack one to Trash">Capture unchanged. Processing proposes Trash for the Slack card when the PR has a card in the same Inbox.</spec-option>
+      <spec-option value="C" label="No change">Both cards stay, each with its own proposal.</spec-option>
+      <p class="why">The ask and the PR are one thing to do. It applies to a message that only asks for a review of a PR that has its own card.</p>
+    </spec-decision>
+
+    <spec-decision did="D6" round="1" from="Q6" topic="Slack">
+      <p class="q">A small PR (fewer than 10 files) that someone asked about directly on Slack?</p>
+      <spec-option value="A" label="Exception: a card with P1" recommended chosen>When capture sees the ask in the captured messages, it creates the PR card despite the size. Processing does not propose Trash for a small PR with an ask.</spec-option>
+      <spec-option value="B" label="No exception">A small PR still has no card. The Slack message gets a normal card.</spec-option>
+      <p class="why">A direct ask wins over the small PR rule (D4 of <code>2026-11-24-inbox-small-prs-and-pr-estimate.html</code>, where every small PR went to the recurring code review card).</p>
+    </spec-decision>
+
+    <spec-decision did="D7" round="1" from="Q7" topic="Page">
+      <p class="q">Where are the approval and the Slack ask clearly visible?</p>
+      <spec-option value="A" label="Marks on the entry on the page" recommended chosen>Coloured marks under the entry title: "Approved by bob", "Asked on Slack by Alice" with a link to the message, "Merged". The reason for the priority is also in the reason line.</spec-option>
+      <spec-option value="B" label="Marks on the page and a line in the Notion card">Like A, and apply appends a line to the card body, e.g. "Asked on Slack by Alice, 2026-12-10" with a link. It is visible later in Notion, but it is the state of the processing day.</spec-option>
+      <spec-option value="C" label="Only the reason line">The look of the page does not change.</spec-option>
+      <p class="why">The reason for the priority is visible at a glance where the entry is processed, and Notion keeps no state that goes out of date.</p>
+    </spec-decision>
+
+    <spec-decision did="D8" round="1" from="Q8" topic="PR state">
+      <p class="q">A PR closed without a merge?</p>
+      <spec-option value="A" label="Trash, like a merged one" recommended chosen>There is nothing to review. Reason: "PR closed".</spec-option>
+      <spec-option value="B" label="The normal proposal">A closed PR is sometimes reopened.</spec-option>
+      <p class="why">A closed PR has nothing to review.</p>
+    </spec-decision>
+
+    <spec-decision did="D9" round="1" from="Q9" topic="PR state">
+      <p class="q">An open PR that I already reviewed?</p>
+      <spec-option value="A" label="Trash" recommended chosen>Reason: "already reviewed by you". The review is done, the card is out of date.</spec-option>
+      <spec-option value="B" label="Done">The card goes to Done (today), although the review may be a few days old.</spec-option>
+      <spec-option value="C" label="No change">My review does not change the proposal.</spec-option>
+      <p class="why">The review is done. It applies when my last review is an approval or a request for changes and nobody asked me again; a comment alone does not count.</p>
+    </spec-decision>
+
+    <spec-decision did="D10" round="1" from="Q10" topic="PR state">
+      <p class="q">My own PRs in the Inbox?</p>
+      <spec-option value="A" label="Only merged or closed → Trash" recommended chosen>The rest as today: the card carries the state from capture.</spec-option>
+      <spec-option value="B" label="The proposal from the live state">The reason for the card is gone (CI green, a review arrived) → Trash. An approval and green CI → two-minute rule: "Merge". More rules and a higher risk of a wrong proposal.</spec-option>
+      <p class="why">Only the rule that was asked for applies to my own PRs (cards like "Fix failing CI…" or a PR waiting for review for more than a day).</p>
+    </spec-decision>
+
+    <spec-decision did="D11" round="1" from="Q11" topic="Today">
+      <p class="q">What happens to the Reminder when Today is picked?</p>
+      <spec-option value="A" label="It is not set, and a Reminder on today is cleared" recommended chosen>Picking Today adds no Reminder. A Reminder equal to today's date, e.g. from the AI proposal, is removed. Other dates stay.</spec-option>
+      <spec-option value="B" label="It is only not set">A Reminder that the AI proposed for today stays, I clear it by hand.</spec-option>
+      <p class="why">The status Today already says when; a Reminder on today adds nothing, also when the AI proposed it.</p>
+    </spec-decision>
+
+    <spec-decision did="D12" round="1" from="Q12" topic="Today">
+      <p class="q">Does the same apply to Today candidates?</p>
+      <spec-option value="A" label="No, only Today" recommended>Today candidates still gets a Reminder on today.</spec-option>
+      <spec-option value="B" label="Yes, the same" chosen>Both statuses without a Reminder on today.</spec-option>
+      <p class="why">Both statuses follow one rule. With <a href="#D11">D11</a> this replaces D6 of <code>2026-11-27-inbox-dates-and-calendar.html</code>, where picking Today or Today candidates without a Reminder set it to today.</p>
+    </spec-decision>
+
+    <spec-decision did="D13" round="1" from="Q13" topic="P4">
+      <p class="q">When does the AI propose P4?</p>
+      <spec-option value="A" label="Never on its own, I pick it by hand" recommended>The AI proposes P1–P3 as today.</spec-option>
+      <spec-option value="B" label="A PR with an approval gets P4 instead of P3" chosen>P4 then means "someone else already covered it".</spec-option>
+      <p class="why">P4 marks a review that someone else already covered, so it replaces the P3 of the request. The page has P4 in the list of priorities whatever the answer.</p>
+    </spec-decision>
+
+    <spec-decision did="D14" round="1" from="Q14" topic="Project">
+      <p class="q">How is the project changed on the page?</p>
+      <spec-option value="A" label="A list of the existing projects" recommended>The Project field is a list like Agenda: the options from Notion and "no project", shown also on a card without a project. Processing writes the options into the page JSON. A new project cannot be created.</spec-option>
+      <spec-option value="B" label="The list and typing a new one" chosen>Like A, plus an own name, and apply creates the option in Notion. It changes the rule "never create a project".</spec-option>
+      <p class="why">The project can be changed, removed or typed as a new name on the page. A name typed on the page is the one exception to "never create a project".</p>
+    </spec-decision>
+
+    <spec-decision did="D15" after-implementation="2026-12-11" topic="PR state">
+      <p class="q">Where does the live state of a PR come from?</p>
+      <p class="choice">From a new command, <code>worklog inbox prs</code>: the source URLs of the Inbox entries on stdin, one <code>gh pr view</code> per PR. It returns the state, the approvals, my own review, the size, the phrase for the Slack search, the reason for Trash and the marks for the page. The size also replaces <code>worklog github</code> as the fallback for the estimate of a card without a file count.</p>
+      <p class="why">No decision covered it. <code>worklog github</code> lists only open PRs, and one command keeps every rule that needs no judgement in code and under test.</p>
+    </spec-decision>
+
+    <spec-decision did="D16" after-implementation="2026-12-11" topic="Approval">
+      <p class="q">Which review of a person counts as their last one?</p>
+      <p class="choice">The last approval, request for changes or dismissal. A comment after an approval does not cancel it, and a dismissed approval does not count. The PR author and I are never "someone else".</p>
+      <p class="why"><a href="#D1">D1</a> and <a href="#D9">D9</a> speak of the last review. GitHub keeps an approval valid after a later comment, and the list of latest reviews would show the comment instead.</p>
+    </spec-decision>
+
+    <spec-decision did="D17" after-implementation="2026-12-11" topic="PR state">
+      <p class="q">In what order do the PR rules apply?</p>
+      <p class="choice">The first one that fits: merged or closed → Trash; already reviewed by me → Trash; a direct ask → P1, urgent, never Trash as a small PR; a small PR → Trash as before; an approval by someone else → P4, not urgent; otherwise as before.</p>
+      <p class="why">The decisions give single rules. A merged PR needs nothing whatever else is true, and the ask wins over the size (<a href="#D6">D6</a>) and over an approval (the request).</p>
+    </spec-decision>
+
+    <spec-decision did="D18" after-implementation="2026-12-11" topic="PR state">
+      <p class="q">Does "nobody asked me again" include Slack?</p>
+      <p class="choice">Yes. A PR I already reviewed stays a task when a direct ask on Slack is newer than my review.</p>
+      <p class="why"><a href="#D9">D9</a> does not say where the new ask comes from; an ask on Slack after my review is an ask to look again.</p>
+    </spec-decision>
+
+    <spec-decision did="D19" after-implementation="2026-12-11" topic="Slack">
+      <p class="q">How is the direct ask searched, and which message counts?</p>
+      <p class="choice">Two searches per open PR of someone else, for the phrase <code>"&lt;repo&gt;/pull/&lt;n&gt;"</code> since the PR was opened: one in DMs and group DMs, one with a mention of me in any channel. Every hit that is not from me counts, also one I already answered, and the newest one is shown. A failed search is reported as a missing source and the PRs are proposed without asks.</p>
+      <p class="why"><a href="#D3">D3</a> and <a href="#D4">D4</a> name what counts and when to search, not how. The link in a DM or next to a mention is the ask, so no judgement of the text is needed.</p>
+    </spec-decision>
+
+    <spec-decision did="D20" after-implementation="2026-12-11" topic="Page">
+      <p class="q">Which marks are there, and how do they reach the page?</p>
+      <p class="choice">The entry in the page JSON has <code>marks</code>, shown right under the original title: "Approved by &lt;logins&gt;" (olive), "Asked on Slack by &lt;name&gt;" with a link to the message (clay), "Merged", "Closed" and "Reviewed by you" (dark). My own open PRs get no approval mark.</p>
+      <p class="why"><a href="#D7">D7</a> gives three examples; the other two reasons for Trash need a mark too. An approval changes nothing for my own PRs (<a href="#D10">D10</a>).</p>
+    </spec-decision>
+
+    <spec-decision did="D21" after-implementation="2026-12-11" topic="Slack">
+      <p class="q">How does capture treat a message that asks for a review?</p>
+      <p class="choice">A message with a link to a PR among the DMs, group DMs and mentions of the capture window is a direct ask, also when I already replied to it. It gets no card when it only asks for the review and the PR gets a card in this capture or already has one (registry or Notion); its permalink is recorded so it is not looked at again. A message that asks for more, or about a PR without a card, is a candidate as before. At processing a Slack entry goes to Trash only when its PR has an entry in the same Inbox.</p>
+      <p class="why"><a href="#D5">D5</a> and <a href="#D6">D6</a> do not say what "has its own card" and "only asks" mean. A reply on Slack does not do the review, so the ask still counts.</p>
+    </spec-decision>
+
+    <spec-decision did="D22" after-implementation="2026-12-11" topic="Project">
+      <p class="q">How does the project list work on the page and at apply?</p>
+      <p class="choice">Processing writes the existing options into the page JSON as <code>projects</code>, and the renderer drops a proposed project that is not in it. The list has "no project", the existing projects and "New project…", which asks for a name. A typed name that differs from an existing project only in case or spacing picks that project, and commas are removed. Apply creates the option only when Notion has none: first by setting it on the card, and when Notion rejects that, by a schema change that lists every existing option.</p>
+      <p class="why"><a href="#D14">D14</a> allows a new project only from a typed name. Dropping unknown proposals keeps the AI from adding one, and a near duplicate would split one project in two.</p>
+    </spec-decision>
+  </section>
+
+  <section id="prompt">
+    <h2>Prompt</h2>
+    <spec-prompt file=".agents/docs/specs/2026-12-11-inbox-pr-status-priorities-project.html"></spec-prompt>
+  </section>
+
+</main>
+</body>
+</html>

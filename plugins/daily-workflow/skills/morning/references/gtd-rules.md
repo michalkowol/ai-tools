@@ -15,7 +15,7 @@ IDs are in `~/.ai/worklog/config.toml` under `[notion]`.
 | Status | select | Inbox, Next Actions, In progress, Today candidates, Today, Done (today), Done, Agenda, Projects, Calendar, Icebox, Waiting for, Someday/Maybe, Errands |
 | Category | multi_select | Work, Home (a card can have both) |
 | Estimate | select | 0.25 x 🍅, 0.5 x 🍅, 1 x 🍅, 2 x 🍅, 3 x 🍅, 4 x 🍅, 5 x 🍅, 6 x 🍅, 10 x 🍅, None |
-| Tags | multi_select | P1, P2, P3, ♻️ Recurring |
+| Tags | multi_select | P1, P2, P3, P4, ♻️ Recurring |
 | Project | select | only existing options |
 | Reminder | date | the day (or time) to work on the card |
 | Due Date | date | hard deadline |
@@ -36,7 +36,7 @@ In SQL, dates are `date:Reminder:start`, `date:Due Date:start`, and the URL is `
 ## Estimates and priorities
 
 - Light task: ≤ 1 x 🍅. Heavy task: ≥ 2 x 🍅. `None` for Agenda, Errands and work tracked in Jira.
-- One priority tag per card: P1, P2 or P3. ♻️ Recurring can sit next to it.
+- One priority tag per card: P1, P2, P3 or P4. ♻️ Recurring can sit next to it.
 
 ## Views used by the day plan
 
@@ -67,5 +67,5 @@ In SQL, dates are `date:Reminder:start`, `date:Due Date:start`, and the URL is `
 - One exception: the inbox skill's capture creates new cards with Status Inbox without asking. It never changes existing cards; processing applies only what the user filled in on the inbox page.
 - The Morning `apply` prompt pasted from the plan page sets Status `Done (today)` on the ticked Notion cards and carries out the clear notes for AI written on the page without asking again; an unclear note, or one that cannot be undone, is asked about first. It changes nothing else.
 - Every card must have Status, Category and Estimate, otherwise it lands in the Inbox view.
-- Tags and projects only from existing options. Never create a new project.
+- Tags and projects only from existing options. Never create a new project; the one exception is a project name the user typed on the inbox page, which the inbox `apply` creates.
 - Propose only the Reminders for today's tasks and the cards for sprint tickets above, nothing else unless the user asks.

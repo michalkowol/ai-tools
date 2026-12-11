@@ -98,11 +98,48 @@ test('Calendar, Today and Today candidates use the Next Actions fields', () => {
   assert.equal(L.OUTCOMES.today_candidates, 'Today candidates');
 });
 
-test('Today and Today candidates without a reminder get today, Calendar does not', () => {
-  assert.equal(L.setField(card({ reminder: '' }), 'outcome', 'today', TODAY).reminder, TODAY);
-  assert.equal(L.setField(card({ reminder: '' }), 'outcome', 'today_candidates', TODAY).reminder, TODAY);
-  assert.equal(L.setField(card({ reminder: '2026-11-30' }), 'outcome', 'today', TODAY).reminder, '2026-11-30');
+test('Today and Today candidates set no reminder and clear one on today', () => {
+  for (const outcome of ['today', 'today_candidates']) {
+    assert.equal(L.setField(card({ reminder: '' }), 'outcome', outcome, TODAY).reminder, '');
+    assert.equal(L.setField(card({ reminder: TODAY }), 'outcome', outcome, TODAY).reminder, '');
+    assert.equal(L.setField(card({ reminder: '2026-11-30' }), 'outcome', outcome, TODAY).reminder, '2026-11-30');
+    assert.equal(L.setField(card({ reminder: '2026-11-20' }), 'outcome', outcome, TODAY).reminder, '2026-11-20');
+  }
   assert.equal(L.setField(card({ reminder: '' }), 'outcome', 'calendar', TODAY).reminder, '');
+  assert.equal(L.setField(card({ reminder: TODAY }), 'outcome', 'next', TODAY).reminder, TODAY);
+  // A reminder picked by hand after the status stays.
+  const today = L.setField(card({ reminder: TODAY }), 'outcome', 'today', TODAY);
+  assert.equal(L.setField(today, 'reminder', TODAY, TODAY).reminder, TODAY);
+});
+
+test('P4 is one of the priorities', () => {
+  assert.deepEqual(L.PRIORITIES, ['P1', 'P2', 'P3', 'P4']);
+  assert.equal(parse(L.applyLine('p1', [card({ priority: 'P4' })], '')).priority, 'P4');
+});
+
+test('the project list offers no project, the existing ones and a new name', () => {
+  const projects = ['Hiring', 'Platform'];
+  assert.deepEqual(L.projectOptions(projects, 'Hiring'),
+    [['', 'no project'], ['Hiring', 'Hiring'], ['Platform', 'Platform'], [L.NEW_PROJECT, 'New project…']]);
+  assert.deepEqual(L.projectOptions(projects, 'Onboarding').slice(-2),
+    [['Onboarding', 'Onboarding (new project)'], [L.NEW_PROJECT, 'New project…']]);
+  assert.deepEqual(L.projectOptions([], ''), [['', 'no project'], [L.NEW_PROJECT, 'New project…']]);
+});
+
+test('a typed project name picks the existing project when only case or spacing differs', () => {
+  const projects = ['Hiring', 'Platform'];
+  assert.equal(L.projectName(projects, '  hiring '), 'Hiring');
+  assert.equal(L.projectName(projects, 'Team   onboarding'), 'Team onboarding');
+  assert.equal(L.projectName(projects, 'Q1, plan'), 'Q1 plan');
+  assert.equal(L.projectName(projects, '   '), '');
+  assert.equal(L.projectName(projects, null), '');
+});
+
+test('the project can be changed and removed, and goes into the apply line', () => {
+  const changed = L.setField(card(), 'project', 'Platform', TODAY);
+  assert.equal(parse(L.applyLine('p1', [changed], '')).project, 'Platform');
+  assert.equal(L.fieldChanged(card(), changed, 'project'), true);
+  assert.equal(parse(L.applyLine('p1', [L.setField(card(), 'project', '', TODAY)], '')).project, '');
 });
 
 test('prompt has the apply header and one line per non-Keep entry', () => {

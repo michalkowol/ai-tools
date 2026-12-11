@@ -11,6 +11,7 @@ Usage (the most common ones):
   worklog.py plan-apply plans/2026-11-23.json < pasted-lines  # ticks, notes for AI, list order and board moves from the plan page
   worklog.py plan-result plans/2026-11-23.json < result-lines # what became of the notes for AI
   worklog.py inbox start|check|record       # inbox capture state (JSON)
+  worklog.py inbox prs                      # live state of the PRs in the Inbox (URLs as a JSON list on stdin)
   worklog.py render-inbox inbox/2026-11-23-0930.json
   worklog.py knowledge start|files|check|add|record  # local knowledge base (md files) from Slack to-dos and channels
 """
@@ -233,6 +234,8 @@ def cmd_inbox(args) -> int:
         dump(inbox.start())
     elif args.action == "check":
         dump(inbox.check(read_list(args.urls)))
+    elif args.action == "prs":
+        dump(github.states(read_list(args.urls)))
     else:
         dump(inbox.record(read_list(args.urls), args.cursor))
     return 0
@@ -356,8 +359,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("path")
     p.set_defaults(func=cmd_plan_result)
 
-    p = sub.add_parser("inbox", help="inbox capture state: window, duplicate check, record")
-    p.add_argument("action", choices=("start", "check", "record"))
+    p = sub.add_parser("inbox", help="inbox capture state (window, duplicate check, record) and the live state "
+                                     "of the PRs in the Inbox")
+    p.add_argument("action", choices=("start", "check", "record", "prs"))
     p.add_argument("urls", nargs="*", help="source URLs (or a JSON list on stdin)")
     p.add_argument("--cursor", help="record: the started_at of this capture")
     p.set_defaults(func=cmd_inbox)

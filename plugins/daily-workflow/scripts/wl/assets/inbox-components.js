@@ -9,9 +9,11 @@
  *   <inbox-app file date generated-at [captured] [skipped]>
  *     <inbox-agenda name>                         an Agenda card the user can pick
  *     <inbox-knowledge file>title</inbox-knowledge>  a knowledge base file the user can pick for Reference
+ *     <inbox-project name>                        an existing project the user can pick
  *     <inbox-missing source>reason</inbox-missing>  a source that failed during capture
  *     <inbox-entry entry-id age [page-url] [waiting] [result]>
  *       <inbox-original [href] [label]>original title</inbox-original>
+ *       <inbox-mark [kind] [href]>text</inbox-mark>  PR state or a direct ask on Slack: approved, asked, merged, closed, reviewed
  *       <inbox-card outcome category estimate priority reminder due project agenda file>proposed title</inbox-card>
  *       <inbox-why>AI reason</inbox-why>
  *       <inbox-two-minute>the action to do right now</inbox-two-minute>   only when the two-minute rule fits
@@ -65,6 +67,8 @@
         title: orig ? orig.textContent.trim() : '',
         source: orig && orig.getAttribute('label')
           ? { label: orig.getAttribute('label'), url: safeUrl(orig.getAttribute('href')) } : null,
+        marks: [...this.querySelectorAll('inbox-mark')].map((m) => ({ kind: m.getAttribute('kind') || '',
+          text: m.textContent.trim(), url: safeUrl(m.getAttribute('href')) })).filter((m) => m.text),
         why: (this.querySelector('inbox-why') || {}).textContent?.trim() || '',
         twoMinute: (this.querySelector('inbox-two-minute') || {}).textContent?.trim() || '',
         cards: [...this.querySelectorAll('inbox-card')].map((c) => c.data),
@@ -83,6 +87,7 @@
       this.entries = [...this.querySelectorAll('inbox-entry')].map((e) => e.data).filter((e) => e.id && e.cards.length);
       this.people = [...this.querySelectorAll('inbox-agenda')].map((a) => a.getAttribute('name')).filter(Boolean);
       this.files = [...this.querySelectorAll('inbox-knowledge')].map((k) => k.getAttribute('file')).filter(Boolean);
+      this.projects = [...this.querySelectorAll('inbox-project')].map((p) => p.getAttribute('name')).filter(Boolean);
       this.missing = [...this.querySelectorAll('inbox-missing')]
         .map((m) => `${m.getAttribute('source') || ''} (${m.textContent.trim()})`);
       this.key = `daily-workflow:inbox:${this.file}`;
@@ -210,7 +215,7 @@
           row([kbd('+')], 'add a card to the entry; × removes a card'),
           row([kbd('n')], 'note for AI, shared by every card of the entry'),
           row(['click the title'], 'rename; Enter saves, Esc cancels'),
-          row(['click a field'], 'change it; the project only through the note for AI'),
+          row(['click a field'], 'change it; “New project…” in the project list asks for a name'),
           row([kbd('z')], 'reset the entry to the AI proposal'),
           row([kbd('?'), ' / ', kbd('Esc')], 'this help'))));
       const btn = (keys, label, fn) => h('button', { type: 'button', onclick: fn }, ...keys.flatMap((k) => [kbd(k), ' ']), label);
@@ -331,10 +336,25 @@
         out.push(this.select(j, 'file', c.file, [['', 'choose file'], ...this.files.map((v) => [v, '→ ' + v]),
           ...proposed.map((v) => [v, `→ ${v} (new file)`])]));
       }
-      if (f.includes('project') && c.project) {
-        out.push(h('span', { class: 'chip static', title: 'Change the project with a note for AI' }, c.project));
-      }
+      if (f.includes('project')) out.push(this.projectField(j));
       return h('div', { class: 'chips' }, out);
+    }
+
+    // The existing projects, "no project" and "New project…", which asks for a name; apply creates that project.
+    projectField(j) {
+      const card = this.S.cards[this.S.cur][j];
+      const base = this.entries[this.S.cur].cards[j];
+      const mod = L.fieldChanged(base, card, 'project') ? ' mod' : '';
+      return h('select', {
+        class: `chip${mod}`, title: 'Project: click to change', 'aria-label': 'project',
+        onchange: (e) => {
+          let value = e.target.value;
+          if (value === L.NEW_PROJECT) value = L.projectName(this.projects, prompt('Name of the new project')) || card.project;
+          this.setField(j, 'project', value);
+          this.render();
+        },
+      }, L.projectOptions(this.projects, card.project)
+        .map(([v, label]) => h('option', { value: v, selected: v === card.project }, label)));
     }
 
     renderCard(j, n) {
@@ -360,7 +380,7 @@
       const note = this.S.note[this.S.cur];
       if (this.editing?.what === 'note') {
         return [h('textarea', { class: 'note-in', rows: '2',
-          placeholder: 'Applies to every card of this entry, e.g. “project Hiring” or “this is about PROJ-1234”' }, note),
+          placeholder: 'Applies to every card of this entry, e.g. “this is about PROJ-1234”' }, note),
         h('div', { class: 'note-hint' }, 'Enter saves · Shift+Enter new line · Esc saves and closes')];
       }
       if (note) {
@@ -388,6 +408,9 @@
             .filter(Boolean).join(' · '))),
         h('div', { class: 'lbl' }, split ? `AI proposal · split into ${e.cards.length} cards` : 'AI proposal'),
         h('div', { class: 'orig' }, 'Original: ', origTitle, ' · ', source),
+        e.marks.length ? h('div', { class: 'marks' }, e.marks.map((m) => (m.url
+          ? h('a', { class: `mark ${m.kind}`, href: m.url, target: '_blank', rel: 'noopener' }, `${m.text} ↗`)
+          : h('span', { class: `mark ${m.kind}` }, m.text)))) : null,
         cards.map((c, j) => this.renderCard(j, n)),
         e.twoMinute ? this.renderTwoMinute(e) : null,
         h('button', { class: 'add', type: 'button', title: '+ · add another card from this entry', onclick: () => this.addCard() }, '+ Add card'),

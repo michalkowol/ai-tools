@@ -15,7 +15,7 @@
     someday: 'Someday/Maybe', icebox: 'Icebox', trash: 'Trash', keep: 'Keep',
   };
   const ESTIMATES = ['0.25 x 🍅', '0.5 x 🍅', '1 x 🍅', '2 x 🍅', '3 x 🍅', '4 x 🍅', '5 x 🍅', '6 x 🍅', '10 x 🍅', 'None'];
-  const PRIORITIES = ['P1', 'P2', 'P3'];
+  const PRIORITIES = ['P1', 'P2', 'P3', 'P4'];
   const CATEGORIES = { 'Work': ['Work'], 'Home': ['Home'], 'Work+Home': ['Work', 'Home'] };
   // Fields each status uses, in display order (status itself is always shown first).
   const FIELDS = {
@@ -35,6 +35,7 @@
   };
   const CARD_KEYS = ['outcome', 'title', 'category', 'estimate', 'priority', 'reminder', 'due', 'project', 'agenda', 'file'];
   const WAITING_FOLLOW_UP_DAYS = 3;
+  const NEW_PROJECT = '__new__'; // the choice of the project list that asks for a new name
 
   const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -70,18 +71,36 @@
     return out;
   }
 
-  // Returns a new card with one field changed. Switching to a status without a reminder sets one: Waiting for the
-  // follow-up day, Today and Today candidates today. Dates other than YYYY-MM-DD are dropped.
+  // Returns a new card with one field changed. Switching to Waiting for without a reminder sets the follow-up day.
+  // Switching to Today or Today candidates sets none and clears a reminder on today: the status already says when.
+  // Dates other than YYYY-MM-DD are dropped.
   function setField(card, field, value, today) {
     const c = normalizeCard(card);
     if (field === 'category') c.category = [...(CATEGORIES[value] || ['Work'])];
     else if (field === 'reminder' || field === 'due') c[field] = ISO.test(String(value ?? '')) ? String(value) : '';
     else c[field] = String(value ?? '');
-    if (field === 'outcome' && !c.reminder) {
-      if (value === 'waiting') c.reminder = addDays(today, WAITING_FOLLOW_UP_DAYS);
-      if (value === 'today' || value === 'today_candidates') c.reminder = today;
+    if (field === 'outcome') {
+      if (value === 'waiting' && !c.reminder) c.reminder = addDays(today, WAITING_FOLLOW_UP_DAYS);
+      if ((value === 'today' || value === 'today_candidates') && c.reminder === today) c.reminder = '';
     }
     return c;
+  }
+
+  // The project name the user typed: the existing project when only case or spacing differs, otherwise the name
+  // itself. Notion option names cannot hold a comma.
+  function projectName(projects, typed) {
+    const name = String(typed ?? '').replace(/,/g, ' ').replace(/\s+/g, ' ').trim();
+    if (!name) return '';
+    return (projects || []).find((p) => p.toLowerCase() === name.toLowerCase()) || name;
+  }
+
+  // The choices of the project list: no project, the existing projects, a new name already on the card, and the
+  // choice that asks for a new name.
+  function projectOptions(projects, current) {
+    const out = [['', 'no project'], ...(projects || []).map((p) => [p, p])];
+    if (current && !(projects || []).includes(current)) out.push([current, `${current} (new project)`]);
+    out.push([NEW_PROJECT, 'New project…']);
+    return out;
   }
 
   const sameCard = (a, b) => JSON.stringify(normalizeCard(a)) === JSON.stringify(normalizeCard(b));
@@ -141,8 +160,8 @@
   }
 
   globalThis.InboxLogic = {
-    OUTCOMES, ESTIMATES, PRIORITIES, CATEGORIES, FIELDS,
-    addDays, formatDate, categoryLabel, normalizeCard, setField,
+    OUTCOMES, ESTIMATES, PRIORITIES, CATEGORIES, FIELDS, NEW_PROJECT,
+    addDays, formatDate, categoryLabel, normalizeCard, setField, projectName, projectOptions,
     sameCard, fieldChanged, entryChanged, incomplete, pick, applyLine, prompt, summary,
   };
 })();

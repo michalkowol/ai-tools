@@ -22,6 +22,17 @@ parameter, not the day filter) and `sort = timestamp`. Page through results unti
 Before keeping a message from 1-3, open its thread once (`slack_read_thread`). Drop it when the user replied after
 it or added any reaction to it. Several messages in one thread make one candidate: the thread permalink is the key.
 
+Review asks: a message from 1 or 2 (a DM, a group DM or a mention) with a link to a GitHub PR is a direct ask to
+review it, also when the user already replied to it.
+
+- When the message only asks for the review and the PR has its own card (it gets one in this capture, or
+  `worklog inbox check` or Notion already know its URL), the message is not a candidate: the PR card is the one
+  thing to do, and processing shows the ask on it. Record the thread permalink with `worklog inbox record`, so it
+  is not looked at again.
+- When the PR has no card and gets none (it does not wait for the user's review), or the message asks for more
+  than the review (a question, a decision), the message is a candidate as usual.
+- Posts in followed channels (3) without a mention are requests to the team, not direct asks.
+
 To-dos (4):
 
 - The user keeps only tasks in To-dos (something to do, or someone waiting on the user), so every to-do in the
@@ -47,10 +58,12 @@ To-dos (4):
 
 - `review_requested`: every PR waiting for the user's review (direct or team). Skip drafts unless requested
   directly. Bot PRs are separate cards too.
-- Small PRs: skip every `review_requested` PR with `size.small` (fewer than 10 changed files), always, also on a
-  direct request. The user's recurring code review card (it links to `github.com/pulls/reviews`) covers them. Do not
-  record their URLs, so a PR that grows past the threshold gets a card in a later capture, and never change the
+- Small PRs: skip every `review_requested` PR with `size.small` (fewer than 10 changed files), also on a direct
+  request in GitHub. The user's recurring code review card (it links to `github.com/pulls/reviews`) covers them. Do
+  not record their URLs, so a PR that grows past the threshold gets a card in a later capture, and never change the
   recurring card. Count them for the answer: "N small PRs left for the code review card".
+- The one exception: a small PR that someone asked the user about directly on Slack (Review asks above, among the
+  messages of this capture) gets its card like a large one, and its URL is recorded.
 - `my_prs`: PRs with `review_decision` `CHANGES_REQUESTED`, `ci` `failing`, or waiting for review for more than a day. Own PRs
   always get a card, whatever their size.
 

@@ -665,6 +665,102 @@ class GithubEstimateTest(unittest.TestCase):
                          {"additions": 120, "deletions": 30, "files": 7, "estimate": "0.5 x 🍅", "small": True})
 
 
+class GithubStateTest(unittest.TestCase):
+    URL = "https://github.com/org/shop/pull/412"
+
+    def pr(self, **over):
+        pr = {"url": self.URL, "number": 412, "title": "Batch processing", "author": {"login": "alice"},
+              "state": "OPEN", "isDraft": False, "createdAt": "2026-11-20T09:00:00Z", "changedFiles": 12,
+              "additions": 200, "deletions": 10, "reviews": [], "reviewRequests": [{"login": "me"}]}
+        pr.update(over)
+        return pr
+
+    def review(self, login, state, at):
+        return {"author": {"login": login}, "state": state, "submittedAt": at}
+
+    def test_pr_key_keeps_only_the_pull_request(self):
+        self.assertEqual(github.pr_key(self.URL + "/files#diff-1"), self.URL)
+        self.assertEqual(github.pr_key(" " + self.URL + "?w=1"), self.URL)
+        self.assertIsNone(github.pr_key("https://github.com/org/shop/issues/412"))
+        self.assertIsNone(github.pr_key("https://example.com/org/shop/pull/412"))
+        self.assertIsNone(github.pr_key(None))
+
+    def test_open_pr_without_reviews_has_no_marks(self):
+        state = github.review_state(self.pr(), "me")
+        self.assertEqual((state["state"], state["approved_by"], state["trash"], state["marks"]), ("open", [], "", []))
+        self.assertEqual(state["slack_phrase"], "shop/pull/412")
+        self.assertEqual(state["created_epoch"], 1795165200)
+        self.assertEqual(state["size"]["estimate"], "1 x 🍅")
+
+    def test_merged_and_closed_propose_trash_also_for_my_own_pr(self):
+        merged = github.review_state(self.pr(state="MERGED", mergedAt="2026-11-22T10:00:00Z"), "me")
+        self.assertEqual((merged["trash"], merged["marks"]), ("PR merged", [{"kind": "merged", "text": "Merged"}]))
+        closed = github.review_state(self.pr(state="CLOSED", author={"login": "me"}), "me")
+        self.assertEqual((closed["mine"], closed["trash"], closed["marks"]),
+                         (True, "PR closed", [{"kind": "closed", "text": "Closed"}]))
+
+    def test_an_approval_by_someone_else_counts_and_a_later_comment_keeps_it(self):
+        reviews = [self.review("bob", "APPROVED", "2026-11-21T10:00:00Z"),
+                   self.review("bob", "COMMENTED", "2026-11-21T12:00:00Z"),
+                   self.review("carol", "COMMENTED", "2026-11-21T13:00:00Z")]
+        state = github.review_state(self.pr(reviews=reviews), "me")
+        self.assertEqual(state["approved_by"], ["bob"])
+        self.assertEqual(state["marks"], [{"kind": "approved", "text": "Approved by bob"}])
+        self.assertEqual(state["trash"], "")
+
+    def test_a_dismissed_or_replaced_approval_does_not_count(self):
+        reviews = [self.review("bob", "APPROVED", "2026-11-21T10:00:00Z"),
+                   self.review("bob", "DISMISSED", "2026-11-21T12:00:00Z"),
+                   self.review("carol", "APPROVED", "2026-11-21T10:00:00Z"),
+                   self.review("carol", "CHANGES_REQUESTED", "2026-11-21T14:00:00Z")]
+        self.assertEqual(github.review_state(self.pr(reviews=reviews), "me")["approved_by"], [])
+
+    def test_my_own_approval_is_not_someone_else(self):
+        reviews = [self.review("me", "APPROVED", "2026-11-21T10:00:00Z")]
+        state = github.review_state(self.pr(reviews=reviews, reviewRequests=[]), "me")
+        self.assertEqual(state["approved_by"], [])
+        self.assertEqual((state["reviewed_by_me"], state["trash"], state["my_review_at"]),
+                         (True, "already reviewed by you", "2026-11-21T10:00:00Z"))
+        self.assertEqual(state["marks"], [{"kind": "reviewed", "text": "Reviewed by you"}])
+
+    def test_a_new_request_or_only_a_comment_keeps_the_review_open(self):
+        mine = [self.review("me", "CHANGES_REQUESTED", "2026-11-21T10:00:00Z")]
+        asked_again = github.review_state(self.pr(reviews=mine), "me")
+        self.assertEqual((asked_again["reviewed_by_me"], asked_again["trash"]), (False, ""))
+        comment = [self.review("me", "COMMENTED", "2026-11-21T10:00:00Z")]
+        only_comment = github.review_state(self.pr(reviews=comment, reviewRequests=[]), "me")
+        self.assertEqual((only_comment["reviewed_by_me"], only_comment["my_review"]), (False, None))
+
+    def test_my_own_open_pr_gets_no_approval_mark(self):
+        reviews = [self.review("bob", "APPROVED", "2026-11-21T10:00:00Z")]
+        state = github.review_state(self.pr(author={"login": "me"}, reviews=reviews, reviewRequests=[]), "me")
+        self.assertEqual((state["mine"], state["approved_by"], state["marks"], state["trash"]), (True, [], [], ""))
+
+    def test_states_reads_each_pr_once_and_ignores_other_urls(self):
+        calls = []
+
+        def fake(*args, **kwargs):
+            calls.append(args)
+            return {"login": "me"} if args[:2] == ("api", "user") else self.pr(state="MERGED")
+
+        with mock.patch.object(github, "gh_json", side_effect=fake):
+            result = github.states([self.URL, self.URL + "/files", "https://example.com/x", ""])
+        self.assertEqual([p["url"] for p in result["prs"]], [self.URL])
+        self.assertEqual(len([c for c in calls if c[:2] == ("pr", "view")]), 1)
+        with mock.patch.object(github, "gh_json", side_effect=AssertionError("no call without a PR")):
+            self.assertEqual(github.states(["https://example.com/x"])["prs"], [])
+
+    def test_states_reports_a_pr_that_cannot_be_read(self):
+        def fake(*args, **kwargs):
+            if args[:2] == ("api", "user"):
+                return {"login": "me"}
+            raise github.GhError("gh pr view: not found")
+
+        with mock.patch.object(github, "gh_json", side_effect=fake):
+            result = github.states([self.URL])
+        self.assertEqual((result["prs"], result["errors"]), ([], ["gh pr view: not found"]))
+
+
 class InboxTest(WorklogTestCase):
     run_cli = CliTest.run_cli
 
@@ -899,6 +995,41 @@ class InboxTest(WorklogTestCase):
         self.assertIn('<inbox-card outcome="reference" category="Work" file="event-pipeline.md">Deploy freeze</inbox-card>', page)
         self.assertIn('<inbox-card outcome="reference" category="Work">Bad file</inbox-card>', page)
         self.assertNotIn("passwd", page)
+
+    def test_render_marks_under_the_original(self):
+        data = self.page_data(entries=[{
+            "id": "m1", "title": "Review org/shop#412", "cards": [{"outcome": "next", "title": "Review"}],
+            "marks": [{"kind": "approved", "text": "Approved by <bob>"},
+                      {"kind": "asked", "text": "Asked on Slack by Alice", "url": "https://example.slack.com/archives/C1/p1"},
+                      {"kind": "bogus", "text": "Other", "url": "javascript:alert(1)"},
+                      {"kind": "merged", "text": " "}, "not a mark"],
+        }])
+        _, html_path = self.render_page(data)
+        page = html_path.read_text()
+        self.assertIn('<inbox-mark kind="approved">Approved by &lt;bob&gt;</inbox-mark>', page)
+        self.assertIn('<inbox-mark kind="asked" href="https://example.slack.com/archives/C1/p1">'
+                      'Asked on Slack by Alice</inbox-mark>', page)
+        self.assertIn("<inbox-mark>Other</inbox-mark>", page)
+        self.assertEqual(page.count("<inbox-mark"), 3)
+        self.assertNotIn("javascript:", page)
+        self.assertLess(page.index("<inbox-original"), page.index("<inbox-mark"))
+        self.assertLess(page.index("<inbox-mark"), page.index("<inbox-card"))
+
+    def test_render_projects_and_drops_a_proposed_project_that_does_not_exist(self):
+        entries = [
+            {"id": "p1", "title": "One", "cards": [{"outcome": "next", "title": "One", "project": "Hiring"}]},
+            {"id": "p2", "title": "Two", "cards": [{"outcome": "next", "title": "Two", "project": "Invented"}]},
+        ]
+        _, html_path = self.render_page(self.page_data(projects=["Hiring", "Plat<form>", "Hiring", "", 7], entries=entries))
+        page = html_path.read_text()
+        self.assertEqual(page.count("<inbox-project"), 2)
+        self.assertIn('<inbox-project name="Hiring"></inbox-project>', page)
+        self.assertIn('<inbox-project name="Plat&lt;form&gt;"></inbox-project>', page)
+        self.assertIn('<inbox-card outcome="next" category="Work" project="Hiring">One</inbox-card>', page)
+        self.assertIn('<inbox-card outcome="next" category="Work">Two</inbox-card>', page)
+        # Without the list (a page JSON written before it existed) the project stays as it is.
+        _, html_path = self.render_page(self.page_data(entries=entries))
+        self.assertIn('project="Invented"', html_path.read_text())
 
     def test_render_empty_inbox(self):
         core.ensure_home()

@@ -1,6 +1,6 @@
 {
   "name": "daily-workflow",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "description": "Personal Work Logger (hooks that log work from parallel Claude Code sessions into a local Worklog), Morning (the day plan before the daily, its post-daily update and a home mode, from the Worklog, GitHub, Calendar, Jira, Slack, Gmail and Notion) and Inbox (capture Slack messages and to-dos, PRs and email into the Notion GTD Inbox, process it one entry at a time on an HTML page, and keep a local knowledge base built from Slack to-dos and followed channels).",
   "author": {
     "name": "Michał Kowol",
