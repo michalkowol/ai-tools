@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="html-spec" content="1">
+  <title>pr-steward: the scheduler lock file is not an uncommitted change</title>
+  <link rel="stylesheet" href="assets/style.css">
+  <script defer src="assets/global-components.js"></script>
+  <script defer src="assets/local-components.js"></script>
+</head>
+<body>
+<main>
+
+  <spec-header date="2026-12-11" status="implemented">
+    <h1>pr-steward: the scheduler lock file is not an uncommitted change</h1>
+    <p><code>/mk:pr-steward</code> ignores <code>.claude/scheduled_tasks.lock</code>, the file Claude Code writes for the steward's own cron job, so the file no longer stops the steward's code changes.</p>
+  </spec-header>
+
+  <section id="context">
+    <h2>Context</h2>
+    <p>pr-steward changes code (rebase, fix, version bump, pull) only in a clean checkout: decision <a href="2026-12-08-pr-steward.html#D25">D25</a> of the pr-steward spec. The steward also schedules itself with a cron job, and Claude Code then writes <code>.claude/scheduled_tasks.lock</code> into the project folder. In a repo that does not ignore <code>.claude/</code>, this file makes the checkout look dirty. From the second run on, or from the first when the session already has another cron job, the steward skips every code change and reports <code>code changes skipped: uncommitted changes</code>. The steward blocks itself.</p>
+    <p>Ignoring the file means two things: it does not count as an uncommitted change, and it never gets into a commit made by the steward. My own work in progress is protected as before.</p>
+  </section>
+
+  <section id="facts">
+    <h2>Facts</h2>
+    <h3>pr-steward</h3>
+    <ul>
+      <li>Step 0.5 "Dirty checkout": when <code>git status --porcelain</code> is not empty, the run makes no code changes (no rebase, no fix, no version bump, no local test run, no pull) and the session line says <code>code changes skipped: uncommitted changes</code>. <cite><code>plugins/mk/skills/pr-steward/SKILL.md:43</code></cite></li>
+      <li>The rule comes from D25 of the pr-steward spec: with uncommitted changes the steward skips code changes in that run, so my work in progress is never touched. <cite><code>.agents/docs/specs/2026-12-08-pr-steward.html</code>, D25</cite></li>
+      <li>The first invocation creates an hourly cron job with <code>CronCreate</code>. The dirty check of step 0.5 runs before it. <cite><code>plugins/mk/skills/pr-steward/SKILL.md:43</code> and <code>:54</code></cite></li>
+      <li>The skill does not say how the steward stages files for its own commits (fix, version bump). <cite><code>plugins/mk/skills/pr-steward/SKILL.md</code>, steps 4.3 and 5.2</cite></li>
+      <li>The steward's state file is in the git dir, never in the working tree. <cite><code>plugins/mk/skills/pr-steward/SKILL.md:47</code></cite></li>
+    </ul>
+    <h3>Claude Code</h3>
+    <ul>
+      <li>Claude Code writes <code>.claude/scheduled_tasks.lock</code> into the project folder as soon as the session has a cron job, also for a session-only job. The file stays after the job is deleted with <code>CronDelete</code>. <cite>checked in a Claude Code 2.1.340 session: <code>CronCreate</code>, <code>ls .claude/</code>, <code>CronDelete</code>, <code>ls .claude/</code></cite></li>
+      <li>The file is the scheduler lock of the session: one line of JSON with the session id, the process id and the time the lock was taken. <cite>content of the file; log texts "scheduler lock held by session" and "released scheduler lock" in Claude Code 2.1.340</cite></li>
+      <li>Session-only jobs are not written to <code>.claude/scheduled_tasks.json</code>, so the steward's job adds no other file. <cite><code>CronCreate</code> tool description</cite></li>
+    </ul>
+    <h3>git</h3>
+    <ul>
+      <li><code>git status --porcelain</code> reports the lock as <code>?? .claude/scheduled_tasks.lock</code> when <code>.claude/</code> has tracked files, and as <code>?? .claude/</code> when the whole folder is untracked and holds nothing else. <cite>checked with git 2.43.0 in a test repo</cite></li>
+      <li><code>git status --porcelain -- . ':(exclude).claude/scheduled_tasks.lock'</code> prints nothing in both cases when the lock is the only change, and still lists every other changed or untracked file. From a subfolder the same works with <code>':(top)' ':(top,exclude).claude/scheduled_tasks.lock'</code>. <cite>checked with git 2.43.0 in a test repo</cite></li>
+      <li>The untracked lock does not block <code>git rebase</code> or <code>git reset --hard HEAD~1</code>, and both leave the file in place. <cite>checked with git 2.43.0 in a test repo</cite></li>
+    </ul>
+    <h3>This repo</h3>
+    <ul>
+      <li>This repo ignores <code>/.claude/</code>, so the problem does not show here. It shows in repos that commit <code>.claude/</code> (skills, settings). <cite><code>.gitignore:8</code></cite></li>
+      <li>Every plugin change needs a <code>version</code> bump in <code>.claude-plugin/plugin.json</code>. mk is at 4.2.0. <cite><code>README.md:31</code>, <code>plugins/mk/.claude-plugin/plugin.json</code></cite></li>
+    </ul>
+  </section>
+
+  <section id="out-of-scope">
+    <h2>Out of scope</h2>
+    <ul>
+      <li>Any other changed or untracked file, also <code>.claude/scheduled_tasks.json</code> and other files Claude Code writes under <code>.claude/</code>: they still count as uncommitted changes.</li>
+      <li>Deleting, moving or editing the lock file: it belongs to Claude Code's scheduler.</li>
+      <li>Changes to <code>.gitignore</code> or <code>.git/info/exclude</code> of the repo the steward works in.</li>
+      <li>The team's dependency-steward and Claude Code's built-in <code>/steward</code>.</li>
+    </ul>
+  </section>
+
+  <section id="decisions">
+    <h2>Decision log</h2>
+
+    <spec-decision did="D1" round="1" from="Q1">
+      <p class="q">How does pr-steward ignore <code>.claude/scheduled_tasks.lock</code>?</p>
+      <spec-option value="A" label="Filter in the steward, no change to the repo or git setup" recommended chosen>The steward leaves this one file out of its <code>git status --porcelain</code> check and never adds it to a commit (it stages its own files by path). Nothing changes in the repo or in the git setup. The file still shows in my own <code>git status</code>.</spec-option>
+      <spec-option value="B" label="Line in .git/info/exclude">The steward adds the path once to the local exclude file (never committed, shared by all worktrees of the repo). Git hides the file everywhere, also from my <code>git add -A</code>. The steward changes my local git setup.</spec-option>
+      <spec-option value="C" label="Line in .gitignore in the PR">The steward adds the path to <code>.gitignore</code> on the PR branch. Fixes it for everyone on the project, but adds a change to the PR that is not about its subject.</spec-option>
+      <p class="why">The steward's own cron job must not stop its code changes, and the fix stays inside the steward: the repo, the PR and my git setup are left as they are.</p>
+    </spec-decision>
+  </section>
+
+  <section id="prompt">
+    <h2>Prompt</h2>
+    <spec-prompt file=".agents/docs/specs/2026-12-11-pr-steward-ignore-scheduler-lock.html"></spec-prompt>
+  </section>
+
+</main>
+</body>
+</html>

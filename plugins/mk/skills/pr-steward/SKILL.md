@@ -40,7 +40,14 @@ BRANCH=$(git branch --show-current)
 2. Without a number, the PR is `gh pr view --json number,headRefName,state,author,isCrossRepository` for `$BRANCH`. No PR: stop with `no open PR for <branch>`.
 3. With a number, read the same fields for it. If its `headRefName` is not `$BRANCH`, stop: `PR <n> is on <headRefName>, this checkout is on <branch>. Run /mk:pr-steward in the worktree of that branch.` The steward works in the session's checkout (every task has its own worktree) and never creates a worktree or switches branches.
 4. The author must be `$ME` and the PR must not come from a fork. Otherwise stop: the steward looks after my PRs only.
-5. **Dirty checkout.** If `git status --porcelain` is not empty, this run makes no code changes: no rebase, no fix, no version bump, no local test run, no pull. Everything else still happens (replies, update-branch API, reruns, questions, notifications). The session line says `code changes skipped: uncommitted changes`.
+5. **Dirty checkout.** Check for uncommitted changes, leaving out `.claude/scheduled_tasks.lock`: Claude Code writes that file for the cron job of step 1, so it is not my work in progress.
+
+   ```bash
+   git status --porcelain -- ':(top)' ':(top,exclude).claude/scheduled_tasks.lock'
+   ```
+
+   Empty output is a clean checkout, also when the lock file is there. If the output is not empty, this run makes no code changes: no rebase, no fix, no version bump, no local test run, no pull. Everything else still happens (replies, update-branch API, reruns, questions, notifications). The session line says `code changes skipped: uncommitted changes`.
+6. **Staging.** For every commit the steward makes, stage only the files it changed, by path (`git add -- <path>...`). Never `git add -A`, `git add .` or `git commit -a`. Never stage, change or delete `.claude/scheduled_tasks.lock`.
 
 ## 1. Schedule and stop
 
@@ -110,7 +117,7 @@ When `behind_by` is above 0:
    ```
 
    Resolve a conflict yourself only when the resolution is mechanical: both sides kept (imports, list entries, independent hunks), or a generated file regenerated with the documented tool. In a version file, take the default branch's version and bump it in step 4.3. Any other conflict (both sides changed the same logic): `git rebase --abort` and ask me (step 8). After a successful rebase run the checks of step 5.2, then `git push --force-with-lease`.
-3. **Version bump.** Only when the project has a versioning rule (step 2) and the PR changes a version file. Compare three versions of that file: at the merge base before the update (`git merge-base`), on the PR head and on `origin/$DEFAULT`. If the PR's version is not higher than the default branch's version, bump the default branch's version by the same level the PR used over the merge base (major, minor or patch), commit it (`Bump <name> version to <version>`) and push. One commit per bumped file group.
+3. **Version bump.** Only when the project has a versioning rule (step 2) and the PR changes a version file. Compare three versions of that file: at the merge base before the update (`git merge-base`), on the PR head and on `origin/$DEFAULT`. If the PR's version is not higher than the default branch's version, bump the default branch's version by the same level the PR used over the merge base (major, minor or patch), commit only the version files (step 0.6, `Bump <name> version to <version>`) and push. One commit per bumped file group.
 
 In manual mode the update, the rebase and the bump are prepared as actions and wait for approval.
 
@@ -128,7 +135,7 @@ For every failed check on the head SHA, read the log (`gh run view <run id> --lo
 
 Only in a clean checkout.
 
-1. Make the smallest change that fixes the cause. One commit per fix, message in the repo's style, no AI attribution lines (no `Co-Authored-By` for an AI, no "Generated with").
+1. Make the smallest change that fixes the cause. One commit per fix with only the files of the fix (step 0.6), message in the repo's style, no AI attribution lines (no `Co-Authored-By` for an AI, no "Generated with").
 2. Run the documented commands from step 2 that cover the change. If one fails, do not push: undo the local commit (`git reset --hard HEAD~1` only for the commit you just made) and ask me with the output. No documented command: push and let CI check it.
 3. `git push` (no force push, except right after a rebase in step 4.2).
 
