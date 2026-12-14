@@ -21,8 +21,12 @@ keeps only `http(s)` links.
   "next_day": "2026-12-18",
   "cards": [
     {"id": "notion-page-id", "url": "https://www.notion.so/…", "title": "PROJ-1234 Cursor pagination for the orders API",
-     "category": ["Work"], "estimate": "None", "priority": "P1", "deep": true, "project": "Orders API",
-     "status": "Next Actions", "reminder": "2026-12-15", "due": "2026-12-16", "pr": false, "highlight": ""}
+     "category": ["Work"], "estimate": "None", "priority": "P1", "deep": true,
+     "status": "Next Actions", "reminder": "2026-12-15", "due": "2026-12-16", "pr": false, "highlight": "",
+     "resolved": ""},
+    {"id": "notion-page-id-2", "url": "https://www.notion.so/…", "title": "Review org/shop#412",
+     "category": ["Work"], "estimate": "0.5 x 🍅", "priority": "P2",
+     "status": "Today", "reminder": "2026-12-15", "pr": true, "resolved": "PR merged"}
   ],
   "deep_work": {
     "note": "A block already stands on Tue 15 Dec 10:30–14:30; a window chosen on that day moves it.",
@@ -42,50 +46,75 @@ keeps only `http(s)` links.
   so it is not taken off the free time. `note` is free text after the meetings.
 - Free time of a day: `[workday].start` to `[workday].end` minus the meetings, as 🍅 of 30 minutes. `free_minutes`
   on a day replaces the computed value (0 for a Saturday or a day with no work time).
-- `next_day`: the next working day after the plan, offered for the cards left in Later. Without it the page does
-  not offer that rule.
+- `next_day`: the next working day after the plan, offered for the cards left in the Backlog. Without it the page
+  does not offer that rule.
 - `cards[].id` is the Notion page id, `url` the Notion page. `category`: `["Work"]`, `["Home"]` or both (both
   counts as Work). `estimate`: the Notion value (`"2 x 🍅"`, `"None"`). `priority`: `P1`–`P4` or empty.
 - `cards[].deep`: a deep focus card (`gtd-rules.md`). It is heavy whatever its estimate; without an estimate it
-  counts as one block of `[deep_work].target_minutes` on the time bar, shown as `~4 🍅`.
+  counts as one block of `[deep_work].target_minutes` in the time of its day, shown as `~4` on the card.
 - `cards[].status` and `reminder`: what the card has in Notion. `apply` compares them with where the card stands
-  and then overwrites them with what it asked for. `due`: the Due Date; `pr`: the card is about a pull request;
-  `highlight`: the reason the user wanted the card singled out (★ on the page).
-- Where a card starts: the first day for Status Today and In progress, the day of its Reminder when that is one of
-  the days, otherwise Later. Heavy zone for a deep focus card or an estimate of 2 x 🍅 or more, otherwise Light.
+  and then overwrites them with what it asked for. The page does not show them. `due`: the Due Date; `pr`: the
+  card is about a pull request; `highlight`: the reason the user wanted the card singled out (a darker border and
+  the reason on the card).
+- `cards[].resolved`: why the card is already dealt with (`PR merged`, `PR closed`, `already reviewed`,
+  `Jira ticket Done`, `answered on Slack`, `answered by email`; "Resolved cards" in `SKILL.md`). Leave it out or
+  empty for every other card. The card starts in Done and shows the reason.
+- Where a card starts: Done when it is resolved, the first day for Status Today and In progress, the day of its
+  Reminder when that is one of the days, otherwise the Backlog. Heavy zone for a deep focus card or an estimate of
+  2 x 🍅 or more, otherwise Light.
 - `deep_work`: leave it out when there is nothing to ask. `windows[].id` is any short id; `recommended` windows are
   ticked on the page. `note` on a window is shown after it, `deep_work.note` under the question.
-- Written by `worklog plan-3-days-apply`: `placed` (`{"<id>": {"at": "2026-12-15" | "later" | "done", "zone":
-  "heavy" | "light"}}`, which then wins over the start place), `later` (`clear`, `next_day` or `keep`),
-  `deep_work.chosen` (window ids), `note` (the note for AI) and `applied_at`.
+- Written by `worklog plan-3-days-apply`: `placed` (`{"<id>": {"at": "2026-12-15" | "backlog" | "done", "zone":
+  "heavy" | "light"}}`, which then wins over the start place), `backlog` (`clear`, `next_day` or `keep`),
+  `deep_work.chosen` (window ids), `note` (the note for AI about the whole plan), `applied_at` and `notes`: the
+  notes on cards, `{"id": 1, "card": "<id>", "text": "…", "result": "", "at": "…"}`, oldest first.
+  `worklog plan-3-days-result` fills in `result` (`applied: …`, `skipped: …` or `failed: …`). Never write `notes`
+  by hand.
 
 ## The page
 
-- Every day is a column with a Heavy and a Light zone. The pill says `fits` or how many cards are over (`1 heavy +
-  2 light over`); the border is green, orange (one light card over) or red.
-- The time bar above the zones: one segment per Work card (dark for the Heavy zone), the tick is the free time, a
-  segment that starts after it is hatched red. Under it: the planned 🍅 and what is left or over.
-- `Home 1/2 light`: the Home cards of the day and their 🍅; red above two. They are not on the time bar.
-- `📅 2 due this day`: the cards due that day, and how many of them are not planned in time. A card planned after
-  its Due Date has a red `late` mark; a card left in Later that is due by the day after the plan `not planned`.
-- Later (with filters: title, category, priority, PRs, weight) and Done / not relevant are under the days.
-- A card is dragged, or clicked (Enter) and then a zone is clicked. The moves, the answers and the note stay in
-  the browser until "Copy prompt" at the bottom is pasted into the session. "Reset" puts every card back.
-- Two questions under the board: what happens to the cards left in Later (no Reminder and Next Actions, the
-  default; a Reminder on `next_day`; no change) and which Deep Work windows to use (several can be ticked; none
-  means no block). Then a field for a note for AI.
+The page is flat: the card is the only box, the days are columns without one, and a number stands in one place.
+
+- On top the Backlog: the cards outside the days, with the filters next to its name (search in the title, and
+  lists for the category, the priority, PRs and the weight). A filter acts on every card of the board: the cards
+  that do not match are dimmed where they stand and can still be moved. While a filter is set, the page says how
+  many cards match and offers "Clear".
+- Under it one column per day. Next to the name of the day its time, once and with the unit: `7.5 of 13 🍅` is
+  the estimates of the Work cards against the free time between the meetings. The bar under it shows the same;
+  the part over the free time is red, and so is the text. Then one line with `Home 1 of 2` (the Home cards, red
+  above two; they are not in the time of the day) and `2 due, 1 not in time` (the cards due that day), and the
+  meetings.
+- A day has a Heavy and a Light zone, each with its count against the limit (`2 of 2`, `4 of 3`). The Light count
+  is amber at one card over and red at two or more; the Heavy count is red at a third card.
+- A card: the title with the estimate as a bare number (`~4` when it is assumed), and one line of text: the
+  priority (P1 is red), `Home`, `deep`, `PR`, the due date (`due Wed 16 Dec`, red with `late` when the card is
+  planned after it and with `not planned` when it is left in the Backlog although it is due by the day after the
+  plan), the reason it is singled out and the reason it is resolved. Then "add note" and the link to Notion. The
+  project and the Status are not shown.
+- A note for AI on a card: "add note" opens a field on the card; the note stays on it as `Note: …` until the
+  prompt is pasted. After `apply` it is shown as `Sent: …` with its result.
+- Done is under the days. A resolved card starts there with its reason and can be moved out like any other.
+- A card is dragged, or clicked (Enter) and then a zone, the Backlog or Done is clicked. The moves, the notes and
+  the answers stay in the browser until "Copy prompt" at the bottom is pasted into the session. "Reset" puts every
+  card back where the page had it and keeps the notes.
+- Under the board: what happens to the cards left in the Backlog (no Reminder and Next Actions, the default; a
+  Reminder on `next_day`; no change), which Deep Work windows to use (several can be ticked; none means no
+  block), and a field for a note for AI about the whole plan.
 
 ## Prompt lines
 
 ```
 /daily-workflow:plan-3-days apply plan-3-days/2026-12-15.json
 {"id": "<page id>", "title": "…", "at": "2026-12-15", "zone": "heavy"}
-{"id": "<page id>", "title": "…", "at": "later"}
+{"id": "<page id>", "title": "…", "at": "2026-12-16", "zone": "light", "note": "change the estimate to 2"}
+{"id": "<page id>", "title": "…", "at": "backlog"}
 {"id": "<page id>", "title": "…", "at": "done"}
-{"later": "clear"}
+{"backlog": "clear"}
 {"deep_work": ["w1"]}
 {"note": "keep Thursday afternoon free"}
 ```
 
-One line for every card of the board. `deep_work` is there only when the page asked; an empty list means no block.
-`note` only when the user wrote one that the JSON does not store yet.
+One line for every card of the board; `note` on a card line is the note for AI about that card. `deep_work` is
+there only when the page asked; an empty list means no block. The last line is the note for the whole plan, only
+when the user wrote one that the JSON does not store yet. A page of the old format names the Backlog `later`:
+`worklog plan-3-days-apply` reports such cards in `unknown`, so make the plan again.

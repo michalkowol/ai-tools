@@ -55,7 +55,7 @@ test('Reading list carries only the title, Reference the knowledge base file', (
   const ref = card({ outcome: 'reference', title: 'Deploy freeze', file: 'event-pipeline.md' });
   assert.deepEqual(parse(L.applyLine('p1', [ref], 'add the date')),
     { id: 'p1', outcome: 'reference', title: 'Deploy freeze', file: 'event-pipeline.md', note: 'add the date' });
-  assert.equal(L.summary(ref, TODAY), 'Reference · → event-pipeline.md');
+  assert.equal(L.summary(ref, TODAY), 'Reference · event-pipeline.md');
   assert.equal(L.summary(card({ outcome: 'reading' }), TODAY), 'Reading list');
   assert.equal(L.OUTCOMES.reading, 'Reading list');
 });
@@ -85,7 +85,11 @@ test('dates from the calendar: past dates kept, anything but YYYY-MM-DD dropped'
   assert.equal(L.setField(card(), 'reminder', '2026-01-05', TODAY).reminder, '2026-01-05');
   assert.equal(L.setField(card({ due: '2026-12-01' }), 'due', '', TODAY).due, '');
   assert.equal(L.setField(card(), 'due', '5.12.2026', TODAY).due, '');
-  assert.equal(L.formatDate('2026-11-24', TODAY), 'tomorrow Nov 24');
+  assert.equal(L.formatDate('2026-11-24', TODAY), 'tomorrow 24 Nov');
+  assert.equal(L.formatDate(TODAY, TODAY), 'today 23 Nov');
+  assert.equal(L.formatDate('2026-12-01', TODAY), 'Tue 1 Dec');
+  assert.equal(L.dayLabel(TODAY), 'Mon 23 Nov');
+  assert.equal(L.dayLabel('soon'), 'soon');
   assert.equal(L.addDays('2026-12-30', 3), '2027-01-02');
 });
 
@@ -151,6 +155,17 @@ test('prompt has the apply header and one line per non-Keep entry', () => {
   const lines = text.split('\n');
   assert.equal(lines[0], '/daily-workflow:inbox apply inbox/2026-11-23-0931.json');
   assert.deepEqual(lines.slice(1).map((l) => parse(l).id), ['p1', 'p3']);
+});
+
+test('the text next to Copy prompt counts what the prompt carries', () => {
+  const entries = [
+    { id: 'p1', cards: [card()], note: '' },
+    { id: 'p2', cards: [card({ outcome: 'keep' })], note: '' },
+    { id: 'p3', cards: [card({ outcome: 'trash' }), card({ outcome: 'keep' })], note: '' },
+  ];
+  assert.equal(L.sendSummary(entries), '2 entries, 3 cards, 1 kept in the Inbox');
+  assert.equal(L.sendSummary(entries.slice(0, 1)), '1 entry, 1 card');
+  assert.equal(L.sendSummary(entries.slice(1, 2)), '0 entries, 0 cards, 1 kept in the Inbox');
 });
 
 test('entryChanged notices edits, added cards and notes', () => {

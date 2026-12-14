@@ -4,6 +4,8 @@
 
 | Date | Title | Status | File |
 |------|-------|--------|------|
+| 2026-12-14 | daily-workflow: a plain look for the Inbox and day plan pages, like the 3-day board | implemented | [2026-12-14-inbox-and-day-plan-plain-pages.html](specs/2026-12-14-inbox-and-day-plan-plain-pages.html) |
+| 2026-12-14 | daily-workflow: a flat 3-day board with the backlog and filters on top, resolved cards in Done and a note on every card | implemented | [2026-12-14-plan-3-days-plain-board-backlog-filters-card-notes.html](specs/2026-12-14-plan-3-days-plain-board-backlog-filters-card-notes.html) |
 | 2026-12-14 | daily-workflow: Morning runs the Inbox, the 3-day plan and the day plan in order | implemented | [2026-12-14-morning-runs-inbox-3-day-plan-and-day-plan.html](specs/2026-12-14-morning-runs-inbox-3-day-plan-and-day-plan.html) |
 | 2026-12-11 | risk-review: a readable Evidence section and long paths on the page | implemented | [2026-12-11-risk-review-evidence-layout-and-long-paths.html](specs/2026-12-11-risk-review-evidence-layout-and-long-paths.html) |
 | 2026-12-11 | Inbox: PR state at processing, priorities, editable project and Today without a Reminder | implemented | [2026-12-11-inbox-pr-status-priorities-project.html](specs/2026-12-11-inbox-pr-status-priorities-project.html) |

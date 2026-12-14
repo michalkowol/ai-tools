@@ -1,7 +1,7 @@
 # Plan JSON (`plans/YYYY-MM-DD.json`, home mode: `plans/YYYY-MM-DD-home.json`)
 
 The plan JSON is the source of truth. `worklog render-plan <file>` renders the fixed HTML page
-(light DOM web components), copies `plan.css` and `plan.js` into `plans/assets/`, re-renders every other
+(light DOM web components), copies `base.css`, `plan.css` and `plan.js` into `plans/assets/`, re-renders every other
 `plans/*.json` so old pages match the shared assets, and prints the `open ~/.ai/worklog/plans/….html` command for the
 host. Every field is optional;
 empty lists and empty sections are not rendered. All text is plain text: the renderer escapes it, and
@@ -72,11 +72,16 @@ only `http(s)` URLs become links. Write in English.
 - `headline`: one sentence that names either the one thing that makes today distinct or the shape of the day, never both.
 - `timeline`: exactly three acts, each a time range and one specific sentence from the calendar. No act repeats a list item.
 - `priorities[].kind`: `deep`, `heavy` or `light`, from the card (`gtd-rules.md`). The list holds exactly the cards
-  the 3-day board put on today (`SKILL.md` step 4), with no limit on their number.
-- `outside_limit[].kind`: `recurring`, `follow-up`, `calendar` or `agenda`.
+  the 3-day board put on today (`SKILL.md` step 4), with no limit on their number. The page shows only `deep`, as a
+  word under the title.
+- `priorities[].estimate`: the Notion value (`"2 x 🍅"`, `"None"` or empty). The page shows the bare number next to
+  the title and the sum of the list, with the unit, in the heading. A `deep` task without an estimate counts as one
+  Deep Work block of `[deep_work].target_minutes` and shows `~4`.
+- `outside_limit[].kind`: `recurring`, `follow-up`, `calendar` or `agenda`. The page does not show it.
 - `deep_work.status`: `proposed` (morning with a daily today and no block yet), `scheduled` (the block planned on the 3-day board, or an event created or moved by the day plan), `none` (no deep focus task or no window of `min_minutes`). Always `none` or absent in home mode.
 - `code_review`: ordered, first = review first. `waiting` is a human duration.
-- `my_prs[].state`: `waiting-review`, `changes-requested`, `ci-failing`, `approved`, `pending-ci`.
+- `my_prs[].state`: `waiting-review`, `changes-requested`, `ci-failing`, `approved`, `pending-ci`. The page shows it
+  as words; `changes-requested` and `ci-failing` in red, because the next step is yours.
 - `notion_changes[].status`: `proposed`, `applied` or `rejected`. Empty in the morning plan; only `update` and home mode propose changes.
 - `missing_sources`: one line per source that did not respond.
 - `links` (on any object item, in every section): the PRs the item names, as `{"label", "url", "note"}`. The page
@@ -111,9 +116,9 @@ only `http(s)` URLs become links. Write in English.
   card stands on the board view of the page (the middle column), written only by `worklog plan-apply` from the page's
   prompt; a done item has none. Keep both when rewriting the plan (`update`). The next morning plan carries them over,
   see `SKILL.md` step 4.
-- `resolved` and `notion_changes` are information: the page shows them as plain bulleted lists, with nothing to
-  tick or note.
-- The page puts a checkbox and a "+ note" button on every other item. A ticked item (on the page or `done` in the
+- `resolved` and `notion_changes` are information: the page shows them as plain rows, with nothing to tick or
+  note.
+- The page puts a checkbox and an "add note" link on every other item. A ticked item (on the page or `done` in the
   JSON) goes to the end of its list and is hidden; "Show done (N)" at the end of the section shows the hidden ones
   until the page is reloaded. An agenda point stays under its meeting. Items whose own `url` is the same pull request
   are ticked together. The item key is the section plus the item URL

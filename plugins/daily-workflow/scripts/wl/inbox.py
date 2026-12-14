@@ -24,7 +24,7 @@ REGISTRY_DAYS = 30
 TODOS_DAYS = 30
 PAGE_FORMAT = "1"
 ASSETS_DIR = Path(__file__).resolve().parent / "assets"
-ASSETS = ("inbox.css", "inbox-logic.js", "inbox-components.js")
+ASSETS = (plan.BASE_STYLE, "inbox.css", "inbox-logic.js", "inbox-components.js")
 
 OUTCOMES = ("done", "next", "today_candidates", "today", "calendar", "waiting", "agenda", "reading", "reference",
             "someday", "icebox", "trash", "keep")

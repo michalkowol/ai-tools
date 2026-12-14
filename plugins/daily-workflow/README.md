@@ -13,8 +13,9 @@ Personal Claude Code plugin with five parts that share one local Worklog:
   a recurring code review card in Notion covers them. `/daily-workflow:inbox knowledge` keeps a local knowledge
   base: md files built from Slack Saved and from the followed channels.
 - **3-day plan**: `/daily-workflow:plan-3-days` shows the Notion cards of this week on a board with the next three
-  working days. You drag every card to a day, into Later or into Done; the pasted prompt sets the Reminders and
-  Statuses in Notion and creates the Deep Work blocks.
+  working days. You drag every card to a day, into the Backlog or into Done (cards that are already resolved,
+  e.g. a merged PR, start there) and can write a note for AI on any card; the pasted prompt sets the Reminders and
+  Statuses in Notion, carries out the notes and creates the Deep Work blocks.
 - **Day plan**: `/daily-workflow:plan-day` builds the plan for today before the daily from the cards the board put
   on today, `update` corrects it from the daily transcript and moves the Deep Work block, `home` plans home tasks.
 
@@ -42,7 +43,7 @@ into `[notion].reading_list`. `[knowledge].dir` is the folder of the knowledge b
 | `/daily-workflow:worklog today`, `… jira PROJ-1234` | read the Worklog |
 | `/daily-workflow:morning` | the Inbox, the 3-day plan and the day plan in this order; after each pasted prompt the next step starts by itself |
 | `/daily-workflow:plan-3-days` | the board with the cards of this week and the next three working days, `open …` command for the host |
-| `/daily-workflow:plan-3-days apply …` | the prompt copied from the board: sets Status and Reminder of the cards in Notion and creates or moves the Deep Work blocks |
+| `/daily-workflow:plan-3-days apply …` | the prompt copied from the board: sets Status and Reminder of the cards in Notion, carries out the notes written on cards and creates or moves the Deep Work blocks |
 | `/daily-workflow:plan-day` | day plan: catch-up of unsummarized sessions, sources, today's tasks from the board, `open …` command for the host |
 | `/daily-workflow:plan-day update` | after the daily: reads `~/.ai/worklog/meetings/<date>*.txt`, corrects the plan, creates or moves the Deep Work block |
 | `/daily-workflow:plan-day home` | home tasks from Calendar and Notion, no work sources, no calendar block |
@@ -63,24 +64,37 @@ run the next step by hand with its own command. Every step also works alone.
 
 ### 3-day plan
 
-The board (`open ~/.ai/worklog/plan-3-days/2026-12-15.html`) has one column per day with a Heavy zone (2 🍅 or
-more, or a deep focus card: a sprint ticket) and a Light zone, and Later and Done below. A card starts on the first
-day when it is in Today or In progress, on the day of its Reminder when that is one of the three days, otherwise in
-Later; ♻️ Recurring, Agenda, Waiting for and Calendar cards are not on the board. Drag a card to a zone, or click it
-(Enter on the keyboard) and then click the zone. P1 cards have a red edge, cards you asked to single out a ★.
+The board (`open ~/.ai/worklog/plan-3-days/2026-12-15.html`) starts with the Backlog (the cards outside the days),
+then has one column per day with a Heavy zone (2 🍅 or more, or a deep focus card: a sprint ticket) and a Light
+zone, and Done below. A card starts on the first day when it is in Today or In progress, on the day of its Reminder
+when that is one of the three days, otherwise in the Backlog; ♻️ Recurring, Agenda, Waiting for and Calendar cards
+are not on the board. Drag a card to a zone, or click it (Enter on the keyboard) and then click the zone.
 
-A day holds 2 heavy + 3 light, 1 + 5 or 0 + 7 cards: the pill in its header says `fits` or how many are over, and
-the day turns orange (one light card over) or red. The colour is information only; an overloaded day is accepted
-as it is. Above the zones the time bar compares the 🍅 of the Work cards with the free time between the meetings
-(the tick; the part over it is hatched). Home cards are counted apart, with a limit of two a day. A card planned
-after its Due Date gets a red `late` mark, a card left in Later although it is due `not planned`, and the header of
-a day says how many cards are due on it. Later has filters for the title, category, priority, PRs and weight.
+Cards that are already dealt with start in Done, with the reason on them: the PR is merged or closed, the Jira
+ticket is Done, you already gave the review and nobody asked you again, or you answered the Slack thread or the
+email. This is a proposal: nothing changes in Notion before you paste the prompt, and you can move a card out of
+Done.
 
-Under the board: what happens to the cards left in Later (by default they lose the Reminder and stay in Next
+The filters stand next to the Backlog (search in the title, category, priority, PRs, weight) and act on the whole
+board: the cards that do not match are dimmed where they stand.
+
+The page is plain on purpose. The card is the only box; it shows the title, the estimate as a number, and one line
+with the priority, `Home`, `deep`, `PR` and the due date. A day holds 2 heavy + 3 light, 1 + 5 or 0 + 7 cards: each
+zone shows its count against the limit (`4 of 3`), amber at one light card over and red beyond. It is information
+only; an overloaded day is accepted as it is. Next to the name of a day stands its time, the 🍅 of the Work cards
+against the free time between the meetings (`7.5 of 13 🍅`), with a bar under it. Home cards are counted apart,
+with a limit of two a day. A card planned after its Due Date is marked `late`, a card left in the Backlog although
+it is due `not planned`, and a day says how many cards are due on it.
+
+Every card can get a note for AI ("add note"), e.g. "change the estimate to 2" or "move to Waiting for". A note may
+change its own card in Notion; after the prompt is applied, the card shows the note with its result.
+
+Under the board: what happens to the cards left in the Backlog (by default they lose the Reminder and stay in Next
 Actions, so their priority decides when they come back), which free windows become Deep Work blocks, and a note
-for AI. "Copy prompt" in the bottom bar copies one line per card; pasting it is the consent, and it is applied at
-once: Status Today and a Reminder for the first day, Next Actions and a Reminder for the other days, Done, and the
-Deep Work events with the marker from `[deep_work]`. The moves stay in the browser until then.
+for AI about the whole plan. "Copy prompt" in the bottom bar copies one line per card; pasting it is the consent,
+and it is applied at once: Status Today and a Reminder for the first day, Next Actions and a Reminder for the other
+days, Done, the notes on cards, and the Deep Work events with the marker from `[deep_work]`. The moves and the
+notes stay in the browser until then.
 
 ### Day plan
 
@@ -89,11 +103,14 @@ decides, the day plan picks nothing and proposes no Reminders. When the board pl
 the day plan shows it and picks no other window; `update` may move it.
 
 Drop the daily transcript into `~/.ai/worklog/meetings/` with the date in the name, e.g. `2026-11-23-daily.txt`.
-Open the plan on the host with the printed command, e.g. `open ~/.ai/worklog/plans/2026-11-23.html`. The header and
-the three acts of the day stay in a left column, the sections are cards with a "2/3" counter. Every item has a
-checkbox and, on hover, a "+ note" button for a note for AI in free text (e.g. "set the reminder to 1 Dec", "move to
-Waiting for"); the last card holds one more field for a note about the whole plan. Resolved and Notion changes are
-information, so they are plain bulleted lists without checkboxes and notes. An item that names several PRs, e.g. a
+Open the plan on the host with the printed command, e.g. `open ~/.ai/worklog/plans/2026-11-23.html`. The headline and
+the three acts of the day stay in a left column as lines of text, the sections are white frames with a "2 of 3"
+counter. An item is its title and one line of text under it: `deep`, the state of a PR, of the Deep Work block or of
+a Notion change as plain words, then the reason and the source. An estimate is a bare number to the right of the
+title; the 🍅 stands once, at the sum in the heading of Today's tasks (`6.75 🍅`). Every item has a checkbox and, on
+hover, an "add note" link for a note for AI in free text (e.g. "set the reminder to 1 Dec", "move to Waiting for");
+the last section holds one more field for a note about the whole plan. Resolved and Notion changes are information,
+so they are plain rows without checkboxes and notes. An item that names several PRs, e.g. a
 group of Renovate PRs in the review order, links to each of them separately. In the task lists the items can be
 reordered: drag the handle that shows on hover to the left of an item, or focus it and press the arrow keys. Ticks,
 notes and the order are kept in the browser, and "Copy prompt" in the bottom bar copies a prompt that marks the
@@ -103,7 +120,8 @@ ticked items done in the plan and in Notion, carries out the notes and writes th
 The List / Board switch at the top of the header turns the page into a board (the choice is remembered, List is the
 default): the plan lists stacked on the left (Code review; Deep Work and Today's tasks; My pull requests and Needs
 attention; Outside the limit and Follow-ups), In progress and Waiting in the middle, Done on the right, the meetings
-as pills above it and the other sections below it. Drag a card to where you want it: into Done to tick it, into In
+as one line of text above it and the other sections below it. The lanes are tinted areas, the cards white boxes in
+them. Drag a card to where you want it: into Done to tick it, into In
 progress or Waiting (with a "waiting for" text) to mark where it stands, back into its own list or up and down in it.
 A card only goes back into its own list, and a card already done in the plan stays in Done. "Copy prompt" sends the
 moves like the ticks, so the plan, `update` and the next morning keep them.
@@ -111,9 +129,11 @@ moves like the ticks, so the plan, `update` and the next morning keep them.
 ### Inbox
 
 The inbox page works the same way (`open ~/.ai/worklog/inbox/2026-11-23-0930.html`). Each entry starts with the AI
-proposal; `j` / `→` accepts it and moves on, so only change what is wrong: click a field or the title, `e` Done,
-`#` Trash, `+` adds a card (an entry can become several cards), `n` a note for AI, `z` resets the entry, `?` help.
-After the last entry the summary holds the prompt to paste into the session. Progress survives a page reload.
+proposal; `j` or the right arrow accepts it and moves on, so only change what is wrong: click a field (each has its
+name above it) or the title, `e` Done, `#` Trash, `+` adds a card (an entry can become several cards), `n` a note for
+AI, `z` resets the entry, `?` help. The bar at the bottom names the same shortcuts. After the last entry the summary
+lists every entry with its cards, marks the entries that were never opened, and "Copy prompt" copies the prompt to
+paste into the session. Progress survives a page reload.
 Capture creates new Inbox cards without asking. Every other Notion change comes from the pasted prompt.
 
 Capture also reads the open sprints in Jira: every open ticket assigned to you from a project in
@@ -156,11 +176,11 @@ base already holds as knowledge.
   entries/YYYY-MM/<session>.jsonl         Worklog Entries, one file per session
   days/YYYY-MM-DD.md                      generated day view
   plans/YYYY-MM-DD[-home].json|html       day plans
-  plans/assets/                           plan page style and components, copied on every render
+  plans/assets/                           plan page style and components and base.css, copied on every render
   plan-3-days/YYYY-MM-DD.json|html        3-day plans, named after their first day
-  plan-3-days/assets/                     board style and components, copied on every render
+  plan-3-days/assets/                     board style and components and base.css, copied on every render
   inbox/YYYY-MM-DD-HHMM.json|html          inbox processing pages
-  inbox/assets/                           page components, copied from the plugin on every render
+  inbox/assets/                           page style and components and base.css, copied on every render
   state/inbox.json                        inbox cursor and 30-day registry of captured URLs
   knowledge/<topic>.md, requests.md       knowledge base: topic files and the list of requests
   knowledge/README.md, .state.json        its index; the sources already in the base and the channel windows
@@ -191,6 +211,7 @@ python3 -m unittest discover -s plugins/daily-workflow/tests
 ```
 
 The unittest run also runs `tests/inbox_logic.test.js`, `tests/plan_logic.test.js` and `tests/plan3_logic.test.js`
-with `node --test` (skipped without `node`). The page assets live in `scripts/wl/assets/`: `inbox-logic.js` (pure
-logic, no DOM), `inbox-components.js`, `inbox.css`, `plan.js` / `plan.css` for the day plan page, and
-`plan3-logic.js` (pure logic), `plan3-components.js`, `plan3.css` for the 3-day board.
+with `node --test` (skipped without `node`). The page assets live in `scripts/wl/assets/`: `base.css` (the look the
+three pages share: colours, typefaces, fields, buttons, links and text tones; every page style file imports it and
+adds layout only), `inbox-logic.js` (pure logic, no DOM), `inbox-components.js`, `inbox.css`, `plan.js` / `plan.css`
+for the day plan page, and `plan3-logic.js` (pure logic), `plan3-components.js`, `plan3.css` for the 3-day board.

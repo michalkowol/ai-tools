@@ -1,25 +1,29 @@
 /*
  * daily-workflow plan page: components.
- * Plan page format 8
+ * Plan page format 9
  *
  * Copied into ~/.ai/worklog/plans/assets/ by `worklog render-plan` on every render. Do not edit the copy.
- * Light DOM custom elements (no shadow DOM), styled by plan.css. The renderer writes the content:
+ * Light DOM custom elements (no shadow DOM), styled by plan.css (and base.css, the look shared with the other
+ * pages). The renderer writes the content:
  *   <plan-page file>
- *     <header class="rail">eyebrow, headline, the three acts</header>
+ *     <header class="rail">headline, what the plan is, the three acts</header>
  *     <main>
- *       <plan-section name [class="deep"] [sortable]><h2>title</h2>
+ *       <plan-section name [sortable]><h2>title[<span class="sum">the 🍅 of the section</span>]</h2>
  *         <div class="items"><plan-item key label [url] [pr] [progress] [waiting-for] [done]>
- *           <div class="cbody">title[<span class="links">: one link per PR the item names</span>] text</div>
+ *           <div class="cbody">
+ *             <div class="ct"><span class="t">title[<span class="links">: one link per PR the item names</span>]</span>
+ *               [<span class="e">estimate</span>]</div>
+ *             [<div class="m"><span class="txt">labels, reason and source as one line of text</span></div>]</div>
  *           [<div class="reqs" data-key><div class="req" data-text>stored note for AI and its result</div></div>]
  *           [<div class="sub">…</div>]</plan-item></div>
  *       </plan-section>
- *       <plan-section name><h2>title</h2><ul class="info"><li>…</li></ul></plan-section>
- *         information (Resolved, Notion changes): plain bullets, no items, so no checkbox, counter or note
+ *       <plan-section name><h2>title</h2><ul class="plain"><li>…</li></ul></plan-section>
+ *         information (Resolved, Notion changes): plain rows, no items, so no checkbox, counter or note
  *       <plan-section name="ai_notes" class="general">the note for the whole plan and its stored notes</plan-section>
  *     </main>
  *   </plan-page>
- * The page is readable without JS. With JS every <plan-item> gets a checkbox and a "+ note" button (a note for AI:
- * free text about what to do with the item), every section a "2/3" counter, the last section a field for a note
+ * The page is readable without JS. With JS every <plan-item> gets a checkbox and an "add note" link (a note for AI:
+ * free text about what to do with the item), every section a "2 of 3" counter, the last section a field for a note
  * about the whole plan, and the bottom bar copies the "apply" prompt. In a sortable section the items get a grip:
  * drag it (native drag and drop) or press the arrow keys on it to reorder the list. Ticks, notes and the order live
  * in localStorage until that prompt is pasted into the session; then the plan JSON marks the items done (the done
@@ -28,7 +32,7 @@
  * goes to the end of its list and is hidden; "Show done (N)" at the end of the section shows them until the reload.
  * The List / Board switch in the header (remembered in localStorage, List by default) turns the page into a board:
  * the plan lists stacked on the left (each card only moves within its own list), In progress and Waiting in the
- * middle, Done on the right, the meetings as pills above it and the other sections below it. A card is dragged as a
+ * middle, Done on the right, the meetings as one line of text above it and the other sections below it. A card is dragged as a
  * whole and lands where it is dropped; dropping it into Done ticks it, into In progress or Waiting gives it a
  * `progress` (and a "waiting for" text) that the prompt sends like a tick. Cards the JSON marks done stay in Done.
  * Two cards of one pull request move together and show as one card in the middle and in Done. The order inside the
@@ -231,10 +235,10 @@
   const itemsOf = (box) => [...box.children].filter((c) => c.localName === 'plan-item');
   const keysOf = (box) => itemsOf(box).map((c) => c.getAttribute('key') || '');
   const noteInput = (placeholder) => {
-    const input = el('textarea', 'nin');
+    const input = el('textarea', 'field nin');
     input.rows = 2;
     input.placeholder = placeholder;
-    input.setAttribute('aria-label', 'Note for AI');
+    input.setAttribute('aria-label', placeholder);
     return input;
   };
 
@@ -259,13 +263,19 @@
 
       const reqs = this.querySelector(':scope > .reqs');
       this.sent = sentTexts(reqs);
-      this.nbtn = el('button', 'nbtn', '+ note');
+      this.nbtn = el('button', 'link nbtn', 'add note');
       this.nbtn.type = 'button';
       this.nbtn.title = 'Note for AI: what to do with this item';
       this.mine = el('div', 'mine');
-      const body = this.querySelector(':scope > .cbody');
-      (body || this.box).after(this.nbtn);
-      (reqs || this.nbtn).after(this.mine);
+      this.body = this.querySelector(':scope > .cbody');
+      // The link stands at the end of the line of text; an item without one has it on the title line.
+      const text = this.body && this.body.querySelector(':scope > .m');
+      const head = this.body && this.body.querySelector(':scope > .ct');
+      const estimate = head && head.querySelector(':scope > .e');
+      if (text) text.append(this.nbtn);
+      else if (estimate) estimate.before(this.nbtn);
+      else (head || this.body || this).append(this.nbtn);
+      (reqs || this.body || this.box).after(this.mine);
     }
     get data() {
       return { key: this.getAttribute('key') || '', label: this.getAttribute('label') || '',
@@ -278,11 +288,11 @@
     // "Waiting for" text of a card in the Waiting column of the board (shown there only, by plan.css).
     waitingInput(value) {
       if (!this.wfor) {
-        this.wfor = el('input', 'wfor');
+        this.wfor = el('input', 'field wfor');
         this.wfor.type = 'text';
-        this.wfor.placeholder = 'waiting for…';
+        this.wfor.placeholder = 'Waiting for';
         this.wfor.setAttribute('aria-label', 'Waiting for');
-        (this.nbtn || this.box).after(this.wfor);
+        (this.body || this.box).after(this.wfor);
       }
       if (document.activeElement !== this.wfor) this.wfor.value = value;
       return this.wfor;
@@ -297,18 +307,18 @@
     // The note typed on the page and not sent yet: click to edit.
     showNote(text) {
       this.classList.toggle('noted', !!text);
-      this.nbtn.textContent = text ? 'edit note' : '+ note';
+      this.nbtn.textContent = text ? 'edit note' : 'add note';
       if (!text) { this.mine.replaceChildren(); return; }
-      const view = el('div', 'mytext');
+      const view = el('div', 'mytext', 'Note: ' + text);
       view.title = 'Click to edit';
-      view.append(el('span', 'req-l', 'Note for AI'), ' ' + text + ' ', el('span', 'res new', 'not sent yet'));
       this.mine.replaceChildren(view);
     }
     editNote(text) {
       this.classList.add('noted');
-      const input = noteInput('e.g. “set the reminder to 1 Dec” or “move to Waiting for”');
+      const input = noteInput('Note for AI about this item');
+      input.title = 'Enter saves, Shift+Enter starts a new line, Esc saves and closes; an empty note is removed';
       input.value = text;
-      this.mine.replaceChildren(input, el('div', 'nhint', 'Enter saves · Shift+Enter new line · Esc saves and closes · empty removes the note'));
+      this.mine.replaceChildren(input);
       input.focus();
     }
   }
@@ -322,14 +332,13 @@
         const h2 = this.querySelector('h2');
         if (h2) h2.append(this.counter);
         // Ticked items sit at the end of their list, hidden; the button shows them (not remembered over a reload).
-        this.toggle = el('button', 'showdone');
+        this.toggle = el('button', 'link showdone');
         this.toggle.type = 'button';
         this.toggle.addEventListener('click', () => { this.classList.toggle('show-done'); this.count(); });
         this.append(this.toggle);
       }
       const ticked = items.filter((i) => i.classList.contains('ticked')).length;
-      this.counter.textContent = ticked + '/' + items.length;
-      this.counter.classList.toggle('all', ticked === items.length);
+      this.counter.textContent = ticked + ' of ' + items.length;
       this.toggle.hidden = ticked === 0;
       this.toggle.textContent = this.classList.contains('show-done') ? 'Hide done' : 'Show done (' + ticked + ')';
     }
@@ -341,10 +350,9 @@
     ['outside_limit', 'follow_ups']];
   const BOARD_ON = new Set(BOARD_LEFT.flat());
   const LANES = [
-    { place: 'in_progress', title: 'In progress', hint: 'What you are working on now', empty: 'Drag a card here when you start it' },
-    { place: 'waiting', title: 'Waiting', hint: 'Started, but waiting: an agent session, a conversation, an answer',
-      empty: 'Drag a card here while you wait for it' },
-    { place: 'done', title: 'Done', hint: 'Drop a card here to tick it', empty: 'Nothing done yet' },
+    { place: 'in_progress', title: 'In progress' },
+    { place: 'waiting', title: 'Waiting' },
+    { place: 'done', title: 'Done' },
   ];
 
   class PlanPage extends HTMLElement {
@@ -387,9 +395,9 @@
       this.lists.forEach((l) => { if (l.items.length > 1) l.items.forEach((item) => item.prepend(grip())); });
 
       if (general) {
-        this.ginput = noteInput('e.g. “move everything unfinished to tomorrow” or “add a card: call the accountant”');
+        this.ginput = noteInput('Note for AI about the whole plan');
         this.ginput.value = this.notes[GENERAL] || '';
-        (general.querySelector(':scope > .hint') || general.querySelector('h2')).after(this.ginput);
+        general.querySelector('h2').after(this.ginput);
         this.ginput.addEventListener('input', () => {
           this.setNote(GENERAL, this.ginput.value);
           this.updateBar();
@@ -397,11 +405,10 @@
       }
 
       this.bar = el('div', 'bar');
-      this.counter = el('span');
-      const button = el('button', 'btn accent', 'Copy prompt');
+      this.counter = el('span', 'pending');
+      const button = el('button', 'btn primary', 'Copy prompt');
       button.type = 'button';
-      this.ok = el('span', 'ok');
-      this.bar.append(this.counter, button, this.ok);
+      this.bar.append(this.counter, button);
       document.body.append(this.bar);
 
       this.addSwitch();
@@ -481,7 +488,8 @@
       button.addEventListener('click', () => {
         this.closeNote();
         copy(PlanLogic.prompt(this.file, this.lines())).then(() => {
-          this.ok.textContent = 'Copied, paste it into the session';
+          button.textContent = 'Copied: paste it into the session';
+          window.setTimeout(() => { button.textContent = 'Copy prompt'; }, 2500);
         });
       });
       this.setView(load(PlanLogic.VIEW_KEY).view === 'board' ? 'board' : 'list');
@@ -567,11 +575,8 @@
     buildBoard() {
       const main = this.querySelector(':scope > main');
       this.boardEl = el('div', 'board');
-      const pills = el('div', 'pills');
-      this.querySelectorAll('plan-section[name="meetings"] > .items > plan-item').forEach((m) => {
-        const t = m.querySelector(':scope > .cbody > .t');
-        if (t) pills.append(el('div', 'pill', t.textContent));
-      });
+      const meetings = [...this.querySelectorAll('plan-section[name="meetings"] > .items > plan-item')]
+        .map((m) => m.getAttribute('label')).filter(Boolean);
       const cols = el('div', 'bcols');
       const left = el('div', 'bcol');
       const mid = el('div', 'bcol');
@@ -597,13 +602,12 @@
         this.laneCounts[l.place] = el('span', 'cnt');
         h2.append(this.laneCounts[l.place]);
         const box = el('div', 'items drop');
-        box.dataset.empty = l.empty;
-        lane.append(h2, el('p', 'hint', l.hint), box);
+        lane.append(h2, box);
         this.lanes[l.place] = box;
         (l.place === 'done' ? right : mid).append(lane);
       });
       cols.append(left, mid, right);
-      if (pills.children.length) this.boardEl.append(pills);
+      if (meetings.length) this.boardEl.append(el('p', 'meetline', 'Meetings: ' + meetings.join(', ')));
       this.boardEl.append(cols);
       main.prepend(this.boardEl);
     }
@@ -731,7 +735,6 @@
       const lines = this.lines();
       this.counter.textContent = PlanLogic.summary(lines);
       this.bar.classList.toggle('on', lines.length > 0);
-      this.ok.textContent = '';
     }
   }
 

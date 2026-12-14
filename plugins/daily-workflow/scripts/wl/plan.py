@@ -5,12 +5,15 @@ gathered from email, Slack and transcripts, which is data, never markup.
 
 The page is light DOM custom elements with the content inside (readable without JS):
 <plan-page file> holds the header and <main>, every section is a <plan-section name>, every item a
-<plan-item key label [url] [pr] [progress] [waiting-for] [done]>. `assets/plan.js` adds the checkboxes, the section counters, the notes for AI and
-the "Copy prompt" bar. The key is section + URL, or the text when there is no URL, so ticks and notes kept in
+<plan-item key label [url] [pr] [progress] [waiting-for] [done]>. An item is a title line (the title with its links,
+and the estimate as a bare number on the right) and one line of text under it: the labels as plain words (`deep`,
+the state of a PR, of the Deep Work block and of a Notion change), the reason and the source. The 🍅 stands once, at
+the sum in the heading of Today's tasks. `assets/plan.js` adds the checkboxes, the section counters, the notes for AI
+and the "Copy prompt" bar. The key is section + URL, or the text when there is no URL, so ticks and notes kept in
 localStorage survive a re-render. `pr` is the item's own URL when it is a pull request: the page ticks every item with
 the same `pr` together (a review card in Today's tasks and the same PR in Code review), and puts ticked items at the
 end of their list, hidden behind "Show done". Resolved and Notion changes are information, not tasks: a plain
-<ul class="info"> without items, so nothing in them can be ticked or noted. The page also has a board view (List /
+<ul class="plain"> without items, so nothing in them can be ticked or noted. The page also has a board view (List /
 Board switch): the plan lists on the left, In progress and Waiting in the middle, Done on the right; `progress`
 (`in_progress` or `waiting`, with `waiting_for`) is the item's place in the middle column.
 
@@ -26,6 +29,7 @@ Waiting on the board (a done item loses them); `set_results` stores what became 
 notes with their results under their items."""
 from __future__ import annotations
 
+import datetime as dt
 import html
 import json
 import re
@@ -36,8 +40,11 @@ from typing import Any
 from . import core
 
 ASSETS_DIR = Path(__file__).resolve().parent / "assets"
-ASSETS = ("plan.css", "plan.js")
-PAGE_FORMAT = "8"
+# The shared look of every page (the Inbox, the day plan, the 3-day plan); every page style file imports it.
+BASE_STYLE = "base.css"
+ASSETS = (BASE_STYLE, "plan.css", "plan.js")
+PAGE_FORMAT = "9"
+POMODORO_MINUTES = 30
 # Key of the note for the whole plan (item keys always contain "|").
 GENERAL_KEY = "plan"
 GENERAL_LABEL = "Whole plan"
@@ -46,7 +53,10 @@ PROGRESS = ("in_progress", "waiting")
 # Lists the user may reorder on the page (task lists; meetings stay in time order).
 SORTABLE = ("priorities", "outside_limit", "code_review", "my_prs", "needs_attention", "tomorrow_prep", "follow_ups")
 
-KIND_LABEL = {"deep": "deep focus", "heavy": "heavy", "light": "light"}
+# The state of my pull request as words, and its tone: red when the next step is mine.
+PR_STATES = {"waiting-review": ("waiting for review", "strong"), "changes-requested": ("changes requested", "over"),
+             "ci-failing": ("CI failing", "over"), "approved": ("approved", "strong"),
+             "pending-ci": ("CI pending", "strong")}
 
 
 def e(value: Any) -> str:
@@ -65,15 +75,46 @@ def link(text: Any, url: Any) -> str:
 
 
 def source(src: Any) -> str:
+    """Where an item comes from: a link named after the source, or its name."""
     if not src:
         return ""
     if isinstance(src, str):
-        return f' <span class="src">— {e(src)}</span>'
-    return f' <span class="src">— {link(src.get("label") or "source", src.get("url"))}</span>'
+        return e(src)
+    return link(src.get("label") or "source", src.get("url"))
 
 
-def note(r: dict[str, Any], tag: str = "span") -> str:
-    return f' <{tag} class="note">{e(r.get("note"))}</{tag}>' if r.get("note") else ""
+def tone(text: Any, cls: str = "strong") -> str:
+    """A label as a plain word in a text tone of base.css (`strong`, `over`)."""
+    return f'<span class="{cls}">{e(text)}</span>' if text else ""
+
+
+def estimate(value: Any) -> float:
+    """The number of 🍅 in a Notion Estimate ("0.5 x 🍅"); 0 for None and for a card without one."""
+    m = re.match(r"\s*(\d+(?:\.\d+)?)", str(value or ""))
+    return float(m.group(1)) if m else 0.0
+
+
+def deep_block() -> float:
+    """One Deep Work block in 🍅 (`[deep_work].target_minutes`): what a deep focus task without an estimate counts as."""
+    return float((core.config().get("deep_work") or {}).get("target_minutes") or 120) / POMODORO_MINUTES
+
+
+def day_label(day: Any) -> str:
+    """"Mon 23 Nov" for 2026-11-23; the value itself when it is not a date."""
+    try:
+        d = dt.date.fromisoformat(str(day or "")[:10])
+    except ValueError:
+        return str(day or "")
+    return f"{d:%a} {d.day} {d:%b}"
+
+
+def body(title: str, meta: list[str], est: str = "") -> str:
+    """The content of an item: the title line, with the estimate on its right, and one line of text under it. `title`
+    and the parts of `meta` are markup that is already escaped."""
+    text = " · ".join(m for m in meta if m)
+    number = f'<span class="e">{e(est)}</span>' if est else ""
+    line = f'<div class="m"><span class="txt">{text}</span></div>' if text else ""
+    return f'<div class="ct"><span class="t">{title}</span>{number}</div>{line}'
 
 
 def links(r: Any) -> str:
@@ -90,7 +131,7 @@ def links(r: Any) -> str:
 
 def bullet(v: Any) -> str:
     """A point of a plain list: a string, or an object with `text` and `links`."""
-    return f"{e(v.get('text'))}{links(v)}" if isinstance(v, dict) else e(v)
+    return body(f"{e(v.get('text'))}{links(v)}" if isinstance(v, dict) else e(v), [])
 
 
 def item_url(r: dict[str, Any]) -> str:
@@ -151,12 +192,9 @@ class Checks:
         out = []
         for n in rows:
             result = str(n.get("result") or "")
-            state = "wait" if not result else "ok" if result.startswith("applied") else "bad"
-            label = f' <span class="req-for">{e(n.get("label"))}:</span>' if with_label and n.get("label") else ""
-            out.append(
-                f'<div class="req" data-text="{e(n.get("text"))}"><span class="req-l">Note for AI</span>{label} '
-                f'{e(n.get("text"))} <span class="res {state}">{e(result or "not carried out yet")}</span></div>'
-            )
+            label = f' ({e(n.get("label"))})' if with_label and n.get("label") else ""
+            became = tone(result, "strong" if result.startswith("applied") else "over") or "not carried out yet"
+            out.append(f'<div class="req" data-text="{e(n.get("text"))}">Sent{label}: {e(n.get("text"))} · {became}</div>')
         return f'<div class="reqs" data-key="{e(key)}">' + "".join(out) + "</div>"
 
     def attrs(self, section: str, r: Any) -> str:
@@ -200,18 +238,22 @@ class Checks:
 def info(rows: list[dict[str, Any]], render) -> str:
     """A plain bulleted list for information: no checkbox, no counter and no note for AI."""
     rows = [r for r in rows or [] if r]
-    return '<ul class="info">' + "".join(f"<li>{render(r)}</li>" for r in rows) + "</ul>" if rows else ""
+    return '<ul class="plain">' + "".join(f"<li>{render(r)}</li>" for r in rows) + "</ul>" if rows else ""
 
 
-def section(name: str, title: str, body: str, cls: str = "") -> str:
-    attrs = f' name="{e(name)}"' + (f' class="{e(cls)}"' if cls else "") + (" sortable" if name in SORTABLE else "")
-    return f"<plan-section{attrs}><h2>{e(title)}</h2>{body}</plan-section>" if body else ""
+def section(name: str, title: str, content: str, extra: str = "") -> str:
+    """A section with its heading; `extra` is markup that stands in the heading after the title."""
+    attrs = f' name="{e(name)}"' + (" sortable" if name in SORTABLE else "")
+    return f"<plan-section{attrs}><h2>{e(title)}{extra}</h2>{content}</plan-section>" if content else ""
+
+
+def title_of(r: dict[str, Any]) -> str:
+    """The title of an item, a link when the item has a URL, with the links it names."""
+    return f'{link(r.get("title"), r.get("url")) if r.get("url") else e(r.get("title"))}{links(r)}'
 
 
 def titled(r: dict[str, Any]) -> str:
-    title = link(r.get("title"), r.get("url")) if r.get("url") else e(r.get("title"))
-    text = f" {e(r.get('text'))}" if r.get("text") else ""
-    return f'<span class="t">{title}</span>{links(r)}{text}{source(r.get("source"))}'
+    return body(title_of(r), [e(r.get("text")), e(r.get("note")), source(r.get("source"))])
 
 
 def render(plan: dict[str, Any], file_label: str = "") -> str:
@@ -221,18 +263,19 @@ def render(plan: dict[str, Any], file_label: str = "") -> str:
     items, bullets = checks.items, checks.bullets
     out: list[str] = []
 
-    eyebrow = " · ".join(
-        x for x in (plan.get("date"), f"{mode} plan", "after daily" if stage == "post-daily" else None,
-                    plan.get("day_class")) if x
+    about = ", ".join(
+        x for x in (day_label(plan.get("date")), f"{mode} plan", "after the daily" if stage == "post-daily" else None,
+                    f"{plan.get('day_class')} day" if plan.get("day_class") else None) if x
     )
     acts = "".join(
-        f'<div class="act"><b>{e(a.get("range"))}</b>{e(a.get("note"))}</div>'
+        f'<p class="act"><b>{e(a.get("range"))}</b>{e(a.get("note"))}</p>'
         for a in (plan.get("timeline") or [])[:3]
     )
     out.append(
-        f'<header class="rail"><div class="eyebrow">{e(eyebrow)}</div>'
-        f"<h1>{e(plan.get('headline') or 'Plan for the day')}</h1>"
-        f'{f"<div class=acts>{acts}</div>" if acts else ""}</header><main>'
+        f'<header class="rail"><h1>{e(plan.get("headline") or "Plan for the day")}</h1>'
+        f'<p class="info">{e(about)}</p>'
+        + (f'<div class="acts">{acts}</div>' if acts else "")
+        + "</header><main>"
     )
 
     dw = plan.get("deep_work") or {}
@@ -241,46 +284,50 @@ def render(plan: dict[str, Any], file_label: str = "") -> str:
         when = f"{dw.get('start')}–{dw.get('end')}" if dw.get("start") else ""
         label = {"scheduled": "scheduled in the calendar", "proposed": "proposed, created after the daily",
                  "none": "no window today"}.get(status, status)
-        cls = "ok" if status == "scheduled" else "deep"
-        content = (
-            f'<span class="k {cls}">{e(label)}</span>'
-            f'<span class="t">{e(dw.get("task"))}</span>{links(dw)} {e(when)}'
-            f"{note(dw, 'div')}"
-            f"{(' ' + link('event', dw.get('event_url'))) if safe_url(dw.get('event_url')) else ''}"
+        content = body(
+            f'{e(dw.get("task"))}{links(dw)}{f" {e(when)}" if when else ""}',
+            [tone(label), e(dw.get("note")),
+             link("calendar event", dw.get("event_url")) if safe_url(dw.get("event_url")) else ""],
         )
-        out.append(section("deep_work", "Deep Work", f'<div class="items">{checks.item("deep_work", dw, content)}</div>',
-                           "deep"))
+        out.append(section("deep_work", "Deep Work", f'<div class="items">{checks.item("deep_work", dw, content)}</div>'))
+
+    # The estimate of a task as a number of 🍅; a deep focus task without one counts as one Deep Work block.
+    block = deep_block()
+
+    def pomodoros(r: dict[str, Any]) -> tuple[float, bool]:
+        est = estimate(r.get("estimate"))
+        return (est, False) if est or r.get("kind") != "deep" else (block, True)
 
     def priority(r: dict[str, Any]) -> str:
-        kind = r.get("kind") or ""
-        badge = f'<span class="k {"deep" if kind == "deep" else ""}">{e(KIND_LABEL.get(kind, kind))}</span>' if kind else ""
-        est = f' <span class="note">{e(r.get("estimate"))}</span>' if r.get("estimate") else ""
-        why = f'<div class="note">{e(r.get("why"))}</div>' if r.get("why") else ""
-        return f"{badge}{titled(r)}{est}{why}"
+        est, assumed = pomodoros(r)
+        return body(
+            title_of(r),
+            [tone("deep") if r.get("kind") == "deep" else "", e(r.get("text")), e(r.get("why")), source(r.get("source"))],
+            f"{'~' if assumed else ''}{est:g}" if est else "",
+        )
 
-    out.append(section("priorities", "Today's tasks", items("priorities", plan.get("priorities"), priority)))
-    out.append(section("outside_limit", "Outside the limit", items(
-        "outside_limit", plan.get("outside_limit"),
-        lambda r: f'<span class="k">{e(r.get("kind"))}</span>{titled(r)}{note(r)}',
-    )))
+    total = sum(pomodoros(r)[0] for r in plan.get("priorities") or [] if isinstance(r, dict))
+    out.append(section("priorities", "Today's tasks", items("priorities", plan.get("priorities"), priority),
+                       f'<span class="sum">{total:g} 🍅</span>' if total else ""))
+    out.append(section("outside_limit", "Outside the limit", items("outside_limit", plan.get("outside_limit"), titled)))
 
     def review(r: dict[str, Any]) -> str:
         ref = f"{r.get('repo', '')}#{r.get('number')}" if r.get("number") else str(r.get("repo") or "")
         head = link(f"{ref} {r.get('title', '')}".strip(), r.get("url"))
-        meta = " · ".join(x for x in (r.get("author"), r.get("waiting")) if x)
-        return (f'<span class="t">{head}</span>{links(r)} <span class="note">{e(meta)}</span>'
-                f'<div>{e(r.get("reason"))}</div>')
+        return body(f"{head}{links(r)}", [e(r.get("author")), e(f"waiting {r['waiting']}") if r.get("waiting") else "",
+                                          e(r.get("reason"))])
+
+    def my_pr(r: dict[str, Any]) -> str:
+        state = str(r.get("state") or "")
+        return body(f'{link(r.get("title"), r.get("url"))}{links(r)}',
+                    [tone(*PR_STATES.get(state, (state.replace("-", " "), "strong"))), e(r.get("note"))])
 
     out.append(section("code_review", "Code review order", items("code_review", plan.get("code_review"), review)))
-    out.append(section("my_prs", "My pull requests", items(
-        "my_prs", plan.get("my_prs"),
-        lambda r: f'<span class="k">{e(r.get("state"))}</span>'
-        f'<span class="t">{link(r.get("title"), r.get("url"))}</span>{links(r)}{note(r)}',
-    )))
+    out.append(section("my_prs", "My pull requests", items("my_prs", plan.get("my_prs"), my_pr)))
     out.append(section("needs_attention", "Needs attention", items("needs_attention", plan.get("needs_attention"), titled)))
 
     def meeting(r: dict[str, Any]) -> str:
-        return f'<span class="t">{e(r.get("start"))}–{e(r.get("end"))} {e(r.get("title"))}</span>{links(r)}{note(r)}'
+        return body(f'{e(r.get("start"))}–{e(r.get("end"))} {e(r.get("title"))}{links(r)}', [e(r.get("note"))])
 
     out.append(section("meetings", "Meetings", items(
         "meetings", plan.get("meetings"), meeting,
@@ -307,25 +354,23 @@ def render(plan: dict[str, Any], file_label: str = "") -> str:
     out.append(section("resolved", "Resolved", info(plan.get("resolved"), titled)))
     out.append(section("notion_changes", "Notion changes", info(
         plan.get("notion_changes"),
-        lambda r: f'<span class="k {"ok" if r.get("status") == "applied" else ""}">{e(r.get("status"))}</span>'
-        f'<span class="t">{link(r.get("card"), r.get("url"))}</span>{links(r)} {e(r.get("change"))}',
+        lambda r: body(f'{link(r.get("card"), r.get("url"))}{links(r)}', [tone(r.get("status")), e(r.get("change"))]),
     )))
     # The note for the whole plan, and stored notes whose item is no longer in the plan.
     general = checks.requests(GENERAL_KEY)
     orphans = "".join(checks.requests(k, with_label=True) for k in list(checks.notes) if k not in checks.shown)
     out.append(
         '<plan-section name="ai_notes" class="general"><h2>Notes for AI</h2>'
-        '<p class="hint">A note for the whole plan, not tied to one item.</p>'
         f"{general}{orphans}</plan-section>"
     )
     missing = plan.get("missing_sources") or []
     if missing:
         out.append(
-            '<p class="note">Missing sources: '
+            '<p class="info">Missing sources: '
             + "; ".join(f"{e(m.get('source'))} ({e(m.get('reason'))})" for m in missing)
             + "</p>"
         )
-    out.append(f'<p class="note">Generated {e(plan.get("generated_at"))}</p></main>')
+    out.append(f'<p class="info">Generated {e(plan.get("generated_at"))}</p></main>')
     out.insert(0, f'<plan-page file="{e(file_label)}">')
     out.append("</plan-page>")
 

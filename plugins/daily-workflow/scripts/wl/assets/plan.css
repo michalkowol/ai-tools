@@ -1,207 +1,149 @@
 /*
  * daily-workflow plan page: style.
- * Plan page format 8
+ * Plan page format 9
  *
  * Copied into ~/.ai/worklog/plans/assets/ by `worklog render-plan` on every render. Do not edit the copy.
- * Tokens copied from the html-spec style (Claude style), like inbox.css. No dark mode.
- * Layout: a sticky left column with the header and the three acts of the day, the sections as white cards on the
- * right; below 1100 px the column moves to the top. The board view (plan-page.board-on) uses the whole width: the
- * header on top, then the board in three columns (one below 1100 px), then the other sections.
+ * The colours, the typefaces, the fields, the buttons and the text tones are in base.css, shared with the Inbox and
+ * the 3-day plan pages; this file holds the layout of the plan.
+ * Layout: a sticky left column with the headline and the three acts of the day as lines of text, the sections as
+ * white frames on the right; below 1100 px the column moves to the top. The board view (plan-page.board-on) uses
+ * the whole width: the header on top, then the board in three columns of tinted lanes (one below 1100 px), then the
+ * other sections.
  */
-
-:root {
-  --ivory:    #FAF9F5;
-  --slate:    #141413;
-  --clay:     #D97757;
-  --oat:      #E3DACC;
-  --olive:    #788C5D;
-  --gray-150: #F0EEE6;
-  --gray-300: #D1CFC5;
-  --gray-500: #87867F;
-  --gray-700: #3D3D3A;
-  --white:    #FFFFFF;
-
-  --serif: ui-serif, Georgia, 'Times New Roman', serif;
-  --sans:  system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-  --mono:  ui-monospace, 'SF Mono', Menlo, Monaco, monospace;
-}
-
-* { margin: 0; padding: 0; box-sizing: border-box; }
-body { font-family: var(--sans); background: var(--ivory); color: var(--gray-700); line-height: 1.55; font-size: 15px;
-  -webkit-font-smoothing: antialiased; }
-a { color: var(--clay); text-decoration: none; }
-a:hover { text-decoration: underline; }
-code { font-family: var(--mono); font-size: 13px; background: var(--gray-150); padding: 1px 5px; border-radius: 4px; }
+@import url("base.css");
 
 /* layout */
-plan-page { display: grid; grid-template-columns: 320px minmax(0, 760px); justify-content: center; gap: 36px;
-  padding: 0 32px; }
-.rail { position: sticky; top: 0; align-self: start; max-height: 100vh; overflow: auto; padding: 48px 0 120px; }
-plan-page > main { padding: 48px 0 120px; min-width: 0; }
+plan-page { display: grid; grid-template-columns: 300px minmax(0, 760px); justify-content: center; gap: 40px;
+  padding: 0 28px; }
+.rail { position: sticky; top: 0; align-self: start; max-height: 100vh; overflow: auto; padding: 28px 0 96px; }
+plan-page > main { padding: 28px 0 96px; min-width: 0; }
 @media (max-width: 1100px) {
-  plan-page { display: block; max-width: 824px; margin: 0 auto; }
-  .rail { position: static; max-height: none; overflow: visible; padding: 40px 0 8px; }
-  plan-page > main { padding-top: 24px; }
+  plan-page { display: block; max-width: 816px; margin: 0 auto; }
+  .rail { position: static; max-height: none; overflow: visible; padding: 24px 0 4px; }
+  plan-page > main { padding-top: 20px; }
 }
 
-/* header column */
-.eyebrow { font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--gray-500); }
-h1 { font-family: var(--serif); font-weight: 400; color: var(--slate); font-size: 30px; line-height: 1.15;
-  letter-spacing: -.01em; margin: 10px 0 22px; }
-.acts { display: flex; flex-direction: column; gap: 10px; }
-.act { background: var(--white); border: 1.5px solid var(--gray-300); border-radius: 12px; padding: 10px 14px; font-size: 14px; }
-.act b { display: block; font-family: var(--mono); font-size: 12px; color: var(--clay); font-weight: 400; }
+/* header column: the headline, what the plan is, the three acts */
+.rail .info { margin-top: 6px; }
+.acts { margin-top: 16px; display: grid; gap: 10px; font-size: 13.5px; }
+.act b { display: block; color: var(--ink); font-weight: 600; }
 
-/* sections as cards */
-plan-section { display: block; background: var(--white); border: 1.5px solid var(--gray-300); border-radius: 12px;
-  padding: 22px 26px; margin-bottom: 22px; }
-plan-section.deep { border: 2px solid var(--clay); }
-h2 { font-family: var(--serif); font-weight: 400; color: var(--slate); font-size: 21px; margin-bottom: 10px;
-  display: flex; align-items: baseline; gap: 10px; }
-h3 { font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--gray-500); font-weight: 400;
-  margin: 14px 0 2px; }
-.cnt { font-family: var(--mono); font-size: 12px; color: var(--gray-500); margin-left: auto; }
-.cnt.all { color: var(--olive); }
+/* sections: white frames, all alike */
+plan-section { display: block; background: var(--white); border: 1px solid var(--line); border-radius: 8px;
+  padding: 14px 18px 8px; margin-bottom: 14px; }
+plan-section.general { padding-bottom: 14px; }
+h2 { display: flex; align-items: baseline; gap: 8px; margin-bottom: 2px; }
+h3 { margin: 12px 0 2px; }
+.sum, .cnt { font-size: 13px; font-weight: 400; color: var(--muted); }
+.cnt { margin-left: auto; }
+plan-page > main > .info { margin: 4px 2px; }
 
-/* items */
-plan-item { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-start; padding: 10px 0;
-  border-top: 1px solid var(--gray-150); }
+/* items: the title line with the estimate on the right, one line of text under it */
+plan-item { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-start; padding: 8px 0;
+  border-top: 1px solid var(--soft); }
 /* no line above the first item on screen: the first open one, or the first ticked one when all are ticked */
 .items > plan-item:not(.ticked):not(:not(.ticked) ~ plan-item),
 .items:not(:has(> plan-item:not(.ticked))) > plan-item:first-child { border-top: 0; }
 .cbody { flex: 1; min-width: 0; }
-.sub { flex-basis: 100%; padding-left: 30px; }
+.ct { display: flex; gap: 10px; align-items: baseline; }
+.t { flex: 1; min-width: 0; color: var(--ink); line-height: 1.35; }
+.t > a { text-decoration: none; }
+.t > a:hover { text-decoration: underline; }
+.e { font-size: 13px; white-space: nowrap; }
+.m { display: flex; gap: 10px; align-items: baseline; font-size: 13px; color: var(--muted); margin-top: 1px; }
+.m .txt { flex: 1; min-width: 0; }
+.sub { flex-basis: 100%; padding-left: 26px; }
 .sub plan-item { border: 0; padding: 3px 0; }
-.deep .t { font-family: var(--serif); font-size: 19px; font-weight: 400; }
-.t { color: var(--slate); font-weight: 500; }
-.t a { color: var(--slate); }
-.src, .src a, .note { color: var(--gray-500); font-size: 13px; }
-plan-page > main > .note { margin: 4px 2px; }
-.k { display: inline-block; font-family: var(--mono); font-size: 11px; background: var(--oat); color: var(--slate);
-  padding: 2px 8px; border-radius: 6px; margin-right: 8px; vertical-align: 1px; }
-.k.deep { background: var(--clay); color: var(--ivory); }
-.k.ok { background: var(--olive); color: var(--ivory); }
 
 /* the PRs an item names: separate links right after the title; a link and its remark stay on one line */
 .links a, .links .note { white-space: nowrap; }
 
-/* information (Resolved, Notion changes): a plain bulleted list, nothing to tick or note */
-.info { padding-left: 20px; }
-.info li { padding: 3px 0; }
-.info li::marker { color: var(--gray-500); }
+/* information (Resolved, Notion changes): plain rows, nothing to tick or note */
+.plain { list-style: none; }
+.plain li { padding: 8px 0; border-top: 1px solid var(--soft); }
+.plain li:first-child { border-top: 0; }
 
-/* checkboxes (added by plan.js); a ticked item is struck through and grayed, at the end of its list and hidden until
+/* checkboxes (added by plan.js); a ticked item is struck through and gray, at the end of its list and hidden until
    "Show done" (without JS done items stay in place) */
-.cbx { appearance: none; width: 18px; height: 18px; flex: none; margin-top: 2px; border: 1.5px solid var(--gray-300);
-  border-radius: 5px; background: var(--white); cursor: pointer; display: grid; place-content: center; }
-.cbx:checked { background: var(--olive); border-color: var(--olive); }
-.cbx:checked::after { content: '✓'; color: var(--white); font-size: 12px; line-height: 1; }
-.cbx:disabled { cursor: default; opacity: .7; }
-plan-item[done] > .cbody, plan-item.ticked > .cbody,
-plan-item[done] > .cbody :is(.t, a), plan-item.ticked > .cbody :is(.t, a) { color: var(--gray-500); text-decoration: line-through; }
-plan-item[done] > .cbody .k, plan-item.ticked > .cbody .k { opacity: .5; }
+.cbx { width: 16px; height: 16px; flex: none; margin-top: 2px; accent-color: var(--ink); cursor: pointer; }
+.cbx:disabled { cursor: default; }
+plan-item[done] > .cbody .t, plan-item.ticked > .cbody .t,
+plan-item[done] > .cbody .t a, plan-item.ticked > .cbody .t a { color: var(--muted); text-decoration: line-through; }
 .items { display: flex; flex-direction: column; }
 .items > plan-item.ticked { order: 1; }
 plan-section:not(.show-done) .items > plan-item.ticked { display: none; }
 plan-item.ticked > .grip { display: none; }
-.showdone { display: block; margin-top: 6px; font-family: var(--mono); font-size: 11px; padding: 2px 8px;
-  border-radius: 6px; border: 1.5px solid var(--gray-300); background: var(--white); color: var(--gray-500); cursor: pointer; }
-.showdone:hover { color: var(--slate); border-color: var(--gray-500); }
-.showdone[hidden] { display: none; }
+.showdone { display: block; margin: 4px 0 6px; }
 
-/* notes for AI: a small button on the item (on hover, always once a note is written), the note under the item */
-.nbtn { font-family: var(--mono); font-size: 11px; padding: 2px 8px; border-radius: 6px; flex: none; margin-top: 1px;
-  border: 1.5px solid var(--gray-300); background: var(--white); color: var(--gray-500); cursor: pointer; opacity: 0; }
-.nbtn:hover { color: var(--slate); border-color: var(--gray-500); }
-.nbtn:focus-visible, plan-item.noted > .nbtn,
-plan-item:hover:not(:has(plan-item:hover)) > .nbtn { opacity: 1; }
-.mine, .reqs { flex-basis: 100%; padding-left: 30px; }
+/* notes for AI: a link on the item (on hover, always once a note is written), the note under the item */
+.nbtn { opacity: 0; }
+.nbtn:focus-visible, plan-item.noted > .cbody .nbtn,
+plan-item:hover:not(:has(plan-item:hover)) > .cbody .nbtn { opacity: 1; }
+.mine, .reqs { flex-basis: 100%; padding-left: 26px; }
 .mine:empty { display: none; }
-.req, .mytext { font-size: 13px; color: var(--gray-700); padding: 2px 0; }
+.req, .mytext { font-size: 13px; padding: 1px 0; }
+.req { color: var(--muted); }
 .mytext { cursor: text; }
-.req-l { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--gray-500); margin-right: 4px; }
-.req-for { color: var(--gray-500); }
-.res { display: inline-block; font-family: var(--mono); font-size: 11px; padding: 1px 7px; border-radius: 6px;
-  margin-left: 4px; background: var(--gray-150); color: var(--gray-700); }
-.res.ok { background: var(--olive); color: var(--ivory); }
-.res.bad { background: var(--clay); color: var(--ivory); }
-.res.new { background: var(--oat); color: var(--slate); }
-.nin { display: block; width: 100%; font-family: var(--sans); font-size: 13.5px; line-height: 1.45; padding: 8px 10px;
-  border-radius: 8px; border: 1.5px solid var(--gray-300); background: var(--white); color: var(--slate);
-  resize: vertical; outline: none; }
-.nin:focus { border-color: var(--slate); }
-.nhint { font-size: 11.5px; color: var(--gray-500); margin-top: 3px; }
-plan-section.general .hint { color: var(--gray-500); font-size: 13px; margin-bottom: 8px; }
-plan-section.general .reqs { padding-left: 0; margin-top: 8px; }
+.nin { display: block; width: 100%; padding: 6px 9px; font-size: 14px; resize: vertical; }
+plan-section.general .nin { margin-top: 8px; }
+plan-section.general .reqs { padding-left: 0; margin-top: 6px; }
 
-/* reorder: a grip in the card's left gutter, on hover or focus; the dragged item follows the pointer in its list */
+/* reorder: a grip in the left gutter of the frame, on hover or focus; the dragged item follows the pointer in its
+   list */
 plan-section[sortable] plan-item { position: relative; }
-.grip { position: absolute; left: -23px; top: 9px; width: 20px; height: 22px; display: grid; place-content: center;
-  border-radius: 5px; color: var(--gray-500); font-size: 13px; line-height: 1; letter-spacing: 1px; cursor: grab;
+.grip { position: absolute; left: -17px; top: 8px; width: 16px; height: 20px; display: grid; place-content: center;
+  border-radius: 4px; color: var(--muted); font-size: 13px; line-height: 1; letter-spacing: 1px; cursor: grab;
   user-select: none; -webkit-user-select: none; opacity: 0; }
-.grip:hover { color: var(--slate); background: var(--gray-150); }
+.grip:hover { color: var(--ink); background: var(--soft); }
 .grip:active { cursor: grabbing; }
-.grip:focus-visible { opacity: 1; outline: 1.5px solid var(--slate); }
+.grip:focus-visible { opacity: 1; }
 plan-item:hover > .grip { opacity: 1; }
 plan-item.dragging { opacity: .35; }
 
 /* bottom bar: ticks, notes and list order not sent yet */
-.bar { position: fixed; left: 0; right: 0; bottom: 0; background: var(--white); border-top: 1.5px solid var(--gray-300);
-  padding: 12px 24px; display: none; justify-content: center; align-items: center; gap: 14px; }
+.bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; background: var(--ivory);
+  border-top: 1px solid var(--line); padding: 9px 28px; display: none; align-items: center; gap: 10px; }
 .bar.on { display: flex; }
-.btn { font-family: var(--sans); font-size: 14px; padding: 9px 16px; border-radius: 10px; border: 1.5px solid var(--gray-300);
-  background: var(--white); color: var(--slate); cursor: pointer; }
-.btn.accent { background: var(--clay); border-color: var(--clay); color: var(--ivory); }
-.bar .ok { color: var(--olive); font-size: 13px; }
+.pending { margin-right: auto; font-size: 13px; color: var(--muted); }
 
 /* List / Board switch at the top of the header (added by plan.js) */
-.viewsw { display: inline-flex; border: 1.5px solid var(--gray-300); border-radius: 8px; overflow: hidden; margin-bottom: 18px; }
-.viewsw button { font-family: var(--mono); font-size: 12px; padding: 4px 12px; border: 0; background: var(--white);
-  color: var(--gray-500); cursor: pointer; }
-.viewsw button + button { border-left: 1.5px solid var(--gray-300); }
-.viewsw button[aria-pressed="true"] { background: var(--slate); color: var(--ivory); }
+.viewsw { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; margin-bottom: 14px; }
+.viewsw button { border: 0; background: var(--white); padding: 3px 13px; font-size: 13px; color: var(--text); }
+.viewsw button + button { border-left: 1px solid var(--line); }
+.viewsw button[aria-pressed="true"] { background: var(--ink); color: var(--white); }
 
 /* board view: the page uses the whole width, the header on top; the board's sections sit in its left column, the
-   other sections stay below it */
+   other sections stay below it. A lane is a tinted area, its colour tells the state; a card is a white box in it. */
 .board { display: none; }
 plan-page.board-on { display: block; max-width: none; padding: 0 28px; }
-plan-page.board-on > .rail { position: static; max-height: none; overflow: visible; padding: 32px 0 4px; }
-plan-page.board-on .acts { flex-direction: row; flex-wrap: wrap; }
+plan-page.board-on > .rail { position: static; max-height: none; overflow: visible; padding: 24px 0 4px; }
+plan-page.board-on .acts { display: flex; flex-wrap: wrap; gap: 8px 40px; }
 plan-page.board-on > main { padding-top: 16px; }
-plan-page.board-on > main > plan-section { max-width: 760px; }
-plan-page.board-on .board { display: block; margin-bottom: 28px; }
-.pills { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
-.pill { background: var(--white); border: 1.5px solid var(--gray-300); border-radius: 8px; padding: 3px 10px; font-size: 13px; }
+plan-page.board-on > main > plan-section, plan-page.board-on > main > .info { max-width: 760px; }
+plan-page.board-on .board { display: block; margin-bottom: 24px; }
+.meetline { font-size: 13px; margin-bottom: 14px; }
 .bcols { display: grid; grid-template-columns: minmax(300px, 1.3fr) minmax(280px, 1fr) minmax(260px, .9fr); gap: 16px;
   align-items: start; }
 .bcol { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
-.lane { background: var(--gray-150); border-radius: 14px; padding: 12px; }
+.lane { background: #F0EEE6; border-radius: 10px; padding: 12px; }
 .lane.in_progress { background: #F6E6DE; }
 .lane.waiting { background: #ECE7DA; }
 .lane.done { background: #E9EDE3; }
-.board h2 { font-size: 17px; margin-bottom: 2px; }
-.lane > .hint { font-size: 12px; color: var(--gray-500); margin-bottom: 10px; }
+.board h2 { font-size: 14px; margin-bottom: 8px; }
+.lane > h2 .cnt { margin-left: 0; }
 .board plan-section { background: transparent; border: 0; border-radius: 0; padding: 0; margin: 0; }
 .board plan-section + plan-section { margin-top: 16px; }
-.board plan-section h2 { margin-bottom: 8px; }
 .board plan-section .cnt, .board .showdone, .board .cbx, .board .grip { display: none; }
-.board .items { gap: 8px; min-height: 48px; }
-plan-page.board-on .board .items > plan-item { background: var(--white); border: 1px solid var(--gray-300);
-  border-radius: 10px; padding: 10px 12px; gap: 8px; cursor: grab; }
-plan-page.board-on .board .items > plan-item:hover { border-color: var(--gray-500); }
-.board plan-section.deep plan-item { border-color: var(--clay); }
+.board .items { gap: 6px; min-height: 40px; }
+plan-page.board-on .board .items > plan-item { background: var(--white); border: 1px solid var(--line);
+  border-radius: 6px; padding: 7px 10px; gap: 6px; cursor: grab; }
+plan-page.board-on .board .items > plan-item:hover { border-color: var(--muted); }
 .board plan-item.twin { display: none; }
-.board .lane.done plan-item { opacity: .65; }
-plan-page.board-on .board .items > plan-item.dragging { opacity: .35; border-style: dashed; border-color: var(--gray-500); }
+plan-page.board-on .board .items > plan-item.dragging { opacity: .35; }
 .board .mine, .board .reqs { padding-left: 0; order: 2; }
-.lane.waiting .wfor { order: 1; }
 .board .links a, .board .links .note { white-space: normal; }
-.drop:not(:has(> plan-item:not(.twin)))::before { content: attr(data-empty); display: block; padding: 16px 12px;
-  border: 1.5px dashed var(--gray-300); border-radius: 10px; text-align: center; color: var(--gray-500); font-size: 12.5px; }
 .wfor { display: none; }
-.lane.waiting .wfor { display: block; flex-basis: 100%; font-family: var(--sans); font-size: 13px; padding: 4px 8px;
-  border-radius: 6px; border: 1.5px dashed var(--gray-300); background: var(--ivory); color: var(--slate); outline: none; }
-.lane.waiting .wfor:focus { border-style: solid; border-color: var(--slate); }
+.lane.waiting .wfor { display: block; flex-basis: 100%; order: 1; }
 @media (max-width: 1100px) {
   .bcols { grid-template-columns: minmax(0, 1fr); }
 }

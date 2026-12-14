@@ -1,25 +1,26 @@
 /*
  * daily-workflow 3-day plan page: components.
- * 3-day plan page format 1
+ * 3-day plan page format 2
  *
  * Copied into ~/.ai/worklog/plan-3-days/assets/ by `worklog render-plan-3-days` on every render. Do not edit the copy.
  * Light DOM custom elements (no shadow DOM), styled by plan3.css; the logic is in plan3-logic.js. The renderer
  * writes the content:
- *   <plan3-board file date generated-at [next-day next-day-label] [later] [applied-at] [note]>
- *     <plan3-day date name label free free-text>meetings and the note of the day</plan3-day>
- *     <plan3-card card-id [href] [est] [assumed] category [priority] [deep] [project] [status] [due due-label] [pr]
- *                 [highlight] at zone>title</plan3-card>
+ *   <plan3-board file date generated-at [next-day next-day-label] [backlog] [applied-at] [note]>
+ *     <plan3-day date name label free>meetings and the note of the day</plan3-day>
+ *     <plan3-card card-id [href] [est] [assumed] category [priority] [deep] [due due-label] [pr] [highlight]
+ *                 [resolved] at zone>title</plan3-card>
+ *     <plan3-note card-id [result]>a note for AI that was already pasted</plan3-note>
  *     <plan3-window window-id label [chosen]>note</plan3-window>     a free window for a Deep Work block
  *     <plan3-deep-note>…</plan3-deep-note>
  *     <plan3-missing source>reason</plan3-missing>
  *   </plan3-board>
- * The board draws every day as a column with a Heavy and a Light zone, Later and Done below them. Above the zones
- * of a day: the capacity pill (the zones count cards), the time bar (the 🍅 of the Work cards against the free time
- * between the meetings, the part over it hatched), the Home counter and the cards due that day. A card is dragged
- * to a zone, or clicked (Enter on the keyboard) and then the zone is clicked. A card planned after its Due Date, or
- * left in Later although it is due, gets a red mark. Later has filters; they only hide cards there.
- * Where the cards stand, the answers and the note live in localStorage until the prompt of the bottom bar is pasted
- * into the session; a plan made again (another generated-at) starts from the page.
+ * The page is flat: the Backlog with the filters on top, the days as columns with a Heavy and a Light zone, Done
+ * under them. The card is the only box. A day shows its time once (the 🍅 of the Work cards against the free time
+ * between the meetings, as a number and a bar), then its Home cards and its deadlines. A card is dragged to a zone,
+ * or clicked (Enter on the keyboard) and then the zone is clicked. The filters dim the cards that do not match,
+ * wherever they stand. Every card can get a note for AI.
+ * Where the cards stand, the notes and the answers live in localStorage until the prompt of the bottom bar is
+ * pasted into the session; a plan made again (another generated-at) starts from the page.
  * Load with <script defer src="..."> after plan3-logic.js, so all markup is parsed before upgrade.
  */
 (() => {
@@ -34,12 +35,15 @@
     return n;
   };
   const add = (parent, ...children) => { parent.append(...children.filter(Boolean)); return parent; };
-  const CAT = { 'Work': 'W', 'Home': 'H', 'Work+Home': 'W+H' };
-  const LATER_TEXT = {
-    clear: ['No Reminder, stays in Next Actions', 'Priority decides when the card comes back to a plan.'],
-    next_day: ['Reminder on the next working day', 'The card comes back at the next planning.'],
-    keep: ['No change', 'The card keeps its Reminder; an old one shows up as overdue.'],
+  // [text, tone] parts joined with a middle dot; a tone is a class.
+  const parts = (node, list) => {
+    list.forEach(([text, tone], i) => {
+      if (i) node.append(' · ');
+      node.append(tone ? el('span', tone, text) : text);
+    });
+    return node;
   };
+  const RULE_TEXT = { clear: 'clear the Reminder', keep: 'leave as they are' };
 
   function copy(text) {
     if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(text);
@@ -60,16 +64,22 @@
       this.file = this.getAttribute('file') || '';
       this.days = kids('plan3-day').map((n) => ({
         date: n.getAttribute('date'), name: n.getAttribute('name') || '', label: n.getAttribute('label') || '',
-        free: Number(n.getAttribute('free')) || 0, freeText: n.getAttribute('free-text') || '', note: n.textContent.trim(),
+        free: Number(n.getAttribute('free')) || 0, note: n.textContent.trim(),
       }));
       this.cards = kids('plan3-card').map((n) => ({
         id: n.getAttribute('card-id'), title: n.textContent.trim(), href: n.getAttribute('href') || '',
         est: Number(n.getAttribute('est')) || 0, assumed: n.hasAttribute('assumed'),
         category: n.getAttribute('category') || 'Work', priority: n.getAttribute('priority') || '',
-        deep: n.hasAttribute('deep'), project: n.getAttribute('project') || '', status: n.getAttribute('status') || '',
-        due: n.getAttribute('due') || '', dueLabel: n.getAttribute('due-label') || '', pr: n.hasAttribute('pr'),
-        highlight: n.getAttribute('highlight') || '', at: n.getAttribute('at'), zone: n.getAttribute('zone'),
+        deep: n.hasAttribute('deep'), due: n.getAttribute('due') || '', dueLabel: n.getAttribute('due-label') || '',
+        pr: n.hasAttribute('pr'), highlight: n.getAttribute('highlight') || '', resolved: n.getAttribute('resolved') || '',
+        at: n.getAttribute('at'), zone: n.getAttribute('zone'),
       }));
+      // The notes that were already pasted, per card, oldest first.
+      this.sent = {};
+      kids('plan3-note').forEach((n) => {
+        const id = n.getAttribute('card-id');
+        (this.sent[id] = this.sent[id] || []).push({ text: n.textContent.trim(), result: n.getAttribute('result') || '' });
+      });
       this.windows = kids('plan3-window').map((n) => ({
         id: n.getAttribute('window-id'), label: n.getAttribute('label') || '', chosen: n.hasAttribute('chosen'),
         note: n.textContent.trim(),
@@ -80,8 +90,9 @@
       this.sentNote = this.getAttribute('note') || '';
       this.key = 'daily-workflow:plan-3-days:' + this.file;
       this.gen = this.getAttribute('generated-at') || '';
-      this.filter = { text: '', cat: '', prio: '', pr: '', weight: '' };
+      this.filter = { ...L.NO_FILTER };
       this.selected = null;
+      this.editing = null;
       this.load();
       this.build();
       this.refresh();
@@ -91,7 +102,7 @@
     defaults() {
       return {
         place: L.places(this.cards, this.days, {}),
-        later: L.LATER_RULES.includes(this.getAttribute('later')) ? this.getAttribute('later') : 'clear',
+        backlog: L.BACKLOG_RULES.includes(this.getAttribute('backlog')) ? this.getAttribute('backlog') : 'clear',
         deep: this.windows.filter((w) => w.chosen).map((w) => w.id),
       };
     }
@@ -103,54 +114,52 @@
       if (!saved || saved.gen !== this.gen) saved = {};
       const base = this.defaults();
       this.place = L.places(this.cards, this.days, saved.place);
-      this.later = L.LATER_RULES.includes(saved.later) && (saved.later !== 'next_day' || this.nextDay) ? saved.later : base.later;
+      this.backlog = L.BACKLOG_RULES.includes(saved.backlog) && (saved.backlog !== 'next_day' || this.nextDay)
+        ? saved.backlog : base.backlog;
       const ids = new Set(this.windows.map((w) => w.id));
       this.deep = Array.isArray(saved.deep) ? saved.deep.filter((id) => ids.has(id)) : base.deep;
       this.note = typeof saved.note === 'string' ? saved.note : this.sentNote;
+      // A note that was pasted already is shown as sent, not as a note still to send.
+      this.notes = {};
+      this.cards.forEach((c) => {
+        const text = saved.notes && typeof saved.notes[c.id] === 'string' ? saved.notes[c.id] : '';
+        const last = (this.sent[c.id] || []).slice(-1)[0];
+        if (text.trim() && !(last && last.text === text.trim())) this.notes[c.id] = text;
+      });
     }
 
     save() {
-      const state = { gen: this.gen, place: this.place, later: this.later, deep: this.deep, note: this.note };
+      const state = { gen: this.gen, place: this.place, backlog: this.backlog, deep: this.deep, note: this.note,
+        notes: this.notes };
       try { localStorage.setItem(this.key, JSON.stringify(state)); } catch (err) { /* storage unavailable: lasts until reload */ }
     }
 
     build() {
-      const first = this.days[0];
-      const last = this.days[this.days.length - 1];
       const applied = this.getAttribute('applied-at');
-      const range = first === last ? `${first.name} ${first.label}` : `${first.name} ${first.label} – ${last.name} ${last.label}`;
-      const head = add(el('header', 'top'),
-        el('div', 'eyebrow', ['3-day plan', range, applied ? 'applied ' + applied.slice(0, 16).replace('T', ' ') : ''].filter(Boolean).join(' · ')),
-        el('h1', null, 'Where does every card go?'),
-        el('p', 'hint', 'Drag a card to a day, into Heavy (2 🍅 or more, or deep focus) or Light, or click a card and then a zone. '
-          + 'A day holds 2 heavy + 3 light, 1 + 5 or 0 + 7: one light card too many turns it orange, more turn it red. '
-          + 'The colour is information only. The bar compares the 🍅 of the Work cards with the free time between the meetings.'));
+      const info = [applied ? 'Applied ' + applied.slice(0, 16).replace('T', ' ') : '',
+        this.missing.length ? 'Missing sources: ' + this.missing.join('; ') : ''].filter(Boolean).join('. ');
+      const head = add(el('header', 'top'), el('h1', null, L.title(this.days)), info ? el('p', 'info', info) : null);
+
+      this.backlogEl = this.section(L.BACKLOG, 'backlog', 'Backlog');
+      this.backlogEl.head.append(this.filters());
+      this.doneEl = this.section(L.DONE, 'done', 'Done');
 
       this.daysEl = el('div', 'days');
       this.daysEl.style.setProperty('--days', String(this.days.length));
       this.days.forEach((d) => {
-        const ui = { lv: el('span', 'lv'), bar: el('div', 'bar'), cap: el('i', 'cap'), barlabel: el('div', 'barlabel'),
-          home: el('div', 'xline'), due: el('div', 'xline') };
-        ui.cap.append(el('span', null, `${d.freeText} · ${d.free} 🍅`));
+        const ui = { time: el('span', 'time'), fill: el('i'), extra: el('i', 'x'), tick: el('u'), sub: el('p', 'sub') };
         ui.heavy = this.zone(d.date, 'heavy', 'Heavy');
         ui.light = this.zone(d.date, 'light', 'Light');
-        ui.box = add(el('section', 'day'),
-          add(el('div', 'dn'), el('span', 'name', d.name), el('span', 'date', d.label), ui.lv),
-          add(el('div', 'barwrap'), ui.bar, ui.cap), ui.barlabel, ui.home, ui.due,
-          d.note ? el('div', 'note', d.note) : null, ui.heavy, ui.light);
+        add(this.daysEl, add(el('section', 'day'),
+          add(el('div', 'dh'), el('h2', null, `${d.name} ${d.label}`), ui.time),
+          add(el('div', 'bar'), ui.fill, ui.extra, ui.tick), ui.sub,
+          d.note ? el('p', 'meet', d.note) : null, ui.heavy, ui.light));
         d.ui = ui;
-        this.daysEl.append(ui.box);
       });
-
-      this.laterEl = this.bucket(L.LATER, 'later');
-      this.doneEl = this.bucket(L.DONE, 'done');
-      this.laterEl.cards.before(this.filters());
-      const tray = add(el('div', 'tray'), this.laterEl, this.doneEl);
 
       this.nodes = new Map();
       this.cards.forEach((c) => this.nodes.set(c.id, this.cardNode(c)));
 
-      const missing = this.missing.length ? el('p', 'missing', 'Missing sources: ' + this.missing.join('; ')) : null;
       this.sumEl = el('span', 'sum');
       const reset = el('button', 'btn', 'Reset');
       reset.type = 'button';
@@ -170,12 +179,12 @@
       });
       this.answersEl = el('section', 'answers');
       this.renderAnswers();
-      this.replaceChildren(...[head, this.daysEl, tray, this.answersEl, missing,
-        add(el('footer', 'bottom'), this.sumEl, reset, this.copyBtn)].filter(Boolean));
+      this.replaceChildren(head, this.backlogEl, this.daysEl, this.doneEl, this.answersEl,
+        add(el('footer', 'bottom'), this.sumEl, reset, this.copyBtn));
       this.addEventListener('click', () => this.select(null));
     }
 
-    // A drop target: a zone of a day, Later or Done.
+    // A drop target: a zone of a day, the Backlog or Done.
     target(node, at, zone) {
       node.tabIndex = 0;
       node.addEventListener('dragover', (e) => { e.preventDefault(); node.classList.add('over'); });
@@ -200,27 +209,28 @@
     }
 
     zone(at, zone, label) {
-      const node = el('div', 'zone ' + zone);
-      node.count = el('span');
+      const node = el('div', 'zone');
+      node.count = el('span', 'count');
       node.cards = el('div', 'stack');
-      node.hint = el('div', 'drop-hint', 'Drop here');
-      add(node, add(el('div', 'gl'), el('span', null, label), node.count), node.cards, node.hint);
+      add(node, add(el('h3', null, label), node.count), node.cards);
       node.setAttribute('aria-label', `${label} zone`);
       return this.target(node, at, zone);
     }
 
-    bucket(at, cls) {
-      const node = el('section', 'bucket ' + cls);
-      node.title_ = el('span');
-      node.small = el('small');
-      node.cards = el('div', 'chips');
-      add(node, add(el('h3'), node.title_, node.small), node.cards);
+    // The Backlog and Done: a heading with the number of cards and the cards in a grid.
+    section(at, cls, label) {
+      const node = el('section', 'tray ' + cls);
+      node.count = el('span', 'count');
+      node.head = add(el('div', 'th'), add(el('h2', null, label), node.count));
+      node.cards = el('div', 'grid');
+      add(node, node.head, node.cards);
+      node.setAttribute('aria-label', label);
       return this.target(node, at);
     }
 
     filters() {
       const bar = el('div', 'filters');
-      const input = Object.assign(el('input', 'field'), { type: 'search', placeholder: 'Search in the title…' });
+      const input = Object.assign(el('input', 'field'), { type: 'search', placeholder: 'Search' });
       input.setAttribute('aria-label', 'Search in the title');
       input.addEventListener('input', () => { this.filter.text = input.value; this.applyFilters(); });
       const select = (name, label, options) => {
@@ -234,16 +244,16 @@
         select('cat', 'Category', [['', 'Work and Home'], ['W', 'Work'], ['H', 'Home']]),
         select('prio', 'Priority', [['', 'Any priority'], ['P1', 'P1'], ['P2', 'P2'], ['P3', 'P3'], ['P4', 'P4'], ['-', 'No priority']]),
         select('pr', 'Pull requests', [['', 'PRs and the rest'], ['pr', 'Only PRs'], ['nopr', 'No PRs']]),
-        select('weight', 'Weight', [['', 'Light and heavy'], ['light', 'Light (1 🍅 or less)'], ['heavy', 'Heavy (2 🍅 or more, deep)']])];
-      const clear = el('button', 'btn', 'Clear');
-      clear.type = 'button';
-      clear.addEventListener('click', () => {
+        select('weight', 'Weight', [['', 'Light and heavy'], ['light', 'Light'], ['heavy', 'Heavy']])];
+      this.clearBtn = el('button', 'btn', 'Clear');
+      this.clearBtn.type = 'button';
+      this.clearBtn.addEventListener('click', () => {
         controls.forEach((c) => { c.value = ''; });
-        this.filter = { text: '', cat: '', prio: '', pr: '', weight: '' };
+        this.filter = { ...L.NO_FILTER };
         this.applyFilters();
       });
       this.shownEl = el('span', 'shown');
-      return add(bar, ...controls, clear, this.shownEl);
+      return add(bar, ...controls, this.shownEl, this.clearBtn);
     }
 
     cardNode(c) {
@@ -258,44 +268,61 @@
       });
       node.addEventListener('dragend', () => { node.classList.remove('dragging'); this.dragging = null; });
       node.addEventListener('click', (e) => {
-        if (e.target.closest('a')) return;
+        if (e.target.closest('a, button, textarea')) return;
         e.stopPropagation();
         this.select(this.selected === c.id ? null : c.id);
       });
       node.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); this.select(this.selected === c.id ? null : c.id); }
+        if (e.target !== node || (e.key !== 'Enter' && e.key !== ' ')) return;
+        e.preventDefault();
+        this.select(this.selected === c.id ? null : c.id);
       });
       return node;
     }
 
-    // The content of a card; the deadline mark depends on where the card stands.
+    // The content of a card: the title with the estimate, one line of text, the notes. The deadline mark depends
+    // on where the card stands.
     fill(c) {
       const node = this.nodes.get(c.id);
-      const p = this.place[c.id];
-      const onDay = p.at !== L.LATER && p.at !== L.DONE;
-      node.className = ['card', onDay ? p.zone : L.kind(c), c.priority === 'P1' ? 'p1' : '', c.highlight ? 'hl' : '',
-        this.selected === c.id ? 'selected' : ''].filter(Boolean).join(' ');
-      const title = el('div', 't', c.title);
-      if (c.highlight) title.prepend(el('span', 'star', `★ ${c.highlight} `));
-      if (c.href) {
-        const a = Object.assign(el('a', null, '↗'), { href: c.href, target: '_blank', rel: 'noopener', title: 'Open in Notion' });
-        a.setAttribute('aria-label', 'Open in Notion');
-        title.append(' ', a);
-      }
-      const late = L.dueState(c, this.place, this.days);
-      const chip = (cls, text) => el('span', 'chip ' + cls, text);
-      const chips = [
-        c.est ? chip('est', `${c.assumed ? '~' : ''}${L.fmt(c.est)} 🍅`) : null,
-        chip('cat', CAT[c.category] || 'W'),
-        c.priority ? chip(c.priority === 'P1' ? 'pri pri1' : 'pri', c.priority) : null,
-        c.deep ? chip('deep', 'deep') : null,
-        c.project ? chip('proj', `📁 ${c.project}`) : null,
-        c.due ? chip(late ? 'due late' : 'due', `📅 ${c.dueLabel || c.due}${late ? ' · ' + late : ''}`) : null,
-        c.status ? chip('st', c.status) : null,
-        c.pr ? chip('pr', 'PR') : null,
+      const editing = this.editing === c.id;
+      const note = (this.notes[c.id] || '').trim();
+      node.className = ['card', c.highlight ? 'hl' : '', this.selected === c.id ? 'selected' : '',
+        note || editing ? 'noted' : ''].filter(Boolean).join(' ');
+      // Text cannot be selected inside a draggable element, so the card does not drag while its note is written.
+      node.draggable = !editing;
+      const noteBtn = el('button', 'link', note ? 'edit note' : 'add note');
+      noteBtn.type = 'button';
+      noteBtn.addEventListener('click', (e) => { e.stopPropagation(); this.edit(editing ? null : c.id); });
+      const open = c.href ? Object.assign(el('a', 'link', 'Notion'), { href: c.href, target: '_blank', rel: 'noopener' }) : null;
+      const out = [
+        add(el('div', 'ct'), el('span', 't', c.title), el('span', 'e', L.estimate(c))),
+        add(el('div', 'm'), parts(el('span', 'txt'), L.meta(c, this.place, this.days)), noteBtn, open),
       ];
-      node.replaceChildren(title, add(el('div', 'm'), ...chips));
+      (this.sent[c.id] || []).forEach((s) => {
+        out.push(parts(el('p', 'n sent'), [['Sent: ' + s.text, ''], s.result ? [s.result, 'strong'] : null].filter(Boolean)));
+      });
+      if (editing) {
+        const ta = Object.assign(el('textarea', 'field'), { rows: 2, value: this.notes[c.id] || '',
+          placeholder: 'Note for AI about this card' });
+        ta.setAttribute('aria-label', 'Note for AI about this card');
+        ta.addEventListener('input', () => { this.notes[c.id] = ta.value; this.save(); });
+        ta.addEventListener('blur', () => this.edit(null));
+        ta.addEventListener('keydown', (e) => { if (e.key === 'Escape') ta.blur(); });
+        out.push(ta);
+        window.setTimeout(() => ta.focus());
+      } else if (note) out.push(el('p', 'n', 'Note: ' + note));
+      node.replaceChildren(...out);
       return node;
+    }
+
+    edit(id) {
+      if (this.editing === id) return;
+      const before = this.editing;
+      this.editing = id;
+      if (before && !(this.notes[before] || '').trim()) delete this.notes[before];
+      this.cards.filter((c) => c.id === before || c.id === id).forEach((c) => this.fill(c));
+      this.sumEl.textContent = L.summary(this.cards, this.place, this.notes);
+      this.save();
     }
 
     select(id) {
@@ -313,103 +340,95 @@
       this.refresh();
     }
 
+    // The filters act on every card of the board: a card that does not match is dimmed where it stands.
     applyFilters() {
-      const later = L.cardsAt(this.cards, this.place, L.LATER);
+      const on = L.filtering(this.filter);
       let shown = 0;
-      later.forEach((c) => {
-        const ok = L.matches(c, this.filter);
-        this.nodes.get(c.id).classList.toggle('filtered', !ok);
+      this.cards.forEach((c) => {
+        const ok = !on || L.matches(c, this.filter);
+        this.nodes.get(c.id).classList.toggle('dim', !ok);
         if (ok) shown += 1;
       });
-      this.shownEl.textContent = later.length ? `shown: ${shown}/${later.length}` : '';
+      this.shownEl.textContent = on ? `${shown} of ${this.cards.length} match` : '';
+      this.clearBtn.hidden = !on;
     }
 
     refresh() {
       const { cards, place, days } = this;
-      const scale = Math.max(1, ...days.map((d) => Math.max(d.free, L.timeBar(cards, place, d).planned)));
-      days.forEach((d) => {
-        const s = L.dayStats(cards, place, d.date);
+      const bars = days.map((d) => L.timeBar(cards, place, d));
+      const scale = Math.max(1, ...bars.map((b) => Math.max(b.free, b.planned)));
+      days.forEach((d, i) => {
         const ui = d.ui;
-        ui.box.className = `day lv-${s.level}`;
-        ui.lv.textContent = s.text;
-        const bar = L.timeBar(cards, place, d);
-        ui.bar.replaceChildren(...bar.segs.map((seg) => {
-          const n = el('span', `seg ${seg.zone}${seg.over ? ' overcap' : ''}`);
-          n.style.width = `${(seg.est / scale) * 100}%`;
-          n.title = `${seg.title} · ${L.fmt(seg.est)} 🍅`;
-          return n;
-        }));
-        const capPct = (d.free / scale) * 100;
-        ui.cap.style.left = `${capPct}%`;
-        ui.cap.classList.toggle('left', capPct > 55);
-        ui.barlabel.textContent = bar.text;
-        ui.barlabel.classList.toggle('bad', bar.diff > 0);
+        const bar = bars[i];
+        ui.time.textContent = bar.text;
+        ui.time.classList.toggle('over', bar.over > 0);
+        ui.fill.style.width = `${(Math.min(bar.planned, bar.free) / scale) * 100}%`;
+        ui.extra.style.left = `${(bar.free / scale) * 100}%`;
+        ui.extra.style.width = `${(bar.over / scale) * 100}%`;
+        ui.tick.style.left = `${(bar.free / scale) * 100}%`;
         const home = L.homeLine(cards, place, d.date);
-        ui.home.textContent = home.n ? home.text : '';
-        ui.home.classList.toggle('bad', home.over);
         const due = L.dueLine(cards, place, days, d.date);
-        ui.due.textContent = due.text;
-        ui.due.classList.toggle('bad', due.late > 0);
-        [['heavy', `${s.h}/${L.MAX_HEAVY}`, s.overHeavy], ['light', `${s.l}/${s.allow}`, s.overLight]].forEach(([zone, count, over]) => {
+        ui.sub.replaceChildren();
+        parts(ui.sub, [home.text ? [home.text, home.over ? 'over' : ''] : null,
+          due.text ? [due.text, due.late ? 'over' : ''] : null].filter(Boolean));
+        const s = L.dayStats(cards, place, d.date);
+        L.ZONES.forEach((zone) => {
           const z = ui[zone];
-          const here = L.cardsAt(cards, place, d.date, zone);
-          z.count.textContent = count;
-          z.count.classList.toggle('bad', over > 0);
-          z.cards.replaceChildren(...here.map((c) => this.fill(c)));
-          z.hint.hidden = here.length > 0;
+          z.count.textContent = s[zone].text;
+          z.count.className = ['count', s[zone].tone].filter(Boolean).join(' ');
+          z.cards.replaceChildren(...L.cardsAt(cards, place, d.date, zone).map((c) => this.fill(c)));
         });
       });
-      const later = L.cardsAt(cards, place, L.LATER);
-      const done = L.cardsAt(cards, place, L.DONE);
-      this.laterEl.title_.textContent = `Later · ${later.length}`;
-      this.laterEl.small.textContent = 'not in these days: '
-        + (this.later === 'next_day' ? `Reminder on ${this.nextDay}` : this.later === 'keep' ? 'no change' : 'no Reminder, stays in Next Actions');
-      this.laterEl.cards.replaceChildren(...later.map((c) => this.fill(c)));
-      this.doneEl.title_.textContent = `Done / not relevant · ${done.length}`;
-      this.doneEl.cards.replaceChildren(...done.map((c) => this.fill(c)));
+      [[this.backlogEl, L.BACKLOG], [this.doneEl, L.DONE]].forEach(([section, at]) => {
+        const here = L.cardsAt(cards, place, at);
+        section.count.textContent = String(here.length);
+        section.cards.replaceChildren(...here.map((c) => this.fill(c)));
+      });
       this.applyFilters();
-      this.sumEl.textContent = L.summary(cards, place, days);
+      this.sumEl.textContent = L.summary(cards, place, this.notes);
       this.save();
     }
 
-    // The two questions and the note for AI under the board.
+    // Under the board: what happens to the cards left in the Backlog, the Deep Work windows and the note for the
+    // whole plan.
     renderAnswers() {
-      const group = (title, text) => add(el('fieldset', 'q'), el('legend', null, title), text ? el('p', 'qhint', text) : null);
-      const option = (type, name, checked, title, text, onChange) => {
+      const line = (label) => add(el('div', 'line'), el('span', 'k', label));
+      const option = (type, name, checked, text, onChange) => {
         const input = Object.assign(el('input'), { type, name, checked });
         input.addEventListener('change', () => onChange(input.checked));
-        return add(el('label', 'opt'), input, add(el('span'), el('b', null, title), text ? el('span', 'ohint', ' ' + text) : null));
+        return add(el('label'), input, ' ' + text);
       };
-      const later = group('What happens to the cards left in Later?');
-      L.LATER_RULES.filter((rule) => rule !== 'next_day' || this.nextDay).forEach((rule) => {
-        const [title, text] = LATER_TEXT[rule];
-        later.append(option('radio', 'plan3-later', this.later === rule,
-          rule === 'next_day' ? `Reminder on ${this.nextDay}` : title, text, () => { this.later = rule; this.refresh(); }));
+      const rule = line('Cards left in Backlog');
+      L.BACKLOG_RULES.filter((r) => r !== 'next_day' || this.nextDay).forEach((r) => {
+        rule.append(option('radio', 'plan3-backlog', this.backlog === r,
+          r === 'next_day' ? `Reminder on ${this.nextDay}` : RULE_TEXT[r], () => { this.backlog = r; this.save(); }));
       });
-      const out = [later];
+      const out = [rule];
       if (this.windows.length) {
-        const deep = group('When is the Deep Work block?',
-          ['One block per chosen window, for the deep focus cards of that day. None chosen: no block is created or moved.', this.deepNote]
-            .filter(Boolean).join(' '));
+        const deep = line('Deep Work block');
         this.windows.forEach((w) => {
-          deep.append(option('checkbox', 'plan3-deep', this.deep.includes(w.id), w.label, w.note, (on) => {
+          const label = option('checkbox', 'plan3-deep', this.deep.includes(w.id), w.label, (on) => {
             this.deep = this.windows.map((x) => x.id).filter((id) => (id === w.id ? on : this.deep.includes(id)));
             this.save();
-          }));
+          });
+          if (w.note) label.title = w.note;
+          deep.append(label);
         });
         out.push(deep);
+        if (this.deepNote) out.push(el('p', 'info', this.deepNote));
       }
       const note = Object.assign(el('textarea', 'field'), { rows: 2, value: this.note,
-        placeholder: 'e.g. keep Thursday afternoon free' });
-      note.setAttribute('aria-label', 'Note for AI');
+        placeholder: 'Note for AI about the whole plan' });
+      note.setAttribute('aria-label', 'Note for AI about the whole plan');
       note.addEventListener('input', () => { this.note = note.value; this.save(); });
-      out.push(add(group('Note for AI', 'Free text about this plan. A clear note is carried out with the prompt.'), note));
+      out.push(note);
       this.answersEl.replaceChildren(...out);
     }
 
     prompt() {
       const note = this.note.trim() === this.sentNote.trim() ? '' : this.note;
-      return L.prompt(this.file, L.lines(this.cards, this.place), this.later, this.windows.length ? this.deep : null, note);
+      return L.prompt(this.file, L.lines(this.cards, this.place, this.notes), this.backlog,
+        this.windows.length ? this.deep : null, note);
     }
   }
 

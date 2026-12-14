@@ -3,9 +3,9 @@
 ## Page JSON (`~/.ai/worklog/inbox/YYYY-MM-DD-HHMM.json`)
 
 The JSON is the source of truth for apply. `worklog render-inbox <file>` turns it into declarative markup next to it
-(`<inbox-app>`, `<inbox-entry>`, `<inbox-card>`) and copies the components from the plugin into `inbox/assets/`. All
-text is plain text: the renderer escapes it and keeps only `http(s)` links. The renderer orders the entries, so their
-order in the file does not matter.
+(`<inbox-app>`, `<inbox-entry>`, `<inbox-card>`) and copies the components and the style from the plugin into
+`inbox/assets/`. All text is plain text: the renderer escapes it and keeps only `http(s)` links. The renderer orders
+the entries, so their order in the file does not matter.
 
 ```json
 {
@@ -47,8 +47,8 @@ order in the file does not matter.
 - `projects`: the names of the existing Project options from the data source schema, the choices of the project
   list on the page. The renderer drops a proposed `project` that is not in this list.
 - `marks`: the PR state and a direct ask on Slack (`kind`: `approved`, `asked`, `merged`, `closed`, `reviewed`;
-  `text`; optional `url`), shown as coloured marks right under the original title. Empty or missing for other
-  entries. Rules in "PRs: live state and direct asks".
+  `text`; optional `url`), shown as outlined labels right under the original title (red for `asked`). Empty or
+  missing for other entries. Rules in "PRs: live state and direct asks".
 - `cards`: the proposal, at least one. Card 1 is always the original page, the others become new cards. Every card has
   a `title`, Trash and Keep too; if card 1 has none, the renderer shows the original title.
 - `waiting_on_me`: someone is blocked on the user (a direct question, a review request, a requested change). These
@@ -56,8 +56,8 @@ order in the file does not matter.
   Two-minute entries (`two_minute`) come before all of them, in the same order among themselves.
 - `why`: one line for the whole entry; for a split it says why.
 - `two_minute`: one sentence with the concrete action when the entry meets the two-minute rule (e.g. "Reply 'yes,
-  keep the optional field' in the DM"), otherwise empty. The page shows it in a "do it now" box with a link to the
-  source, and these entries go first.
+  keep the optional field' in the DM"), otherwise empty. The page shows it under "Do it now, under 2 minutes" with a
+  button that opens the source, and these entries go first.
 - `result`: empty until `apply`, then e.g. `applied: Next Actions + 1 created`, `failed: <reason>`.
 - The old format (top-level `cards` with one `proposal` each) is rejected; run `process` again.
 

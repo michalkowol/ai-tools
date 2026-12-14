@@ -14,7 +14,8 @@ Usage (the most common ones):
   worklog.py inbox prs                      # live state of the PRs in the Inbox (URLs as a JSON list on stdin)
   worklog.py render-inbox inbox/2026-11-23-0930.json
   worklog.py render-plan-3-days plan-3-days/2026-11-23.json
-  worklog.py plan-3-days-apply plan-3-days/2026-11-23.json < pasted-lines  # the cards, the Later rule and the Deep Work windows from the board
+  worklog.py plan-3-days-apply plan-3-days/2026-11-23.json < pasted-lines  # the cards with their notes, the Backlog rule and the Deep Work windows from the board
+  worklog.py plan-3-days-result plan-3-days/2026-11-23.json < result-lines # what became of the notes on cards
   worklog.py knowledge start|files|check|add|record  # local knowledge base (md files) from Slack to-dos and channels
 """
 from __future__ import annotations
@@ -192,6 +193,18 @@ def read_json_lines() -> list[dict]:
     return out
 
 
+def cmd_plan3_result(args) -> int:
+    """What became of the notes on cards, one {"id": 1, "result": "applied: …"} line each on stdin: store the
+    results in the JSON and re-render."""
+    path, label = plan_path(args.path)
+    data = json.loads(path.read_text(encoding="utf-8"))
+    result = plan3.set_results(data, [line for line in read_json_lines() if "id" in line])
+    core.write_json_atomic(path, data)
+    result["open"] = f"open {host_path(plan3.render_file(path, label))}"
+    dump(result)
+    return 0
+
+
 def cmd_plan_apply(args) -> int:
     """Lines pasted from the plan page ("Copy prompt") on stdin: mark the ticked items done, store the notes for AI,
     apply the order of the rearranged lists in the JSON and re-render."""
@@ -295,8 +308,9 @@ def cmd_render_plan3(args) -> int:
 
 
 def cmd_plan3_apply(args) -> int:
-    """Lines pasted from the 3-day board ("Copy prompt") on stdin: store where every card stands, the rule for the
-    cards left in Later, the chosen Deep Work windows and the note, print the Notion changes and re-render."""
+    """Lines pasted from the 3-day board ("Copy prompt") on stdin: store where every card stands, the notes written
+    on cards, the rule for the cards left in the Backlog, the chosen Deep Work windows and the note for the whole
+    plan, print the Notion changes and the new notes, and re-render."""
     path, label = plan_path(args.path)
     data = json.loads(path.read_text(encoding="utf-8"))
     try:
@@ -415,6 +429,11 @@ def main(argv: list[str] | None = None) -> int:
                                                  "changes (prompt lines on stdin)")
     p.add_argument("path")
     p.set_defaults(func=cmd_plan3_apply)
+
+    p = sub.add_parser("plan-3-days-result", help="store the results of the notes on cards of the 3-day plan "
+                                                  "(id and result lines on stdin)")
+    p.add_argument("path")
+    p.set_defaults(func=cmd_plan3_result)
 
     p = sub.add_parser("init", help="create the Worklog directory, git repo and config")
     p.set_defaults(func=cmd_init)

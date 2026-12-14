@@ -3,7 +3,8 @@
  * Inbox page format 1
  *
  * Copied into ~/.ai/worklog/inbox/assets/ by `worklog render-inbox` on every render. Do not edit the copy.
- * Light DOM custom elements (no shadow DOM), styled by inbox.css. Needs inbox-logic.js loaded first.
+ * Light DOM custom elements (no shadow DOM), styled by inbox.css (and base.css, the look shared with the other
+ * pages). Needs inbox-logic.js loaded first.
  *
  * Content (written by the renderer, plain text and attributes only):
  *   <inbox-app file date generated-at [captured] [skipped]>
@@ -20,8 +21,11 @@
  *     </inbox-entry>
  *   </inbox-app>
  *
- * <inbox-app> reads the content once, hides it and renders one entry at a time, the summary and the
- * apply prompt. Every value is inserted as text, links only for http(s).
+ * <inbox-app> reads the content once, hides it and renders one entry at a time in a white frame, then the summary
+ * with the "Copy prompt" button. An entry: who waits, the original, the marks as outlined labels, every card as a
+ * title with its fields (each with its name above it), the two-minute action between two lines, the reason and the
+ * note for AI. The summary marks the entries that were never opened. Every value is inserted as text, links only
+ * for http(s).
  * Load with <script defer src="..."> so all markup is parsed before upgrade.
  */
 (() => {
@@ -40,7 +44,14 @@
     return el;
   };
   const safeUrl = (u) => (typeof u === 'string' && /^https?:\/\//.test(u) ? u : null);
-  const kbd = (k) => h('kbd', {}, k);
+  // [text or node, tone] parts joined with a middle dot; a tone is a class of base.css.
+  const parts = (node, list) => {
+    list.filter(Boolean).forEach(([text, tone], i) => {
+      if (i) node.append(' · ');
+      node.append(tone ? h('span', { class: tone }, text) : text);
+    });
+    return node;
+  };
 
   // ---------------------------------------------------------------- content elements
 
@@ -103,7 +114,7 @@
 
     fresh() {
       return { sig: this.sig(), cur: 0, cards: this.entries.map((e) => e.cards.map(L.normalizeCard)),
-        note: this.entries.map(() => ''), last: null };
+        note: this.entries.map(() => ''), seen: this.entries.map(() => false), last: null };
     }
     sig() { return this.entries.map((e) => e.id).join(','); }
     load() {
@@ -111,6 +122,7 @@
       try { s = JSON.parse(localStorage.getItem(this.key)); } catch { s = null; }
       this.S = s && s.sig === this.sig() ? s : this.fresh();
       this.S.cards = this.S.cards.map((cards) => cards.map(L.normalizeCard)); // state saved by an older page version
+      if (!Array.isArray(this.S.seen) || this.S.seen.length !== this.count) this.S.seen = this.entries.map((_, i) => i <= this.S.cur);
     }
     save() { try { localStorage.setItem(this.key, JSON.stringify(this.S)); } catch { /* storage unavailable */ } }
     get count() { return this.entries.length; }
@@ -203,36 +215,36 @@
     build() {
       this.main = h('main');
       this.toastMsg = h('span');
-      this.toastUndo = h('a', { onclick: () => this.undoLast() }, 'Undo');
+      this.toastUndo = h('button', { class: 'link', type: 'button', onclick: () => this.undoLast() }, 'Undo');
       this.toastEl = h('div', { class: 'toast' }, this.toastMsg, this.toastUndo);
-      const row = (keys, text) => h('tr', {}, h('td', {}, ...keys), h('td', {}, text));
+      const row = (keys, text) => h('tr', {}, h('td', { class: 'strong' }, keys), h('td', {}, text));
       this.helpEl = h('div', { class: 'overlay', onclick: (e) => { if (e.target === this.helpEl) this.help(false); } },
-        h('div', { class: 'box' }, h('div', { class: 'title' }, 'Shortcuts'), h('table', {},
-          row([kbd('j'), ' / ', kbd('→')], 'next entry; the entry is accepted as shown'),
-          row([kbd('k'), ' / ', kbd('←')], 'previous entry'),
-          row([kbd('e')], 'set status Done for every card of the entry'),
-          row([kbd('#')], 'set status Trash for every card of the entry'),
-          row([kbd('+')], 'add a card to the entry; × removes a card'),
-          row([kbd('n')], 'note for AI, shared by every card of the entry'),
-          row(['click the title'], 'rename; Enter saves, Esc cancels'),
-          row(['click a field'], 'change it; “New project…” in the project list asks for a name'),
-          row([kbd('z')], 'reset the entry to the AI proposal'),
-          row([kbd('?'), ' / ', kbd('Esc')], 'this help'))));
-      const btn = (keys, label, fn) => h('button', { type: 'button', onclick: fn }, ...keys.flatMap((k) => [kbd(k), ' ']), label);
+        h('div', { class: 'box' }, h('h2', {}, 'Shortcuts'), h('table', {},
+          row('j or right arrow', 'next entry; the entry is accepted as shown'),
+          row('k or left arrow', 'previous entry'),
+          row('e', 'set status Done for every card of the entry'),
+          row('#', 'set status Trash for every card of the entry'),
+          row('+', 'add a card to the entry; “remove” takes a card out'),
+          row('n', 'note for AI, shared by every card of the entry'),
+          row('click the title', 'rename; Enter saves, Esc cancels'),
+          row('click a field', 'change it; “New project…” in the project list asks for a name'),
+          row('z', 'reset the entry to the AI proposal'),
+          row('? or Esc', 'this help'))));
+      // The key of a shortcut stands next to the name as plain text.
+      const btn = (key, label, fn) => h('button', { type: 'button', onclick: fn }, label, ' ', h('span', { class: 'key' }, key));
       const bar = h('div', { class: 'bar' },
-        btn(['e'], 'Done', () => this.setStatus('done')),
-        btn(['#'], 'Trash', () => this.setStatus('trash')),
-        btn(['j', '→'], 'Next', () => this.go(this.S.cur + 1)),
-        btn(['k', '←'], 'Previous', () => this.go(this.S.cur - 1)),
-        btn(['+'], 'Add card', () => this.addCard()),
-        btn(['n'], 'Note', () => this.openNote()),
-        btn(['z'], 'Reset', () => this.reset()),
-        btn(['?'], '', () => this.help()));
+        btn('e', 'Done', () => this.setStatus('done')),
+        btn('#', 'Trash', () => this.setStatus('trash')),
+        btn('j', 'Next', () => this.go(this.S.cur + 1)),
+        btn('k', 'Previous', () => this.go(this.S.cur - 1)),
+        btn('+', 'Add card', () => this.addCard()),
+        btn('n', 'Note', () => this.openNote()),
+        btn('z', 'Reset', () => this.reset()),
+        btn('?', 'Help', () => this.help()));
       const header = h('header', {},
-        h('span', { class: 'eyebrow' }, 'Inbox'),
-        h('h1', {}, this.today),
-        h('span', { class: 'muted' }, this.headerNote()),
-        h('div', { class: 'tools' }, h('button', { class: 'btn', type: 'button', onclick: () => this.resetAll() }, 'Reset all')));
+        h('h1', {}, `Inbox, ${L.dayLabel(this.today)}`),
+        h('span', { class: 'info' }, this.headerNote()),
+        h('button', { class: 'btn', type: 'button', onclick: () => this.resetAll() }, 'Reset all'));
       this.append(header, this.main, bar, this.toastEl, this.helpEl);
       document.addEventListener('keydown', (e) => this.onKey(e));
       this.addEventListener('focusout', (e) => {
@@ -244,9 +256,8 @@
       const parts = [];
       const cap = this.getAttribute('captured');
       if (cap !== null) parts.push(`${cap} captured, ${this.getAttribute('skipped') || 0} duplicates skipped`);
-      parts.push(`${this.count} entries`);
       const quick = this.entries.filter((e) => e.twoMinute).length;
-      if (quick) parts.push(`${quick} under 2 min`);
+      if (quick) parts.push(`${quick} under 2 minutes`);
       return parts.join(' · ');
     }
     resetAll() {
@@ -268,10 +279,11 @@
       const fly = this.shown !== this.S.cur;
       this.shown = this.S.cur;
       if (!this.count) {
-        this.main.replaceChildren(h('div', { class: 'card' }, h('div', { class: 'title' }, 'Inbox zero'),
-          h('p', { class: 'why' }, 'No entries to process.')));
+        this.main.replaceChildren(h('div', { class: 'entry' }, h('h2', {}, 'Inbox zero'),
+          h('p', { class: 'info' }, 'No entries to process.')));
         return;
       }
+      if (!this.atSummary && !this.S.seen[this.S.cur]) { this.S.seen[this.S.cur] = true; this.save(); }
       const body = this.atSummary ? this.renderSummary() : this.renderEntry();
       if (fly) body.classList.add('fly');
       this.main.replaceChildren(this.renderProgress(), body);
@@ -284,69 +296,70 @@
     }
 
     renderProgress() {
-      const seg = (i, title, extra = {}) => h('span', Object.assign({
+      const seg = (i, title) => h('span', {
         title, onclick: () => this.go(i),
-        class: [i === this.S.cur ? 'cur' : i < this.S.cur ? 'ok' : '', this.entries[i]?.twoMinute ? 'two' : '']
-          .filter(Boolean).join(' '),
-      }, extra));
+        class: ['seg', i === this.S.cur ? 'cur' : i < this.S.cur ? 'ok' : '', i === this.count ? 'last' : '',
+          this.entries[i]?.twoMinute ? 'two' : ''].filter(Boolean).join(' '),
+      });
+      // The only place that says how many entries there are.
       return h('div', { class: 'progress' },
         this.entries.map((e, i) => seg(i, e.title)),
-        seg(this.count, 'Summary', { class: `last ${this.atSummary ? 'cur' : ''}` }));
+        seg(this.count, 'Summary'),
+        h('span', { class: 'pos' }, this.atSummary ? 'Summary' : `Entry ${this.S.cur + 1} of ${this.count}`));
     }
 
-    select(j, field, current, options) {
-      const card = this.S.cards[this.S.cur][j];
-      const base = this.entries[this.S.cur].cards[j];
-      const mod = L.fieldChanged(base, card, field) ? ' mod' : '';
-      return h('select', {
-        class: `chip${mod}`, title: 'Click to change',
+    // A field changed by the user has a border in the accent colour.
+    modified(j, field) {
+      return L.fieldChanged(this.entries[this.S.cur].cards[j], this.S.cards[this.S.cur][j], field) ? ' mod' : '';
+    }
+
+    select(j, field, name, current, options) {
+      return h('label', { class: 'lf' }, name, h('select', {
+        class: `field${this.modified(j, field)}`,
         onchange: (e) => { this.setField(j, field, e.target.value); this.render(); },
-      }, options.map(([v, label]) => h('option', { value: v, selected: v === current }, label)));
+      }, options.map(([v, label]) => h('option', { value: v, selected: v === current }, label))));
     }
 
-    // The browser calendar, past dates allowed; × clears the date.
-    dateField(j, field, label) {
-      const card = this.S.cards[this.S.cur][j];
-      const base = this.entries[this.S.cur].cards[j];
-      const mod = L.fieldChanged(base, card, field) ? ' mod' : '';
+    // The browser calendar, past dates allowed; "clear" next to the name removes the date.
+    dateField(j, field, name) {
+      const value = this.S.cards[this.S.cur][j][field];
       const set = (v) => { this.setField(j, field, v); this.render(); };
-      return h('span', { class: `chip date${mod}${card[field] ? '' : ' empty'}`, title: card[field] ? L.formatDate(card[field], this.today) : `no ${label}` },
-        h('span', { class: 'dl' }, label),
-        h('input', { type: 'date', value: card[field], 'aria-label': label, onchange: (e) => set(e.target.value) }),
-        card[field] ? h('button', { type: 'button', class: 'dx', title: `Clear the ${label}`, onclick: () => set('') }, '×') : null);
+      return h('div', { class: 'lf' },
+        h('span', { class: 'ln' }, name,
+          value ? h('button', { type: 'button', class: 'link', 'aria-label': `Clear the ${name}`, onclick: () => set('') }, 'clear') : null),
+        h('input', { type: 'date', class: `field${this.modified(j, field)}`, value, 'aria-label': name,
+          title: value ? L.formatDate(value, this.today) : null, onchange: (e) => set(e.target.value) }));
     }
 
     renderFields(j) {
       const c = this.S.cards[this.S.cur][j];
       const f = L.FIELDS[c.outcome];
-      const out = [this.select(j, 'outcome', c.outcome, Object.entries(L.OUTCOMES))];
-      if (f.includes('category')) out.push(this.select(j, 'category', L.categoryLabel(c.category), Object.keys(L.CATEGORIES).map((k) => [k, k])));
-      if (f.includes('estimate')) out.push(this.select(j, 'estimate', c.estimate, [['', 'no estimate'], ...L.ESTIMATES.map((v) => [v, v])]));
-      if (f.includes('priority')) out.push(this.select(j, 'priority', c.priority, [['', 'no priority'], ...L.PRIORITIES.map((v) => [v, v])]));
-      if (f.includes('reminder')) out.push(this.dateField(j, 'reminder', 'reminder'));
-      if (f.includes('due')) out.push(this.dateField(j, 'due', 'due'));
+      const out = [this.select(j, 'outcome', 'Status', c.outcome, Object.entries(L.OUTCOMES))];
+      if (f.includes('category')) out.push(this.select(j, 'category', 'Category', L.categoryLabel(c.category), Object.keys(L.CATEGORIES).map((k) => [k, k])));
+      if (f.includes('estimate')) out.push(this.select(j, 'estimate', 'Estimate', c.estimate, [['', 'no estimate'], ...L.ESTIMATES.map((v) => [v, v])]));
+      if (f.includes('priority')) out.push(this.select(j, 'priority', 'Priority', c.priority, [['', 'no priority'], ...L.PRIORITIES.map((v) => [v, v])]));
+      if (f.includes('reminder')) out.push(this.dateField(j, 'reminder', 'Reminder'));
+      if (f.includes('due')) out.push(this.dateField(j, 'due', 'Due'));
       if (f.includes('agenda')) {
         const people = c.agenda && !this.people.includes(c.agenda) ? [...this.people, c.agenda] : this.people;
-        out.push(this.select(j, 'agenda', c.agenda, [['', 'choose person'], ...people.map((p) => [p, '→ ' + p])]));
+        out.push(this.select(j, 'agenda', 'Person', c.agenda, [['', 'choose person'], ...people.map((p) => [p, p])]));
       }
       if (f.includes('file')) {
         // A file the AI proposed that is not in the base yet stays a choice; apply creates it.
         const proposed = [c.file, this.entries[this.S.cur].cards[j]?.file]
           .filter((v, k, all) => v && !this.files.includes(v) && all.indexOf(v) === k);
-        out.push(this.select(j, 'file', c.file, [['', 'choose file'], ...this.files.map((v) => [v, '→ ' + v]),
-          ...proposed.map((v) => [v, `→ ${v} (new file)`])]));
+        out.push(this.select(j, 'file', 'File', c.file, [['', 'choose file'], ...this.files.map((v) => [v, v]),
+          ...proposed.map((v) => [v, `${v} (new file)`])]));
       }
       if (f.includes('project')) out.push(this.projectField(j));
-      return h('div', { class: 'chips' }, out);
+      return h('div', { class: 'fields' }, out);
     }
 
     // The existing projects, "no project" and "New project…", which asks for a name; apply creates that project.
     projectField(j) {
       const card = this.S.cards[this.S.cur][j];
-      const base = this.entries[this.S.cur].cards[j];
-      const mod = L.fieldChanged(base, card, 'project') ? ' mod' : '';
-      return h('select', {
-        class: `chip${mod}`, title: 'Project: click to change', 'aria-label': 'project',
+      return h('label', { class: 'lf' }, 'Project', h('select', {
+        class: `field${this.modified(j, 'project')}`,
         onchange: (e) => {
           let value = e.target.value;
           if (value === L.NEW_PROJECT) value = L.projectName(this.projects, prompt('Name of the new project')) || card.project;
@@ -354,24 +367,23 @@
           this.render();
         },
       }, L.projectOptions(this.projects, card.project)
-        .map(([v, label]) => h('option', { value: v, selected: v === card.project }, label)));
+        .map(([v, label]) => h('option', { value: v, selected: v === card.project }, label))));
     }
 
     renderCard(j, n) {
       const i = this.S.cur;
       const c = this.S.cards[i][j];
       const base = this.entries[i].cards[j];
-      const tag = !base ? h('span', { class: 'tag' }, 'added by you')
-        : c.title !== base.title ? h('span', { class: 'tag' }, 'edited by you') : null;
+      const by = !base ? 'added by you' : c.title !== base.title ? 'edited by you' : '';
       const editing = this.editing?.what === 'title' && this.editing.card === j;
       const title = editing
-        ? h('input', { class: 'tinput', value: c.title, placeholder: 'Title of the new card' })
-        : h('div', { class: 'ptitle' + (c.outcome === 'trash' ? ' trash' : '') + (c.title ? '' : ' empty'), title: 'Click to rename',
+        ? h('input', { class: 'field tinput', value: c.title, placeholder: 'Title of the new card', 'aria-label': 'Title' })
+        : h('h2', { class: 'ptitle' + (c.outcome === 'trash' ? ' trash' : '') + (c.title ? '' : ' empty'), title: 'Click to rename',
           onclick: () => { this.editing = { what: 'title', card: j }; this.render(); } },
-          c.title || 'Click to add a title', tag);
+          c.title || 'Click to add a title', by ? [' ', h('span', { class: 'by' }, by)] : null);
       return h('div', { class: n > 1 ? 'sub multi' : 'sub' },
-        n > 1 ? h('div', { class: 'subhead' }, h('span', { class: 'num' }, `Card ${j + 1}`),
-          h('button', { class: 'rm', type: 'button', title: 'Remove this card', onclick: () => this.removeCard(j) }, '×')) : null,
+        n > 1 ? h('div', { class: 'subhead' }, h('span', { class: 'info' }, `Card ${j + 1}`),
+          h('button', { class: 'link', type: 'button', onclick: () => this.removeCard(j) }, 'remove')) : null,
         title,
         this.renderFields(j));
     }
@@ -379,16 +391,16 @@
     renderNote(n) {
       const note = this.S.note[this.S.cur];
       if (this.editing?.what === 'note') {
-        return [h('textarea', { class: 'note-in', rows: '2',
-          placeholder: 'Applies to every card of this entry, e.g. “this is about PROJ-1234”' }, note),
-        h('div', { class: 'note-hint' }, 'Enter saves · Shift+Enter new line · Esc saves and closes')];
+        const about = n > 1 ? 'Note for AI about every card of this entry' : 'Note for AI about this entry';
+        return h('textarea', { class: 'field note-in', rows: '2', placeholder: about, 'aria-label': about,
+          title: 'Enter saves, Shift+Enter starts a new line, Esc saves and closes' }, note);
       }
       if (note) {
-        return h('div', { class: 'note', title: 'n · click to edit', onclick: () => this.openNote() },
-          `Note for AI${n > 1 ? ' (all cards)' : ''}: ${note}`);
+        return h('p', { class: 'note', title: 'Click to edit', onclick: () => this.openNote() },
+          `Note${n > 1 ? ' (every card)' : ''}: ${note}`);
       }
-      return h('button', { class: 'note-add', type: 'button', onclick: () => this.openNote() },
-        n > 1 ? '+ note for AI (all cards above)' : '+ note for AI');
+      return h('button', { class: 'link', type: 'button', onclick: () => this.openNote() },
+        n > 1 ? 'add note (for every card above)' : 'add note');
     }
 
     renderEntry() {
@@ -396,61 +408,60 @@
       const e = this.entries[i];
       const cards = this.S.cards[i];
       const n = cards.length;
-      const split = e.cards.length > 1;
       const origTitle = e.pageUrl ? h('a', { href: e.pageUrl, target: '_blank', rel: 'noopener' }, e.title) : e.title;
       const source = e.source
-        ? (e.source.url ? h('a', { href: e.source.url, target: '_blank', rel: 'noopener' }, `${e.source.label} ↗`) : e.source.label)
+        ? (e.source.url ? h('a', { href: e.source.url, target: '_blank', rel: 'noopener' }, e.source.label) : e.source.label)
         : 'added by hand';
-      return h('div', { class: 'card' },
-        h('div', { class: 'meta' },
-          h('span', {}, `Entry ${i + 1} of ${this.count}`),
-          h('span', {}, [e.waiting ? 'someone is waiting' : null, e.age ? `waiting ${e.age}` : null, e.result || null]
-            .filter(Boolean).join(' · '))),
-        h('div', { class: 'lbl' }, split ? `AI proposal · split into ${e.cards.length} cards` : 'AI proposal'),
-        h('div', { class: 'orig' }, 'Original: ', origTitle, ' · ', source),
-        e.marks.length ? h('div', { class: 'marks' }, e.marks.map((m) => (m.url
-          ? h('a', { class: `mark ${m.kind}`, href: m.url, target: '_blank', rel: 'noopener' }, `${m.text} ↗`)
+      const waits = [e.waiting ? ['someone is waiting', 'strong'] : null, e.age ? [`waiting ${e.age}`] : null,
+        e.result ? [e.result] : null].filter(Boolean);
+      return h('div', { class: 'entry' },
+        waits.length ? parts(h('p', { class: 'info' }), waits) : null,
+        h('p', { class: 'info' }, 'Original: ', origTitle, ' · ', source),
+        e.marks.length ? h('p', { class: 'marks' }, e.marks.map((m) => (m.url
+          ? h('a', { class: `mark ${m.kind}`, href: m.url, target: '_blank', rel: 'noopener' }, m.text)
           : h('span', { class: `mark ${m.kind}` }, m.text)))) : null,
         cards.map((c, j) => this.renderCard(j, n)),
         e.twoMinute ? this.renderTwoMinute(e) : null,
-        h('button', { class: 'add', type: 'button', title: '+ · add another card from this entry', onclick: () => this.addCard() }, '+ Add card'),
-        e.why ? h('div', { class: 'why' }, e.why) : null,
+        h('button', { class: 'link addcard', type: 'button', onclick: () => this.addCard() }, 'add card'),
+        e.why ? h('p', { class: 'why' }, e.why) : null,
         this.renderNote(n));
     }
 
-    // The two-minute rule: the concrete action, a link to where it is done and "Done, next".
+    // The two-minute rule: the concrete action, a link to where it is done and "Done, next". Inside the frame of the
+    // entry the block has no box of its own: a line above it and one below it set it apart.
     renderTwoMinute(e) {
       const url = e.source?.url || e.pageUrl;
       const label = e.source?.url ? e.source.label : 'Notion card';
       return h('div', { class: 'quick' },
-        h('div', { class: 'quick-h' }, '⏱ 2-minute rule: do it now'),
-        h('div', { class: 'quick-a' }, e.twoMinute),
-        h('div', { class: 'quick-btns' },
-          url ? h('a', { class: 'qbtn', href: url, target: '_blank', rel: 'noopener' }, `Open ${label} ↗`) : null,
-          h('button', { class: 'qbtn ghost', type: 'button', title: 'Set Done for every card and go to the next entry',
+        h('p', { class: 'strong' }, 'Do it now, under 2 minutes'),
+        h('p', { class: 'qa' }, e.twoMinute),
+        h('div', { class: 'qb' },
+          url ? h('a', { class: 'btn primary', href: url, target: '_blank', rel: 'noopener' }, `Open ${label}`) : null,
+          h('button', { class: 'btn', type: 'button', title: 'Set Done for every card and go to the next entry',
             onclick: () => { this.setStatus('done'); this.go(this.S.cur + 1); } }, 'Done, next')));
     }
 
     renderSummary() {
+      // A row per entry: what it was, then every card as its new title with what was set under it. An entry that
+      // was never opened goes with the AI proposal and says so.
       const rows = this.entries.map((e, i) => h('tr', { class: 'go', onclick: () => this.go(i) },
         h('td', {}, String(i + 1)),
-        h('td', {}, e.title),
+        h('td', {}, e.title, this.S.seen[i] ? null : h('span', { class: 'set' }, 'not opened')),
         h('td', {},
-          this.S.cards[i].map((c) => h('div', { class: L.incomplete(c) ? 'srow warn' : 'srow' },
-            L.summary(c, this.today),
-            c.outcome !== 'trash' && c.outcome !== 'keep' ? [h('br'), h('span', { class: 'why' }, `→ ${c.title}`)] : null)),
-          this.S.note[i] ? h('div', { class: 'why' }, `Note: ${this.S.note[i]}`) : null)));
-      const text = this.promptText();
+          this.S.cards[i].map((c) => h('div', { class: 'srow' },
+            c.outcome !== 'trash' && c.outcome !== 'keep' ? h('span', { class: 'new' }, c.title) : null,
+            h('span', { class: L.incomplete(c) ? 'set warn' : 'set' }, L.summary(c, this.today)))),
+          this.S.note[i] ? h('div', { class: 'srow set' }, `Note: ${this.S.note[i]}`) : null)));
       const incomplete = this.S.cards.flat().filter(L.incomplete).length;
-      return h('div', { class: 'card' },
-        h('div', { class: 'title' }, 'Summary'),
+      const sent = L.sendSummary(this.entries.map((e, i) => ({ id: e.id, cards: this.S.cards[i], note: this.S.note[i] })));
+      return h('div', { class: 'entry' },
+        h('h2', {}, 'Summary'),
         h('table', {}, h('tr', {}, h('th', {}, '#'), h('th', {}, 'Inbox entry'), h('th', {}, 'Cards')), rows),
         incomplete ? h('p', { class: 'warn' }, `${incomplete} card(s) without a person (Agenda) or a file (Reference): apply skips them.`) : null,
-        this.missing.length ? h('p', { class: 'why' }, `Missing sources: ${this.missing.join('; ')}`) : null,
-        h('p', { class: 'why' }, 'Click a row or press ', kbd('k'), ' / ', kbd('←'), ' to go back. Entries you did not open are included with the AI proposal.'),
-        h('div', { class: 'lbl' }, 'Prompt to paste into the session'),
-        h('pre', { class: 'prompt' }, text),
-        h('button', { class: 'btn accent', type: 'button', onclick: () => this.copy(text) }, 'Copy prompt'));
+        this.missing.length ? h('p', { class: 'info' }, `Missing sources: ${this.missing.join('; ')}`) : null,
+        h('div', { class: 'send' },
+          h('button', { class: 'btn primary', type: 'button', onclick: () => this.copy(this.promptText()) }, 'Copy prompt'),
+          h('span', { class: 'info' }, sent)));
     }
 
     copy(text) {

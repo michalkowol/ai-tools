@@ -1,6 +1,7 @@
 import datetime as dt
 import json
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -308,8 +309,14 @@ class PlanTest(WorklogTestCase):
         data = {
             "date": "2026-11-23", "mode": "work", "stage": "morning",
             "headline": "<script>alert(1)</script>",
+            "day_class": "normal",
             "timeline": [{"range": "9 – 11", "note": "Daily"}],
-            "priorities": [{"title": "Task", "kind": "deep", "url": "javascript:alert(1)"}],
+            "priorities": [{"title": "Task", "kind": "deep", "url": "javascript:alert(1)"},
+                           {"title": "Note", "kind": "heavy", "estimate": "2 x 🍅", "why": "Promised."},
+                           {"title": "Call", "kind": "light", "estimate": "0.75 x 🍅"}],
+            "outside_limit": [{"title": "Report", "kind": "recurring", "note": "weekly"}],
+            "my_prs": [{"title": "Retry", "url": "https://github.com/org/shop/pull/7", "state": "changes-requested"},
+                       {"title": "Cursor", "url": "https://github.com/org/shop/pull/8", "state": "approved"}],
             "needs_attention": [{"title": "Reply", "text": "<b>x</b>", "source": {"label": "in #proj", "url": "https://slack.com/x"}}],
             "deep_work": {"status": "proposed", "task": "PROJ-1", "start": "11:00", "end": "13:00", "note": "after daily"},
             "missing_sources": [{"source": "Gmail", "reason": "not signed in"}],
@@ -322,9 +329,29 @@ class PlanTest(WorklogTestCase):
         self.assertIn("&lt;script&gt;", page)
         self.assertNotIn("javascript:", page)
         self.assertIn('href="https://slack.com/x"', page)
-        self.assertIn("proposed, created after the daily", page)
-        self.assertIn("2026-11-23 · work plan", page)
+        # What the plan is stands under the headline as plain text; the acts are lines of text.
+        self.assertIn('<header class="rail"><h1>&lt;script&gt;alert(1)&lt;/script&gt;</h1>'
+                      '<p class="info">Mon 23 Nov, work plan, normal day</p>'
+                      '<div class="acts"><p class="act"><b>9 – 11</b>Daily</p></div></header>', page)
+        # The labels that stay are plain words in the line under the title: deep and the states.
+        self.assertIn('<span class="strong">proposed, created after the daily</span> · after daily', page)
+        self.assertIn('<div class="ct"><span class="t">Task</span><span class="e">~4</span></div>'
+                      '<div class="m"><span class="txt"><span class="strong">deep</span></span></div>', page)
+        self.assertIn('<span class="over">changes requested</span>', page)
+        self.assertIn('<span class="strong">approved</span>', page)
+        for gone in ("heavy", "light", "recurring"):
+            self.assertNotIn(f">{gone}<", page)
+        # An estimate is a bare number; the unit stands once, at the sum of Today's tasks. A deep focus task without
+        # an estimate counts as one Deep Work block.
+        self.assertIn('<h2>Today&#x27;s tasks<span class="sum">6.75 🍅</span></h2>', page)
+        self.assertIn('<span class="t">Note</span><span class="e">2</span></div>'
+                      '<div class="m"><span class="txt">Promised.</span></div>', page)
+        self.assertIn('<span class="t">Call</span><span class="e">0.75</span>', page)
+        self.assertEqual(page.count("🍅"), 1)
+        self.assertIn('<span class="t">Report</span></div><div class="m"><span class="txt">weekly</span></div>', page)
         self.assertNotIn("briefing", page)
+        for old in ("eyebrow", 'class="k', 'class="hint"', 'class="act"><b>9 – 11</b>Daily</div>'):
+            self.assertNotIn(old, page)
         self.assertIn("Missing sources", page)
         self.assertNotIn("Resolved", page)
 
@@ -362,7 +389,7 @@ class PlanChecksTest(WorklogTestCase):
         self.assertEqual(page.count("<plan-item "), 7)
         self.assertIn('label="Task &quot;B&quot; &lt;x&gt;"', page)
         self.assertIn('<plan-page file="plans/2026-11-26.json">', page)
-        self.assertIn('<plan-section name="deep_work" class="deep">', page)
+        self.assertIn('<plan-section name="deep_work"><h2>Deep Work</h2>', page)
         self.assertIn('<plan-section name="meetings"><h2>Meetings</h2>', page)
         self.assertIn('<plan-section name="priorities" sortable><h2>', page)
         self.assertIn('<plan-section name="code_review" sortable><h2>', page)
@@ -376,14 +403,15 @@ class PlanChecksTest(WorklogTestCase):
     def test_resolved_and_notion_changes_are_plain_lists(self):
         path = self.write_plan(self.plan_data())
         page = plan.render_file(path, "plans/2026-11-26.json").read_text()
-        self.assertIn('<plan-section name="resolved"><h2>Resolved</h2><ul class="info"><li>'
-                      '<span class="t">Outage &lt;1&gt;</span> Closed.', page)
-        self.assertIn('href="https://slack.com/r"', page)
-        self.assertIn('<plan-section name="notion_changes"><h2>Notion changes</h2><ul class="info"><li>'
-                      '<span class="k ok">applied</span><span class="t">Card</span> Reminder today</li></ul>', page)
+        self.assertIn('<plan-section name="resolved"><h2>Resolved</h2><ul class="plain"><li>'
+                      '<div class="ct"><span class="t">Outage &lt;1&gt;</span></div>'
+                      '<div class="m"><span class="txt">Closed. · <a href="https://slack.com/r">in #alerts</a></span></div>', page)
+        self.assertIn('<plan-section name="notion_changes"><h2>Notion changes</h2><ul class="plain"><li>'
+                      '<div class="ct"><span class="t">Card</span></div><div class="m"><span class="txt">'
+                      '<span class="strong">applied</span> · Reminder today</span></div></li></ul>', page)
         self.assertNotIn('key="resolved|', page)
         self.assertNotIn('key="notion_changes|', page)
-        self.assertEqual(page.count('<ul class="info">'), 2)
+        self.assertEqual(page.count('<ul class="plain">'), 2)
 
     def links_data(self):
         pr = "https://github.com/org/shop/pull/"
@@ -412,20 +440,21 @@ class PlanChecksTest(WorklogTestCase):
         # A group of bot PRs: the heading is plain text, every PR its own link, one item for the whole group.
         self.assertIn('<plan-item key="code_review|org/shop Renovate" label="org/shop Renovate">', page)
         self.assertIn(
-            '<span class="t">org/shop Renovate</span><span class="links">: '
+            '<span class="t">org/shop Renovate<span class="links">: '
             f'<a href="{pr}420">#420 TypeScript v7</a> · '
             f'<a href="{pr}418">#418 recharts &lt;v3&gt;</a> <span class="note">(CI failing)</span> · '
-            '<a href="https://github.com/org/lib/pull/7">lib#7 geoip2</a> · #417 unsafe</span>', page)
+            '<a href="https://github.com/org/lib/pull/7">lib#7 geoip2</a> · #417 unsafe</span></span></div>'
+            '<div class="m"><span class="txt">renovate · waiting 20-60 h · Bot PRs.</span></div>', page)
         self.assertNotIn("javascript:", page)
         self.assertNotIn("junk", page)
         # The links follow the title; an item's own URL still links its title.
-        self.assertIn('<span class="t"><a href="https://github.com/pulls/review-requested">Code review</a></span>' + two, page)
-        self.assertIn('<span class="t">Merged today</span>' + two + " All green.", page)
+        self.assertIn('<span class="t"><a href="https://github.com/pulls/review-requested">Code review</a>' + two + "</span>", page)
+        self.assertIn('<span class="t">Merged today' + two + '</span></div><div class="m"><span class="txt">All green.</span>', page)
         # Points of plain lists can be objects with the same key as the string form.
         self.assertIn('<plan-item key="daily_update.yesterday|Reviewed the import PRs" label="Reviewed the import PRs">'
-                      '<div class="cbody">Reviewed the import PRs' + two, page)
+                      '<div class="cbody"><div class="ct"><span class="t">Reviewed the import PRs' + two, page)
         self.assertIn('<plan-item key="agenda|15:00 1:1 Alice|Import PRs" label="Import PRs">'
-                      '<div class="cbody">Import PRs' + two, page)
+                      '<div class="cbody"><div class="ct"><span class="t">Import PRs' + two, page)
         self.assertIn('<plan-item key="agenda|15:00 1:1 Alice|Promotion plan"', page)
         self.assertEqual(page.count('<span class="links">'), 5)
 
@@ -564,7 +593,7 @@ class PlanChecksTest(WorklogTestCase):
                       '<div class="req" data-text="set the reminder to 1 Dec">', page)
         self.assertIn('data-text="move to &lt;next&gt; week"', page)
         self.assertIn('<div class="reqs" data-key="plan">', page)
-        self.assertIn('<span class="req-for">Old follow-up:</span> trash it', page)
+        self.assertIn('data-text="trash it">Sent (Old follow-up): trash it · not carried out yet</div>', page)
         self.assertEqual(page.count("not carried out yet"), 4)
 
         # The same prompt pasted again adds nothing; the notes are still to do.
@@ -583,9 +612,9 @@ class PlanChecksTest(WorklogTestCase):
         self.assertEqual((result["updated"], result["unknown"]), ([1, 4], [9]))
         self.assertTrue(result["open"].endswith("2026-11-26.html"))
         page = path.with_suffix(".html").read_text()
-        self.assertIn('<span class="res ok">applied: Reminder 2026-12-01</span>', page)
-        self.assertIn('<span class="res bad">skipped: the card is gone</span>', page)
-        self.assertEqual(page.count('<span class="res wait">not carried out yet</span>'), 2)
+        self.assertIn('Sent: set the reminder to 1 Dec · <span class="strong">applied: Reminder 2026-12-01</span>', page)
+        self.assertIn('<span class="over">skipped: the card is gone</span>', page)
+        self.assertEqual(page.count(" · not carried out yet</div>"), 2)
 
         # A note that was carried out is not handed out again; a new text for the same item is a new note.
         more = "\n".join([lines, json.dumps({"key": "priorities|https://www.notion.so/a", "note": "and estimate 2"})])
@@ -671,6 +700,7 @@ class Plan3Test(WorklogTestCase):
                 card(4, estimate="0.5 x 🍅", reminder="2026-12-17T10:00:00+01:00", category=["Work", "Home"]),
                 card(5, reminder="2026-12-10", status="Today candidates", url="javascript:alert(1)"),
                 card(6, highlight="on the train", project="Import"),
+                card(7, status="Today", pr=True, resolved="PR merged"),
             ],
             "deep_work": {"note": "A block stands on Tue.", "windows": [
                 {"id": "w1", "date": "2026-12-16", "start": "10:30", "end": "13:00", "recommended": True},
@@ -692,7 +722,7 @@ class Plan3Test(WorklogTestCase):
         self.assertEqual(plan3.free_minutes(days[1], workday), 510)
         self.assertEqual(plan3.free_minutes(days[2], workday), 45)
 
-    def test_cards_start_on_the_first_day_on_their_reminder_day_or_in_later(self):
+    def test_cards_start_in_done_on_the_first_day_on_their_reminder_day_or_in_the_backlog(self):
         data = self.data()
         days = plan3.day_dates(data)
         places = [plan3.start_place(c, days) for c in data["cards"]]
@@ -700,8 +730,14 @@ class Plan3Test(WorklogTestCase):
         self.assertEqual(places[1], {"at": "2026-12-15", "zone": "heavy"})   # Today wins over the Reminder
         self.assertEqual(places[2], {"at": "2026-12-15", "zone": "light"})   # In progress
         self.assertEqual(places[3], {"at": "2026-12-17", "zone": "light"})   # Reminder with a time
-        self.assertEqual(places[4], {"at": "later", "zone": "light"})        # Reminder before the plan
-        self.assertEqual(places[5], {"at": "later", "zone": "light"})
+        self.assertEqual(places[4], {"at": "backlog", "zone": "light"})      # Reminder before the plan
+        self.assertEqual(places[5], {"at": "backlog", "zone": "light"})
+        self.assertEqual(places[6], {"at": "done", "zone": "light"})         # resolved wins over Today
+
+    def test_page_title_names_the_month_of_the_first_day_only_when_it_differs(self):
+        self.assertEqual(plan3.page_title(["2026-12-15", "2026-12-16", "2026-12-17"]), "3-day plan, Tue 15 to Thu 17 Dec")
+        self.assertEqual(plan3.page_title(["2026-12-30", "2026-12-31", "2027-01-04"]), "3-day plan, Wed 30 Dec to Mon 4 Jan")
+        self.assertEqual(plan3.page_title(["2026-12-15"]), "1-day plan, Tue 15 Dec")
 
     def test_render_board_markup_escapes_and_drops_unsafe_links(self):
         path = self.write(self.data())
@@ -709,23 +745,33 @@ class Plan3Test(WorklogTestCase):
         self.assertEqual(out.returncode, 0, out.stderr)
         self.assertTrue(out.stdout.startswith("open ") and out.stdout.strip().endswith("plan-3-days/2026-12-15.html"))
         page = path.with_suffix(".html").read_text()
+        self.assertIn('<meta name="daily-workflow-plan-3-days" content="2">', page)
+        self.assertIn("<title>3-day plan, Tue 15 to Thu 17 Dec</title>", page)
         self.assertIn('<plan3-board file="plan-3-days/2026-12-15.json" date="2026-12-14" '
                       'generated-at="2026-12-14T18:40:00+01:00" next-day="2026-12-18" next-day-label="Fri 18 Dec">', page)
-        self.assertIn('<plan3-day date="2026-12-15" name="Tue" label="15 Dec" free="13" free-text="6 h 40 free">'
-                      'Daily 9:10–9:30 · Planning 9:20–10:30 · Deep Work 10:30–14:30 · Late call 17:00–18:30</plan3-day>', page)
-        self.assertIn('<plan3-day date="2026-12-16" name="Wed" label="16 Dec" free="17" free-text="8 h 30 free">office day', page)
-        self.assertIn('<plan3-day date="2026-12-17" name="Thu" label="17 Dec" free="1" free-text="0 h 45 free">', page)
+        # The free time of a day is whole 🍅; the unit and the text around it belong to the page.
+        self.assertIn('<plan3-day date="2026-12-15" name="Tue" label="15 Dec" free="13">'
+                      'Daily 9:10–9:30, Planning 9:20–10:30, Deep Work 10:30–14:30, Late call 17:00–18:30</plan3-day>', page)
+        self.assertIn('<plan3-day date="2026-12-16" name="Wed" label="16 Dec" free="17">office day', page)
+        self.assertIn('<plan3-day date="2026-12-17" name="Thu" label="17 Dec" free="1">', page)
         # A deep focus card without an estimate counts as one Deep Work block (120 min in the example config).
         self.assertIn('<plan3-card card-id="c1" href="https://www.notion.so/c1" est="4" assumed category="Work" priority="P1" '
-                      'deep due="2026-12-17" due-label="17 Dec" at="2026-12-16" zone="heavy">PROJ-1 &lt;b&gt;deep&lt;/b&gt;', page)
-        self.assertIn('card-id="c2" href="https://www.notion.so/c2" est="2" category="Work" status="Today" '
-                      'at="2026-12-15" zone="heavy"', page)
-        self.assertIn('card-id="c3" href="https://www.notion.so/c3" est="1" category="Home" status="In progress" pr '
-                      'at="2026-12-15" zone="light"', page)
+                      'deep due="2026-12-17" due-label="Thu 17 Dec" at="2026-12-16" zone="heavy">PROJ-1 &lt;b&gt;deep&lt;/b&gt;',
+                      page)
+        self.assertIn('card-id="c2" href="https://www.notion.so/c2" est="2" category="Work" at="2026-12-15" zone="heavy"', page)
+        self.assertIn('card-id="c3" href="https://www.notion.so/c3" est="1" category="Home" pr at="2026-12-15" zone="light"',
+                      page)
         self.assertIn('card-id="c4" href="https://www.notion.so/c4" est="0.5" category="Work+Home" at="2026-12-17"', page)
-        self.assertIn('<plan3-card card-id="c5" est="1" category="Work" status="Today candidates" at="later" zone="light">', page)
-        self.assertIn('project="Import" highlight="on the train" at="later"', page)
+        self.assertIn('<plan3-card card-id="c5" est="1" category="Work" at="backlog" zone="light">', page)
+        self.assertIn('est="1" category="Work" highlight="on the train" at="backlog"', page)
+        # A resolved card starts in Done and carries the reason.
+        self.assertIn('card-id="c7" href="https://www.notion.so/c7" est="1" category="Work" pr resolved="PR merged" '
+                      'at="done" zone="light"', page)
+        # The card shows neither the project nor the Status.
+        self.assertNotIn("project=", page)
+        self.assertNotIn("status=", page)
         self.assertNotIn("javascript:", page)
+        self.assertNotIn("<plan3-note", page)
         self.assertIn('<plan3-window window-id="w1" label="Wed 16 Dec 10:30–13:00" chosen></plan3-window>', page)
         self.assertIn('<plan3-window window-id="w2" label="Thu 17 Dec 11:15–15:00">after the talk</plan3-window>', page)
         self.assertIn("<plan3-deep-note>A block stands on Tue.</plan3-deep-note>", page)
@@ -754,11 +800,13 @@ class Plan3Test(WorklogTestCase):
             {"id": "c2", "title": "x", "at": "2026-12-16", "zone": "light"},   # Today, planned later: Next Actions
             {"id": "c3", "title": "x", "at": "2026-12-15", "zone": "light"},   # In progress keeps its Status
             {"id": "c4", "title": "x", "at": "2026-12-17", "zone": "light"},   # already there: nothing
-            {"id": "c5", "title": "x", "at": "later"},                         # Later: no Reminder, Next Actions
+            {"id": "c5", "title": "x", "at": "backlog"},                       # Backlog: no Reminder, Next Actions
             {"id": "c6", "title": "x", "at": "done"},
-            {"id": "gone", "title": "x", "at": "later"},
+            {"id": "c7", "title": "x", "at": "done"},                          # resolved and left in Done
+            {"id": "gone", "title": "x", "at": "backlog"},
             {"id": "c4", "title": "x", "at": "2099-01-01", "zone": "light"},   # not a day of the plan
-            {"later": "clear"}, {"deep_work": ["w2", "nope"]}, {"note": " keep Thursday free "},
+            {"id": "c5", "title": "x", "at": "later"},                         # the name of the page format 1
+            {"backlog": "clear"}, {"deep_work": ["w2", "nope"]}, {"note": " keep Thursday free "},
         )
         self.assertEqual(result["changes"], [
             {"id": "c1", "title": "PROJ-1 <b>deep</b>", "url": "https://www.notion.so/c1", "status": "Today",
@@ -767,53 +815,102 @@ class Plan3Test(WorklogTestCase):
             {"id": "c3", "title": "Card 3", "url": "https://www.notion.so/c3", "reminder": "2026-12-15"},
             {"id": "c5", "title": "Card 5", "url": "", "status": "Next Actions", "reminder": ""},
             {"id": "c6", "title": "Card 6", "url": "https://www.notion.so/c6", "status": "Done"},
+            {"id": "c7", "title": "Card 7", "url": "https://www.notion.so/c7", "status": "Done"},
         ])
         self.assertEqual(result["unchanged"], 1)
-        self.assertEqual(result["unknown"], ["gone", "c4"])
+        self.assertEqual(result["unknown"], ["gone", "c4", "c5"])
         self.assertEqual(result["days"], [{"date": "2026-12-15", "heavy": 1, "light": 1},
                                           {"date": "2026-12-16", "heavy": 0, "light": 1},
                                           {"date": "2026-12-17", "heavy": 0, "light": 1}])
-        self.assertEqual((result["later"], result["done"], result["later_rule"]), (1, 1, "clear"))
+        self.assertEqual((result["backlog"], result["done"], result["backlog_rule"]), (1, 2, "clear"))
         self.assertEqual(result["deep_work"], [{"id": "w2", "date": "2026-12-17", "start": "11:15", "end": "15:00", "cards": [
             {"title": "PROJ-1 <b>deep</b>", "url": "https://www.notion.so/c1", "day": "2026-12-15"}]}])
-        self.assertEqual(result["note"], "keep Thursday free")
+        self.assertEqual((result["note"], result["notes"]), ("keep Thursday free", []))
         self.assertTrue(result["open"].endswith("plan-3-days/2026-12-15.html"))
         data = json.loads(path.read_text())
         self.assertEqual(data["placed"]["c2"], {"at": "2026-12-16", "zone": "light"})
         self.assertEqual(data["cards"][0]["status"], "Today")
         self.assertEqual(data["deep_work"]["chosen"], ["w2"])
+        self.assertEqual(data["backlog"], "clear")
+        self.assertNotIn("notes", data)
         page = path.with_suffix(".html").read_text()
-        self.assertIn('later="clear" applied-at=', page)
+        self.assertIn('backlog="clear" applied-at=', page)
         self.assertIn('note="keep Thursday free"', page)
         self.assertIn('card-id="c2" href="https://www.notion.so/c2" est="2" category="Work" at="2026-12-16" zone="light"', page)
         self.assertIn('<plan3-window window-id="w1" label="Wed 16 Dec 10:30–13:00"></plan3-window>', page)
         self.assertIn('<plan3-window window-id="w2" label="Thu 17 Dec 11:15–15:00" chosen>', page)
         # The same prompt again changes nothing, and the note is not carried out twice.
         again = self.apply({"id": "c1", "title": "x", "at": "2026-12-15", "zone": "heavy"}, {"note": "keep Thursday free"})
-        self.assertEqual((again["changes"], again["unchanged"], again["note"], again["deep_work"]), ([], 6, "", []))
+        self.assertEqual((again["changes"], again["unchanged"], again["note"], again["deep_work"]), ([], 7, "", []))
         # A card moved back gets its old values again.
         back = self.apply({"id": "c2", "title": "x", "at": "2026-12-15", "zone": "heavy"})
         self.assertEqual(back["changes"], [{"id": "c2", "title": "Card 2", "url": "https://www.notion.so/c2", "status": "Today",
                                             "reminder": "2026-12-15"}])
 
-    def test_later_rules_and_in_progress_cards_left_in_later(self):
-        self.write(self.data())
-        lines = [{"id": f"c{i}", "title": "x", "at": "later"} for i in range(1, 7)]
-        result = self.apply(*lines, {"later": "next_day"})
-        self.assertEqual(result["later_rule"], "next_day")
+    def test_a_resolved_card_taken_out_of_done_is_planned_like_any_other(self):
+        path = self.write(self.data())
+        result = self.apply({"id": "c7", "title": "x", "at": "2026-12-16", "zone": "light"})
+        self.assertIn({"id": "c7", "title": "Card 7", "url": "https://www.notion.so/c7", "status": "Next Actions",
+                       "reminder": "2026-12-16"}, result["changes"])
+        self.assertEqual(result["done"], 0)
+        # The page keeps the card where the user put it and still says why it was in Done.
+        self.assertIn('pr resolved="PR merged" at="2026-12-16" zone="light"', path.with_suffix(".html").read_text())
+
+    def test_card_notes_are_stored_returned_once_and_get_a_result(self):
+        path = self.write(self.data())
+        c1 = {"id": "c1", "title": "x", "at": "2026-12-16", "zone": "heavy", "note": " split it <now> "}
+        c3 = {"id": "c3", "title": "x", "at": "2026-12-15", "zone": "light", "note": "  "}
+        result = self.apply(c1, c3, {"id": "gone", "title": "x", "at": "backlog", "note": "lost"}, {"note": "for the plan"})
+        self.assertEqual(result["notes"], [{"id": 1, "card": "c1", "title": "PROJ-1 <b>deep</b>",
+                                            "url": "https://www.notion.so/c1", "text": "split it <now>"}])
+        # The note of a card is not the note for the whole plan.
+        self.assertEqual(result["note"], "for the plan")
+        data = json.loads(path.read_text())
+        self.assertEqual([(n["id"], n["card"], n["text"], n["result"]) for n in data["notes"]],
+                         [(1, "c1", "split it <now>", "")])
+        self.assertEqual(data["note"], "for the plan")
+        page = path.with_suffix(".html").read_text()
+        self.assertIn('<plan3-note card-id="c1">split it &lt;now&gt;</plan3-note>', page)
+        # The same prompt again carries no note out twice; a card line alone never sets the note for the plan.
+        again = self.apply(c1, c3)
+        self.assertEqual((again["notes"], again["note"]), ([], ""))
+        self.assertEqual(json.loads(path.read_text())["note"], "for the plan")
+
+        out = self.run_cli("plan-3-days-result", "plan-3-days/2026-12-15.json",
+                           stdin='{"id": 1, "result": "applied: Status Waiting for"}\n{"id": 9, "result": "x"}\nnot json\n')
+        self.assertEqual(out.returncode, 0, out.stderr)
+        stored = json.loads(out.stdout)
+        self.assertEqual((stored["updated"], stored["unknown"]), ([1], [9]))
+        self.assertTrue(stored["open"].endswith("plan-3-days/2026-12-15.html"))
+        self.assertIn('<plan3-note card-id="c1" result="applied: Status Waiting for">split it &lt;now&gt;</plan3-note>',
+                      path.with_suffix(".html").read_text())
+        # Another note on the same card is a new one; the first note after it is new again as well.
+        more = self.apply({**c1, "note": "and add tests"})
+        self.assertEqual([(n["id"], n["text"]) for n in more["notes"]], [(2, "and add tests")])
+        self.assertEqual([n["id"] for n in self.apply(c1)["notes"]], [3])
+        self.assertEqual(len(json.loads(path.read_text())["notes"]), 3)
+
+    def test_backlog_rules_and_in_progress_cards_left_in_the_backlog(self):
+        path = self.write(self.data())
+        lines = [{"id": f"c{i}", "title": "x", "at": "backlog"} for i in range(1, 8)]
+        result = self.apply(*lines, {"backlog": "next_day"})
+        self.assertEqual((result["backlog_rule"], result["backlog"], result["done"]), ("next_day", 7, 0))
         changed = {c["id"]: c for c in result["changes"]}
-        self.assertEqual(sorted(changed), ["c1", "c2", "c4", "c5", "c6"])   # the In progress card keeps what it has
+        self.assertEqual(sorted(changed), ["c1", "c2", "c4", "c5", "c6", "c7"])   # the In progress card keeps what it has
         self.assertEqual(changed["c2"], {"id": "c2", "title": "Card 2", "url": "https://www.notion.so/c2",
                                          "status": "Next Actions", "reminder": "2026-12-18"})
         self.assertEqual(changed["c6"]["reminder"], "2026-12-18")
         self.assertNotIn("status", changed["c6"])
+        # Without a rule in the prompt, the rule of the last apply holds.
+        self.assertEqual(self.apply(*lines)["backlog_rule"], "next_day")
+        self.assertIn('backlog="next_day"', path.with_suffix(".html").read_text())
         data = self.data()
         data.pop("next_day")
         self.write(data)
-        result = self.apply(*lines, {"later": "next_day"})   # no next day in the plan: the default rule
-        self.assertEqual(result["later_rule"], "clear")
+        result = self.apply(*lines, {"backlog": "next_day"})   # no next day in the plan: the default rule
+        self.assertEqual(result["backlog_rule"], "clear")
         self.write(self.data())
-        result = self.apply(*lines, {"later": "keep"})
+        result = self.apply(*lines, {"backlog": "keep"})
         self.assertEqual(result["changes"], [])
 
 
@@ -1093,7 +1190,8 @@ class InboxTest(WorklogTestCase):
         self.assertLess(page.index('entry-id="p1"'), page.index('entry-id="p2"'))
         for name in inbox.ASSETS:
             self.assertEqual((inbox.inbox_dir() / "assets" / name).read_bytes(), (inbox.ASSETS_DIR / name).read_bytes())
-            self.assertIn(f'assets/{name}', page)
+            if name != plan.BASE_STYLE:
+                self.assertIn(f'assets/{name}', page)
         self.assertNotIn("<style", page)
 
     def test_render_fills_empty_first_card_title_with_original(self):
@@ -1350,6 +1448,32 @@ class KnowledgeTest(WorklogTestCase):
         knowledge.add([{"file": "notes.md", "title": "A note", "summary": "x"}])
         self.assertTrue((self.root / "kb" / "notes.md").exists())
         self.assertEqual(json.loads(self.run_cli("knowledge", "files").stdout)["dir"], str(self.root / "kb"))
+
+
+class SharedStyleTest(unittest.TestCase):
+    """The look the three pages share lives in base.css; a page style file imports it and adds layout only."""
+
+    PAGES = ((plan, "plan.css"), (plan3, "plan3.css"), (inbox, "inbox.css"))
+
+    def test_every_page_copies_and_imports_the_shared_style(self):
+        for module, name in self.PAGES:
+            self.assertEqual(module.ASSETS[0], plan.BASE_STYLE)
+            self.assertIn(name, module.ASSETS)
+            text = (plan.ASSETS_DIR / name).read_text(encoding="utf-8")
+            code = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
+            self.assertTrue(code.lstrip().startswith('@import url("base.css");'), name)
+            # Colours, typefaces, fields and buttons are not defined a second time.
+            for rule in (":root", "font-family"):
+                self.assertNotIn(rule, code, f"{rule} in {name}")
+            self.assertEqual(re.findall(r"^\.(?:btn|btn\.primary|field|link) \{", code, flags=re.M), [], name)
+
+    def test_no_mono_typeface_no_uppercase_and_no_small_or_light_gray_text(self):
+        for name in (plan.BASE_STYLE,) + tuple(name for _, name in self.PAGES):
+            code = re.sub(r"/\*.*?\*/", "", (plan.ASSETS_DIR / name).read_text(encoding="utf-8"), flags=re.S)
+            for banned in ("mono", "uppercase", "letter-spacing: .0", "#87867F", "--gray-500"):
+                self.assertNotIn(banned, code, f"{banned} in {name}")
+            sizes = [float(x) for x in re.findall(r"font-size:\s*([\d.]+)px", code)]
+            self.assertTrue(all(size >= 12.5 for size in sizes), f"{name}: {sorted(sizes)[:3]}")
 
 
 class PageLogicTest(unittest.TestCase):

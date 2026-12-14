@@ -52,22 +52,27 @@ In SQL, dates are `date:Reminder:start`, `date:Due Date:start`, and the URL is `
 ## 3-day board (`plan-3-days`)
 
 The days are planned on the board of `/daily-workflow:plan-3-days`: every card is put on one of the next three
-working days, into Later or into Done.
+working days, into the Backlog or into Done.
 
 - On the board: cards that are not Done with a Reminder or a Due Date up to today + 6 days, or with Status Today,
   Today candidates or In progress. Off the board: ♻️ Recurring cards (also when they are in Today), Agenda,
   Waiting for and Calendar.
+- A card that is already dealt with (its PR is merged or closed, its Jira ticket is Done, the review was given,
+  the thread or the email was answered) starts in Done with the reason on it. That is a proposal: nothing changes
+  in Notion before the pasted prompt, and the user can move the card out of Done.
 - A day has a Heavy zone (≥ 2 x 🍅 or deep focus) and a Light zone (≤ 1 x 🍅). It holds 2 heavy + 3 light, 1 heavy
-  + 5 light or 0 heavy + 7 light. One light card over the limit turns the day orange, two or more red, a third
-  heavy card red at once.
-- The colours are information only. An orange or red day is the user's choice: never ask about it, never propose
+  + 5 light or 0 heavy + 7 light. One light card over the limit turns the count of the Light zone amber, two or
+  more red; a third heavy card turns the count of the Heavy zone red at once.
+- The colours are information only. A day over its limit is the user's choice: never ask about it, never propose
   moves and never plan it again because of it.
-- Two more signals on a day: the time bar compares the 🍅 of the Work cards with the free time between the
-  meetings, and Home cards have their own counter with a limit of 2 light a day.
+- Two more signals on a day: its time compares the 🍅 of the Work cards with the free time between the meetings,
+  and Home cards have their own counter with a limit of 2 light a day.
 - What the pasted prompt of the board saves: the cards of the first day get Status Today and a Reminder on that day
   (an In progress card keeps its Status), the cards of the other days Status Next Actions and a Reminder on their
-  day, Done cards Status Done. Cards left in Later follow the rule chosen on the page; by default they lose the
-  Reminder and stay in Next Actions. The zone is not stored in Notion.
+  day, Done cards Status Done. Cards left in the Backlog follow the rule chosen on the page; by default they lose
+  the Reminder and stay in Next Actions. The zone is not stored in Notion.
+- A note for AI written on a card of the board may change that card: any field and the Status, the body is only
+  appended. It is carried out after the Status and Reminder of the board.
 
 ## Reminder horizon
 
@@ -96,7 +101,7 @@ working days, into Later or into Done.
 
 - Never change Notion without the user's consent. Show the change plan first, apply after an explicit yes.
 - One exception: the inbox skill's capture creates new cards with Status Inbox without asking. It never changes existing cards; processing applies only what the user filled in on the inbox page.
-- The `apply` prompt pasted from the 3-day board is the consent for the Statuses and Reminders listed under "3-day board" and for the Deep Work blocks chosen on the page. It changes nothing else on a card: Estimate, tags, Project and Due Date stay.
+- The `apply` prompt pasted from the 3-day board is the consent for the Statuses and Reminders listed under "3-day board", for the Deep Work blocks chosen on the page and for the clear notes for AI written on cards, each for its own card; an unclear note, or one that cannot be undone, is asked about first. On a card without a note it changes nothing else: Estimate, tags, Project and Due Date stay.
 - The `apply` prompt pasted from the day plan page sets Status `Done (today)` on the ticked Notion cards and carries out the clear notes for AI written on the page without asking again; an unclear note, or one that cannot be undone, is asked about first. It changes nothing else.
 - Every card must have Status, Category and Estimate, otherwise it lands in the Inbox view.
 - Tags and projects only from existing options. Never create a new project; the one exception is a project name the user typed on the inbox page, which the inbox `apply` creates.

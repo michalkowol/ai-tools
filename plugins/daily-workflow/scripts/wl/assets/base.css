@@ -1,0 +1,58 @@
+/*
+ * daily-workflow pages: the shared look.
+ *
+ * Copied next to every page (the Inbox, the day plan, the 3-day plan) on every render. Do not edit the copy.
+ * Every page style file imports it first (@import), then adds its own layout.
+ * It holds the colours, the typefaces, the fields, the buttons, the links and the text tones. One sans typeface for
+ * everything but the title, no mono typeface, no text under 12.5 px, and gray text dark enough for a contrast of
+ * 4.5:1 on the page background and on white. Red and amber are text colours for what needs attention. No dark mode.
+ */
+
+:root {
+  --ivory:  #FAF9F5;
+  --ink:    #141413;
+  --text:   #3D3D3A;
+  --muted:  #63625C;
+  --line:   #D1CFC5;
+  --soft:   #E8E6DE;
+  --white:  #FFFFFF;
+  --clay:   #D97757;
+  --olive:  #788C5D;
+  --over:   #B8453A;
+  --warn:   #8A5A00;
+
+  --serif: ui-serif, Georgia, 'Times New Roman', serif;
+  --sans:  system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+}
+
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { font-family: var(--sans); background: var(--ivory); color: var(--text); line-height: 1.4; font-size: 14px;
+  font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+[hidden] { display: none !important; }
+:focus-visible { outline: 2px solid var(--clay); outline-offset: 2px; }
+
+/* typefaces: serif for the title of the page only */
+h1 { font-family: var(--serif); font-weight: 500; color: var(--ink); font-size: 24px; line-height: 1.25; }
+h2 { font-size: 16px; font-weight: 600; color: var(--ink); }
+h3 { font-size: 13px; font-weight: 600; color: var(--text); }
+
+/* links: a word in the colour of a title, with a light underline */
+a { color: var(--ink); text-decoration: underline; text-decoration-color: var(--line); }
+a:hover { text-decoration-color: var(--ink); }
+
+/* text tones */
+.info { font-size: 13px; color: var(--muted); }
+.over { color: var(--over); font-weight: 600; }
+.warn { color: var(--warn); font-weight: 600; }
+.strong { color: var(--text); font-weight: 600; }
+
+/* fields and buttons */
+.field { border: 1px solid var(--line); background: var(--white); border-radius: 6px; padding: 3px 8px; font-size: 13px; }
+.btn { border: 1px solid var(--line); background: var(--white); color: var(--ink); border-radius: 6px; padding: 4px 13px; font-size: 13px; }
+.btn.primary { background: var(--ink); border-color: var(--ink); color: var(--white); }
+a.btn { display: inline-block; text-decoration: none; }
+/* a control that reads as a word */
+.link { border: 0; background: none; font-size: 12.5px; color: var(--muted); text-decoration: underline; white-space: nowrap; }
+.link:hover { color: var(--ink); }

@@ -47,12 +47,18 @@
     return t.toISOString().slice(0, 10);
   }
 
-  function formatDate(iso, today) {
+  // "Mon 23 Nov", the form of the 3-day board; the value itself when it is not a date.
+  function dayLabel(iso) {
     if (!iso || !ISO.test(iso)) return iso || '';
     const [y, m, d] = iso.split('-').map(Number);
-    const day = new Date(Date.UTC(y, m - 1, d));
-    const rel = iso === today ? 'today' : iso === addDays(today, 1) ? 'tomorrow' : DOW[day.getUTCDay()];
-    return `${rel} ${MON[m - 1]} ${d}`;
+    return `${DOW[new Date(Date.UTC(y, m - 1, d)).getUTCDay()]} ${d} ${MON[m - 1]}`;
+  }
+
+  // The same, with "today" or "tomorrow" instead of the weekday.
+  function formatDate(iso, today) {
+    if (!iso || !ISO.test(iso)) return iso || '';
+    const rel = iso === today ? 'today' : iso === addDays(today, 1) ? 'tomorrow' : '';
+    return rel ? `${rel} ${dayLabel(iso).split(' ').slice(1).join(' ')}` : dayLabel(iso);
   }
 
   function categoryLabel(category) {
@@ -153,15 +159,26 @@
     if (f.includes('priority') && c.priority) parts.push(c.priority);
     if (f.includes('reminder') && c.reminder) parts.push(formatDate(c.reminder, today));
     if (f.includes('due') && c.due) parts.push('due ' + formatDate(c.due, today));
-    if (c.outcome === 'agenda') parts.push(c.agenda ? '→ ' + c.agenda : 'choose person');
-    if (c.outcome === 'reference') parts.push(c.file ? '→ ' + c.file : 'choose file');
+    if (c.outcome === 'agenda') parts.push(c.agenda || 'choose person');
+    if (c.outcome === 'reference') parts.push(c.file || 'choose file');
     if (f.includes('project') && c.project) parts.push(c.project);
     return parts.join(' · ');
   }
 
+  // What the prompt carries, shown next to "Copy prompt": the entries with a line, their cards, and the entries
+  // that stay in the Inbox (every card Keep).
+  function sendSummary(entries) {
+    const sent = entries.filter((e) => applyLine(e.id, e.cards, e.note));
+    const cards = sent.reduce((n, e) => n + e.cards.length, 0);
+    const kept = entries.length - sent.length;
+    const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+    return [count(sent.length, 'entry', 'entries'), count(cards, 'card', 'cards'),
+      kept ? `${kept} kept in the Inbox` : ''].filter(Boolean).join(', ');
+  }
+
   globalThis.InboxLogic = {
     OUTCOMES, ESTIMATES, PRIORITIES, CATEGORIES, FIELDS, NEW_PROJECT,
-    addDays, formatDate, categoryLabel, normalizeCard, setField, projectName, projectOptions,
-    sameCard, fieldChanged, entryChanged, incomplete, pick, applyLine, prompt, summary,
+    addDays, dayLabel, formatDate, categoryLabel, normalizeCard, setField, projectName, projectOptions,
+    sameCard, fieldChanged, entryChanged, incomplete, pick, applyLine, prompt, summary, sendSummary,
   };
 })();
