@@ -45,6 +45,70 @@
 
   const files = data.files;
   const byPath = Object.fromEntries(files.map((f) => [f.path, f]));
+  const lineId = (path, n) => `${fileId(path)}-L${n}`;
+
+  // ---------- paths and test references ----------
+
+  // A test reference is "path::name"; one without "::" is a path when that file is in the review, else free text.
+  const parseTest = (ref) => {
+    const i = ref.indexOf('::');
+    if (i >= 0) return { path: ref.slice(0, i), name: ref.slice(i + 2) };
+    return byPath[ref] ? { path: ref, name: '' } : { path: null, name: ref };
+  };
+
+  // The file name, with as many parent folders as it takes when another file of the page has the same name.
+  const known = new Set(files.map((f) => f.path));
+  if (data.evidence) {
+    for (const b of data.evidence.behaviours) {
+      b.files.forEach((p) => known.add(p));
+      for (const t of b.tests) { const { path } = parseTest(t); if (path) known.add(path); }
+    }
+  }
+  const short = new Map();
+  const shortName = (path) => {
+    if (short.has(path)) return short.get(path);
+    const parts = path.split('/');
+    let name = path;
+    for (let i = parts.length - 1; i > 0; i--) {
+      const tail = parts.slice(i).join('/');
+      if (![...known].some((p) => p !== path && (p === tail || p.endsWith(`/${tail}`)))) { name = tail; break; }
+    }
+    short.set(path, name);
+    return name;
+  };
+
+  // The line of a test in the diff of its file, on the new side: the first added line, else the first context
+  // line, on which the last part of the name stands as a whole word.
+  const testLine = (f, name) => {
+    const word = /\s/.test(name.trim()) ? name.trim() : name.trim().replace(/[[(].*$/, '').split(/::|[#.]/).pop();
+    if (!word) return null;
+    const re = new RegExp(`(^|[^\\w$])${word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^\\w$])`);
+    let ctx = null;
+    for (const h of f.hunks) for (const r of h.rows) {
+      if (!r.r || !re.test(r.r.s)) continue;
+      if (r.k !== 'ctx') return r.r.n;
+      if (ctx === null) ctx = r.r.n;
+    }
+    return ctx;
+  };
+
+  // A link into the diff, to a line or to the file. A collapsed file opens first, then the browser scrolls.
+  const showFile = (path) => {
+    const box = document.getElementById(fileId(path));
+    if (!box) return;
+    box.classList.remove('collapsed');
+    const group = box.closest('details');
+    if (group) group.open = true;
+  };
+  const diffLink = (path, line, attrs, ...kids) => el('a', Object.assign({}, attrs,
+    { href: `#${line ? lineId(path, line) : fileId(path)}`, onclick: () => showFile(path) }), kids);
+
+  // A path on one line: when it does not fit, its start is cut and its end stays, as in the side list.
+  const pathLine = (path, link) => {
+    const attrs = { class: 'pathline mono', title: path };
+    const text = el('bdi', { text: path });
+    return link ? el('a', Object.assign(attrs, { href: `#${fileId(path)}` }), text) : el('span', attrs, text);
+  };
 
   // ---------- anchors ----------
 
@@ -158,7 +222,8 @@
 
   function numCell(f, side, n, cls) {
     if (n === null || n === undefined) return el('td', { class: `num empty` });
-    return el('td', { class: `num ${cls}`, text: String(n), title: 'Comment on this line (shift-click for a range)',
+    return el('td', { class: `num ${cls}`, id: side === 'new' ? lineId(f.path, n) : null, text: String(n),
+      title: 'Comment on this line (shift-click for a range)',
       onclick: (e) => {
         if (e.shiftKey && selection && selection.path === f.path && selection.side === side) {
           selection = { path: f.path, side, start: Math.min(selection.start, n), end: Math.max(selection.start, n) };
@@ -528,7 +593,8 @@
       el('p', { class: 'muted', text: `${rules.file ? `Rules: ${rules.file} from ${rules.from}, then the built-in rules.` : 'Rules: built-in only, the base branch has no .agents/review-rules.toml.'} The LLM rates the files no rule rated and can only raise a level.` }));
     if (rules.error) box.append(el('p', { class: 'warn', text: `Rules file: ${rules.error}.` }));
     if (data.read_lines > data.split_above) box.append(splitBox());
-    const t = el('table', { class: 'map' });
+    const t = el('table', { class: 'map risk' },
+      el('colgroup', {}, el('col', { class: 'level' }), el('col', { class: 'path' }), el('col', {})));
     for (const level of LEVELS) {
       const fs = filesAt(level);
       t.append(el('tr', { class: 'lrow' },
@@ -541,7 +607,7 @@
       } else {
         for (const f of fs) {
           t.append(el('tr', {}, el('td'),
-            el('td', {}, el('a', { class: 'mono', href: `#${fileId(f.path)}`, text: f.path }), f.is_test ? [' ', el('span', { class: 'tag', text: 'test' })] : null),
+            el('td', {}, el('div', { class: 'pathrow' }, pathLine(f.path, true), f.is_test ? el('span', { class: 'tag', text: 'test' }) : null)),
             el('td', {}, f.reason, el('span', { class: 'muted', text: ` (${sourceLabel(f)})` }))));
         }
       }
@@ -561,16 +627,31 @@
     box.append(sub('CI', ci));
     if (!ev) { box.append(el('p', { class: 'muted', text: 'No test evidence was written for this review.' })); return box; }
     const bare = ev.behaviours.filter((b) => !b.tests.length).length;
+    const testRef = (ref) => {
+      const { path, name } = parseTest(ref);
+      if (!path) return el('span', { class: 'mono', text: name });
+      const attrs = { class: 'mono', title: ref };
+      const text = name ? `${shortName(path)} › ${name}` : shortName(path);
+      const f = byPath[path];
+      return f ? diffLink(path, name ? testLine(f, name) : null, attrs, text) : el('span', attrs, text);
+    };
+    const codeRef = (path) => {
+      const attrs = { class: 'mono', title: path };
+      return byPath[path] ? diffLink(path, null, attrs, shortName(path)) : el('span', attrs, shortName(path));
+    };
     box.append(sub('Changed behaviour and the tests that check it', ev.behaviours.length
-      ? [el('table', { class: 'map' }, ev.behaviours.map((b) => el('tr', {}, el('td', { text: b.text }),
-          el('td', {}, b.tests.length ? b.tests.map((t) => el('div', { class: 'mono', text: t })) : el('span', { class: 'tag bug', text: 'no test' }))))),
+      ? [el('ul', { class: 'marks behaviours' }, ev.behaviours.map((b) => el('li', {},
+          el('span', { class: `tag ${b.tests.length ? 'positive' : 'bug'}`, text: b.tests.length ? count(b.tests.length, 'test') : 'no test' }),
+          el('div', {}, el('div', { class: 'what', text: b.text }),
+            b.tests.map((t) => el('div', { class: 'ref' }, testRef(t))),
+            b.files.length ? el('div', { class: 'ref' }, el('span', { class: 'muted', text: 'Code: ' }),
+              b.files.map((p, i) => [i ? ', ' : null, codeRef(p)])) : null)))),
         bare ? el('p', { class: 'warn', text: `${count(bare, 'behaviour change')} without a test.` }) : null]
       : el('p', { class: 'muted', text: 'No behaviour changes were listed.' })));
     if (ev.tests.length) {
-      box.append(sub('Tests in this change', el('ul', { class: 'marks' }, ev.tests.map((t) => el('li', {},
-        el('span', { class: `tag ${t.verdict === 'weak' ? 'bug' : 'positive'}`, text: t.verdict }), ' ',
-        byPath[t.path] ? el('a', { class: 'mono', href: `#${fileId(t.path)}`, text: t.path }) : el('span', { class: 'mono', text: t.path }),
-        t.note ? ` ${t.note}` : '')))));
+      box.append(sub('Tests in this change', el('ul', { class: 'marks testfiles' }, ev.tests.map((t) => el('li', {},
+        el('span', { class: `tag ${t.verdict === 'weak' ? 'bug' : 'positive'}`, text: t.verdict }),
+        el('div', {}, el('div', {}, pathLine(t.path, !!byPath[t.path])), t.note ? el('div', { text: t.note }) : null))))));
     }
     return box;
   }
@@ -603,8 +684,9 @@
       el('div', { class: 'bhead' }, el('h2', { text: 'Review record' }),
         el('span', { class: `tag ${finished() ? 'positive' : ''}`, text: finished() ? 'review finished' : `${r.open.length} of ${count(files.length, 'file')} left` })),
       el('p', { class: 'muted', text: 'What you read and what you accepted without reading. It stays here and in the prompt; nothing of it goes to the pull request.' }),
-      el('table', { class: 'map' }, RECORD.map(([k, label]) => el('tr', {},
-        el('td', { text: `${label} (${r[k].length})` }), el('td', { class: 'mono', text: r[k].join(', ') || '-' })))));
+      el('table', { class: 'map record' }, el('colgroup', {}, el('col', { class: 'label' }), el('col', {})),
+        RECORD.map(([k, label]) => el('tr', {}, el('td', { text: `${label} (${r[k].length})` }),
+          el('td', {}, r[k].length ? r[k].map((p) => el('div', {}, pathLine(p, false))) : '-')))));
   }
 
   // ---------- side list, prompt ----------

@@ -58,7 +58,7 @@ only `http(s)` URLs become links. Write in English.
   "daily_update": {"yesterday": ["…", {"text": "Reviewed the import PRs", "links": [{"label": "#412", "url": "https://…"}, {"label": "#415", "url": "https://…"}]}],
                    "today": ["…"], "blockers": ["…"]},
   "post_daily": {"plan_changes": ["…"], "team_blockers": ["…"], "needs_help": ["…"], "agreed": ["…"], "decisions": ["…"]},
-  "notion_changes": [{"card": "PROJ-1250 retry policy", "change": "New card: Work, Estimate None, Reminder 2026-11-23, Due 2026-11-25, URL Jira", "status": "proposed", "url": ""}],
+  "notion_changes": [{"card": "Retry policy follow-up", "change": "Reminder 2026-11-24 (moved off today at the daily)", "status": "proposed", "url": "https://…"}],
   "ai_notes": [{"id": 1, "key": "follow_ups|https://…", "label": "Ping Erin about the contract", "text": "set the reminder to 1 Dec", "result": "applied: Reminder 2026-12-01", "at": "2026-11-23T10:12:00+01:00"}],
   "manual_order": ["priorities"],
   "missing_sources": [{"source": "Gmail", "reason": "connector not signed in"}]
@@ -71,12 +71,13 @@ only `http(s)` URLs become links. Write in English.
 - `day_class`: `heavy` (≥ 5 h of meetings or a cluster of 3+ back to back), `normal`, `open` (at most one short meeting). Computed from today's calendar only.
 - `headline`: one sentence that names either the one thing that makes today distinct or the shape of the day, never both.
 - `timeline`: exactly three acts, each a time range and one specific sentence from the calendar. No act repeats a list item.
-- `priorities[].kind`: `deep`, `heavy` or `light`. Respect the limits in `gtd-rules.md`.
+- `priorities[].kind`: `deep`, `heavy` or `light`, from the card (`gtd-rules.md`). The list holds exactly the cards
+  the 3-day board put on today (`SKILL.md` step 4), with no limit on their number.
 - `outside_limit[].kind`: `recurring`, `follow-up`, `calendar` or `agenda`.
-- `deep_work.status`: `proposed` (morning with a daily today), `scheduled` (event created or moved), `none` (no window of `min_minutes`). Always `none` or absent in home mode.
+- `deep_work.status`: `proposed` (morning with a daily today and no block yet), `scheduled` (the block planned on the 3-day board, or an event created or moved by the day plan), `none` (no deep focus task or no window of `min_minutes`). Always `none` or absent in home mode.
 - `code_review`: ordered, first = review first. `waiting` is a human duration.
 - `my_prs[].state`: `waiting-review`, `changes-requested`, `ci-failing`, `approved`, `pending-ci`.
-- `notion_changes[].status`: `proposed`, `applied` or `rejected`.
+- `notion_changes[].status`: `proposed`, `applied` or `rejected`. Empty in the morning plan; only `update` and home mode propose changes.
 - `missing_sources`: one line per source that did not respond.
 - `links` (on any object item, in every section): the PRs the item names, as `{"label", "url", "note"}`. The page
   shows each as a separate link right after the title, `note` in parentheses after its link, then the text and the

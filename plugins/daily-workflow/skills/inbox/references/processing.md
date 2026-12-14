@@ -131,6 +131,11 @@ A PR card carries the state of the capture day, so read the state again before p
   else already approved ("PRs: live state and direct asks"); the user can pick P4 on any card.
 - PR estimate from the changed files in the source line (`7 files (+120/−30)`): 1–3 files 0.25 x 🍅, 4–9 0.5 x 🍅,
   10–19 1 x 🍅, 20–39 2 x 🍅, 40+ 3 x 🍅. Without a file count, take `size` from `worklog inbox prs`.
+- Sprint ticket (source line `Jira PROJ-1234, …`): `next`, Category `Work`, Estimate `None`, no priority, Reminder
+  on the first day of the ticket's slot in the sprint and Due Date on the last. The title stays the ticket key and
+  summary instead of an action: the 3-day board and the day plan show the card as the deep focus task, and the
+  ticket URL in the URL field is what makes it one (`gtd-rules.md`). Never `trash` or `done` by a size or
+  two-minute rule.
 - Small review PR (someone else's PR waiting for the user's review, fewer than 10 files): propose `trash` with the
   reason "small PR, covered by the code review card". Own PRs (the user is the author) are never trashed by this
   rule, and neither is a PR with a direct ask on Slack.
@@ -139,7 +144,7 @@ A PR card carries the state of the capture day, so read the state again before p
   shows the card the day before the Due Date); leave it empty or pick an earlier day to start.
 - Calendar: propose `calendar` instead of `next` only when the action can only be done on or from a known day, and
   set the Reminder to that day. Without such a day the card stays `next`.
-- Today and Today candidates: never propose them; Morning plans the day. When the user picks one of them, the page
+- Today and Today candidates: never propose them; the 3-day board plans the days. When the user picks one of them, the page
   sets no Reminder and clears a Reminder on today: the status already says when. Other dates stay.
 - Category: `Work` for captured entries; for entries added by hand judge from the content (`Home`, or both).
 - Project only from existing options (`projects`), empty when nothing fits; never propose a new one. On the page the

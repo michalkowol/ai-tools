@@ -1,0 +1,357 @@
+"""The 3-day plan: `plan-3-days/YYYY-MM-DD.json` and the board page next to it.
+
+The page is declarative markup for the components in `assets/` (`<plan3-board>` with `<plan3-day>`, `<plan3-card>`,
+`<plan3-window>`), copied next to the page on every render. Every value from Notion and the calendar is escaped plain
+text and only http(s) links are kept; the per-run HTML holds content only, the look and behaviour live in the assets.
+
+The renderer decides where a card starts: on the first day when its Status is Today or In progress, on the day of its
+Reminder when that is one of the plan's days, otherwise in Later. A heavy card (deep focus, or an estimate of 2 x 🍅 or
+more) starts in the Heavy zone, the others in Light. A placement stored by `apply_lines` wins over that.
+
+The free time of a day is the workday from `[workday]` minus the meetings (a Deep Work block is time to work, so it
+is not subtracted), shown as 🍅 of POMODORO_MINUTES each. A deep focus card without an estimate (work tracked in Jira
+has none) counts as one Deep Work block of `[deep_work].target_minutes` on the time bar.
+
+`apply_lines` takes the lines pasted back from the page (one per card, the rule for the cards left in Later, the
+chosen Deep Work windows and a note), stores them in the JSON and returns the Notion changes: only the Status and
+Reminder that differ from what the JSON holds. The caller applies them, so the JSON then holds the new values."""
+from __future__ import annotations
+
+import datetime as dt
+import json
+import re
+from pathlib import Path
+from typing import Any
+
+from . import core
+from . import plan
+from .plan import e, safe_url
+
+PAGE_FORMAT = "1"
+ASSETS = ("plan3.css", "plan3-logic.js", "plan3-components.js")
+POMODORO_MINUTES = 30
+LATER, DONE = "later", "done"
+# What happens to the cards left in Later: no Reminder, a Reminder on the next working day after the plan, no change.
+LATER_RULES = ("clear", "next_day", "keep")
+FIRST_DAY_STATUSES = ("Today", "In progress")
+STATUS_MARKS = ("Today", "Today candidates", "In progress")
+ZONES = ("heavy", "light")
+DOW = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+MON = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+
+def plans_dir() -> Path:
+    return core.home() / "plan-3-days"
+
+
+def iso_day(value: Any) -> str:
+    """The YYYY-MM-DD part of a date or a date with time; empty when it is not a date."""
+    text = str(value or "")[:10]
+    try:
+        dt.date.fromisoformat(text)
+    except ValueError:
+        return ""
+    return text
+
+
+def day_name(day: str) -> tuple[str, str]:
+    """("Tue", "15 Dec") for 2026-12-15."""
+    d = dt.date.fromisoformat(day)
+    return DOW[d.weekday()], f"{d.day} {MON[d.month - 1]}"
+
+
+def estimate(value: Any) -> float:
+    """The number of 🍅 in a Notion Estimate ("0.5 x 🍅"); 0 for None and for a card without one."""
+    m = re.match(r"\s*(\d+(?:\.\d+)?)", str(value or ""))
+    return float(m.group(1)) if m else 0.0
+
+
+def zone_of(card: dict[str, Any]) -> str:
+    return "heavy" if card.get("deep") or estimate(card.get("estimate")) >= 2 else "light"
+
+
+def day_dates(data: dict[str, Any]) -> list[str]:
+    days = [iso_day(d.get("date")) for d in data.get("days") or [] if isinstance(d, dict)]
+    return list(dict.fromkeys(d for d in days if d))
+
+
+def cards_of(data: dict[str, Any]) -> list[dict[str, Any]]:
+    return [c for c in data.get("cards") or [] if isinstance(c, dict) and c.get("id")]
+
+
+def start_place(card: dict[str, Any], days: list[str]) -> dict[str, str]:
+    """Where the card stands before the user moves anything."""
+    if card.get("status") in FIRST_DAY_STATUSES:
+        return {"at": days[0], "zone": zone_of(card)}
+    reminder = iso_day(card.get("reminder"))
+    return {"at": reminder if reminder in days else LATER, "zone": zone_of(card)}
+
+
+def place_of(data: dict[str, Any], card: dict[str, Any], days: list[str]) -> dict[str, str]:
+    stored = (data.get("placed") or {}).get(str(card.get("id")))
+    if isinstance(stored, dict) and stored.get("at") in (*days, LATER, DONE):
+        return {"at": stored["at"], "zone": stored.get("zone") if stored.get("zone") in ZONES else zone_of(card)}
+    return start_place(card, days)
+
+
+def _minutes(value: Any) -> int | None:
+    m = re.fullmatch(r"(\d{1,2}):(\d{2})", str(value or "").strip())
+    if not m or int(m.group(1)) > 24 or int(m.group(2)) > 59:
+        return None
+    return int(m.group(1)) * 60 + int(m.group(2))
+
+
+def _clock(value: Any) -> str:
+    n = _minutes(value)
+    return "" if n is None else f"{n // 60}:{n % 60:02d}"
+
+
+def free_minutes(day: dict[str, Any], workday: dict[str, Any] | None = None) -> int:
+    """`free_minutes` of the day when it is given, otherwise the workday minus its meetings."""
+    given = day.get("free_minutes")
+    if isinstance(given, (int, float)) and not isinstance(given, bool):
+        return max(0, int(given))
+    workday = workday or {}
+    start, end = _minutes(workday.get("start") or "09:00"), _minutes(workday.get("end") or "17:30")
+    if start is None or end is None or end <= start:
+        return 0
+    busy = []
+    for m in day.get("meetings") or []:
+        if not isinstance(m, dict) or m.get("deep_work"):
+            continue
+        a, b = _minutes(m.get("start")), _minutes(m.get("end"))
+        if a is None or b is None:
+            continue
+        a, b = max(a, start), min(b, end)
+        if b > a:
+            busy.append((a, b))
+    taken, last = 0, start
+    for a, b in sorted(busy):
+        a = max(a, last)
+        if b > a:
+            taken += b - a
+            last = b
+    return end - start - taken
+
+
+def _hours(minutes: int) -> str:
+    return f"{minutes // 60} h" + (f" {minutes % 60:02d}" if minutes % 60 else "")
+
+
+def _day_note(day: dict[str, Any]) -> str:
+    parts = []
+    for m in day.get("meetings") or []:
+        if not isinstance(m, dict) or not m.get("title"):
+            continue
+        when = "–".join(x for x in (_clock(m.get("start")), _clock(m.get("end"))) if x)
+        parts.append(f"{m['title']} {when}".strip())
+    if day.get("note"):
+        parts.append(str(day["note"]))
+    return " · ".join(parts)
+
+
+def _attrs(pairs: list[tuple[str, Any]]) -> str:
+    out = []
+    for name, value in pairs:
+        if value is True:
+            out.append(f" {name}")
+        elif value not in (None, False, ""):
+            out.append(f' {name}="{e(value)}"')
+    return "".join(out)
+
+
+def _category(value: Any) -> str:
+    cats = set(value) if isinstance(value, list) else {str(value or "Work")}
+    if {"Work", "Home"} <= cats:
+        return "Work+Home"
+    return "Home" if "Home" in cats else "Work"
+
+
+def _number(value: float) -> str:
+    return f"{value:g}"
+
+
+def _date_label(day: str) -> str:
+    return " ".join(day_name(day)) if day else ""
+
+
+def render(data: dict[str, Any], file_label: str) -> str:
+    days = day_dates(data)
+    if not days:
+        raise ValueError("the plan JSON needs `days` with at least one `date` (YYYY-MM-DD)")
+    config = core.config()
+    workday = config.get("workday") or {}
+    deep_block = float((config.get("deep_work") or {}).get("target_minutes") or 120) / POMODORO_MINUTES
+    next_day = iso_day(data.get("next_day"))
+    later = data.get("later") if data.get("later") in LATER_RULES else ""
+    board = _attrs([
+        ("file", file_label), ("date", data.get("date")), ("generated-at", data.get("generated_at")),
+        ("next-day", next_day), ("next-day-label", _date_label(next_day)), ("later", later),
+        ("applied-at", data.get("applied_at")), ("note", data.get("note")),
+    ])
+    out = []
+    by_date = {iso_day(d.get("date")): d for d in data.get("days") or [] if isinstance(d, dict)}
+    for day in days:
+        free = free_minutes(by_date[day], workday)
+        name, label = day_name(day)
+        out.append(
+            f"  <plan3-day{_attrs([('date', day), ('name', name), ('label', label), ('free', str(free // POMODORO_MINUTES)), ('free-text', _hours(free) + ' free')])}>"
+            f"{e(_day_note(by_date[day]))}</plan3-day>\n"
+        )
+    for card in cards_of(data):
+        est = estimate(card.get("estimate"))
+        assumed = not est and bool(card.get("deep"))
+        if assumed:
+            est = deep_block
+        where = place_of(data, card, days)
+        due = iso_day(card.get("due"))
+        out.append(
+            "  <plan3-card" + _attrs([
+                ("card-id", card.get("id")), ("href", safe_url(card.get("url"))), ("est", _number(est) if est else ""),
+                ("assumed", assumed),
+                ("category", _category(card.get("category"))),
+                ("priority", card.get("priority") if card.get("priority") in ("P1", "P2", "P3", "P4") else ""),
+                ("deep", bool(card.get("deep"))), ("project", card.get("project")),
+                ("status", card.get("status") if card.get("status") in STATUS_MARKS else ""),
+                ("due", due), ("due-label", day_name(due)[1] if due else ""), ("pr", bool(card.get("pr"))),
+                ("highlight", card.get("highlight")), ("at", where["at"]), ("zone", where["zone"]),
+            ]) + f">{e(card.get('title'))}</plan3-card>\n"
+        )
+    deep = data.get("deep_work") if isinstance(data.get("deep_work"), dict) else {}
+    chosen = deep.get("chosen") if isinstance(deep.get("chosen"), list) else None
+    for w in deep.get("windows") or []:
+        day = iso_day(w.get("date")) if isinstance(w, dict) else ""
+        if not day or not w.get("id") or _minutes(w.get("start")) is None or _minutes(w.get("end")) is None:
+            continue
+        label = f"{_date_label(day)} {_clock(w.get('start'))}–{_clock(w.get('end'))}"
+        picked = w["id"] in chosen if chosen is not None else bool(w.get("recommended"))
+        out.append(f"  <plan3-window{_attrs([('window-id', w['id']), ('label', label), ('chosen', picked)])}>"
+                   f"{e(w.get('note'))}</plan3-window>\n")
+    if deep.get("note"):
+        out.append(f"  <plan3-deep-note>{e(deep.get('note'))}</plan3-deep-note>\n")
+    for m in data.get("missing_sources") or []:
+        if isinstance(m, dict):
+            out.append(f"  <plan3-missing{_attrs([('source', m.get('source'))])}>{e(m.get('reason'))}</plan3-missing>\n")
+    title = f"3-day plan {_date_label(days[0])} – {_date_label(days[-1])}"
+    return (
+        "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"UTF-8\">\n"
+        "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n"
+        f"<meta name=\"daily-workflow-plan-3-days\" content=\"{PAGE_FORMAT}\">\n"
+        f"<title>{e(title)}</title>\n"
+        "<link rel=\"stylesheet\" href=\"assets/plan3.css\">\n"
+        "<script defer src=\"assets/plan3-logic.js\"></script>\n"
+        "<script defer src=\"assets/plan3-components.js\"></script>\n"
+        "</head>\n<body>\n"
+        "<noscript>This page needs JavaScript.</noscript>\n"
+        f"<plan3-board{board}>\n{''.join(out)}</plan3-board>\n"
+        "</body>\n</html>\n"
+    )
+
+
+def render_file(json_path: Path, file_label: str) -> Path:
+    data = json.loads(json_path.read_text(encoding="utf-8"))
+    page = render(data, file_label)
+    plan.copy_assets(ASSETS, json_path.parent / "assets")
+    html_path = json_path.with_suffix(".html")
+    tmp = html_path.with_name(f".{html_path.name}.tmp")
+    tmp.write_text(page, encoding="utf-8")
+    tmp.replace(html_path)
+    return html_path
+
+
+def _target(card: dict[str, Any], at: str, days: list[str], rule: str, next_day: str) -> dict[str, str]:
+    """The Status and Reminder a card should have for its place on the board; empty when the place changes nothing."""
+    status = str(card.get("status") or "")
+    if at == DONE:
+        return {"status": "Done"}
+    if at == LATER:
+        if rule == "keep" or status == "In progress":
+            return {}
+        return {"status": "Next Actions", "reminder": next_day if rule == "next_day" else ""}
+    if at == days[0]:
+        return {"status": status if status == "In progress" else "Today", "reminder": at}
+    return {"status": "Next Actions", "reminder": at}
+
+
+def apply_lines(data: dict[str, Any], lines: list[dict[str, Any]], at: str = "") -> dict[str, Any]:
+    """Applies the lines pasted from the board. Card lines (`id`, `at`: a day of the plan, `later` or `done`, and
+    `zone`) are stored in `placed`; `{"later": …}` is the rule for the cards left in Later, `{"deep_work": […]}` the
+    chosen windows, `{"note": …}` the note for AI (returned once: a note the JSON already stores is not returned again). Returns the Notion changes (only the Status and Reminder that
+    differ, an empty `reminder` clears the date), the count per place, the chosen windows with the deep focus cards
+    of their day, the note and the unknown ids. The cards in the JSON get the new Status and Reminder."""
+    days = day_dates(data)
+    if not days:
+        raise ValueError("the plan JSON needs `days` with at least one `date` (YYYY-MM-DD)")
+    cards = {str(c["id"]): c for c in cards_of(data)}
+    next_day = iso_day(data.get("next_day"))
+    rule = next((str(line["later"]) for line in lines if line.get("later") in LATER_RULES), data.get("later") or "clear")
+    if rule not in LATER_RULES or (rule == "next_day" and not next_day):
+        rule = "clear"
+    placed = dict(data.get("placed") or {})
+    unknown = []
+    for line in lines:
+        if "id" not in line:
+            continue
+        card = cards.get(str(line["id"]))
+        if card is None or line.get("at") not in (*days, LATER, DONE):
+            unknown.append(str(line["id"]))
+            continue
+        placed[str(line["id"])] = {"at": line["at"],
+                                   "zone": line.get("zone") if line.get("zone") in ZONES else zone_of(card)}
+    data["placed"] = placed
+    data["later"] = rule
+
+    changes, unchanged = [], 0
+    for card in cards.values():
+        where = place_of(data, card, days)
+        change = {}
+        for field, value in _target(card, where["at"], days, rule, next_day).items():
+            current = iso_day(card.get(field)) if field == "reminder" else str(card.get(field) or "")
+            if current != value:
+                change[field] = value
+                card[field] = value
+        if change:
+            changes.append({"id": card["id"], "title": card.get("title") or "", "url": safe_url(card.get("url")) or "",
+                            **change})
+        else:
+            unchanged += 1
+
+    deep = data.get("deep_work") if isinstance(data.get("deep_work"), dict) else {}
+    windows = {str(w.get("id")): w for w in deep.get("windows") or [] if isinstance(w, dict) and w.get("id")}
+    picked = next((line["deep_work"] for line in lines if isinstance(line.get("deep_work"), list)), None)
+    blocks = []
+    if picked is not None:
+        deep["chosen"] = [str(i) for i in picked if str(i) in windows]
+        data["deep_work"] = deep
+        on_board = [(place_of(data, c, days)["at"], c) for c in cards.values() if c.get("deep")]
+        planned = [(day, c) for day, c in on_board if day in days]
+        for wid in deep["chosen"]:
+            w = windows[wid]
+            day = iso_day(w.get("date"))
+            same_day = [c for d, c in planned if d == day]
+            blocks.append({
+                "id": wid, "date": day, "start": w.get("start"), "end": w.get("end"),
+                "cards": [{"title": c.get("title") or "", "url": safe_url(c.get("url")) or "", "day": d}
+                          for d, c in (planned if not same_day else [(day, c) for c in same_day])],
+            })
+    note = next((str(line["note"]).strip() for line in lines if isinstance(line.get("note"), str)), "")
+    if note == str(data.get("note") or ""):
+        note = ""  # the same note was already carried out
+    if note:
+        data["note"] = note
+    data["applied_at"] = at
+    counts = {day: {"heavy": 0, "light": 0} for day in days}
+    later = done = 0
+    for card in cards.values():
+        where = place_of(data, card, days)
+        if where["at"] == LATER:
+            later += 1
+        elif where["at"] == DONE:
+            done += 1
+        else:
+            counts[where["at"]][where["zone"]] += 1
+    return {
+        "changes": changes, "unchanged": unchanged, "unknown": list(dict.fromkeys(unknown)),
+        "days": [{"date": day, **counts[day]} for day in days], "later": later, "done": done, "later_rule": rule,
+        "deep_work": blocks, "note": note,
+    }

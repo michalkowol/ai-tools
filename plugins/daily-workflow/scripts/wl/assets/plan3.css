@@ -1,0 +1,146 @@
+/*
+ * daily-workflow 3-day plan page: style.
+ * 3-day plan page format 1
+ *
+ * Copied into ~/.ai/worklog/plan-3-days/assets/ by `worklog render-plan-3-days` on every render. Do not edit the copy.
+ * Tokens copied from the html-spec style (Claude style), like plan.css and inbox.css. No dark mode.
+ * Layout: the days side by side (one column below 900 px), each with its header, the time bar and the Heavy and
+ * Light zones; Later and Done below them, then the questions, and a fixed bar with the summary and "Copy prompt".
+ */
+
+:root {
+  --ivory:    #FAF9F5;
+  --slate:    #141413;
+  --clay:     #D97757;
+  --oat:      #E3DACC;
+  --olive:    #788C5D;
+  --gray-150: #F0EEE6;
+  --gray-300: #D1CFC5;
+  --gray-500: #87867F;
+  --gray-700: #3D3D3A;
+  --white:    #FFFFFF;
+  --warn:     #B9831F;
+  --warn-bg:  #FBF1DC;
+  --over:     #B8453A;
+  --over-bg:  #F8E4E0;
+  --ok-bg:    #EDF1E5;
+
+  --serif: ui-serif, Georgia, 'Times New Roman', serif;
+  --sans:  system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --mono:  ui-monospace, 'SF Mono', Menlo, Monaco, monospace;
+}
+
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { font-family: var(--sans); background: var(--ivory); color: var(--gray-700); line-height: 1.45; font-size: 14px;
+  -webkit-font-smoothing: antialiased; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+a { color: var(--gray-500); text-decoration: none; }
+a:hover { color: var(--clay); }
+
+plan3-board { display: block; padding: 20px 24px 84px; }
+/* The renderer's markup is data for the components; it is replaced by the board on load. */
+plan3-board:not(.ready) > * { display: none; }
+
+/* header */
+.top { margin-bottom: 16px; max-width: 1100px; }
+.eyebrow { font-family: var(--mono); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--gray-500); }
+.top h1 { font-family: var(--serif); font-weight: 500; color: var(--slate); font-size: 26px; line-height: 1.2; margin: 4px 0 6px; }
+.hint { font-size: 13px; color: var(--gray-500); }
+
+/* card */
+.card { background: var(--white); border: 1px solid var(--gray-300); border-left: 3px solid var(--gray-300); border-radius: 8px;
+  padding: 7px 9px; cursor: grab; display: block; user-select: none; }
+.card:hover { border-color: var(--gray-500); }
+.card:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--clay); outline-offset: 1px; }
+.card.p1 { border-left-color: var(--over); }
+.card.heavy { border-left-width: 5px; }
+.card.hl { background: #F3F6EC; border-color: var(--olive); }
+.card.selected { border-color: var(--clay); box-shadow: 0 0 0 2px var(--oat); }
+.card.dragging { opacity: .35; }
+.card.filtered { display: none; }
+.card .t { color: var(--slate); font-size: 13.5px; line-height: 1.3; }
+.card .star { color: var(--olive); font-weight: 600; font-size: 12px; }
+.card .m { margin-top: 4px; display: flex; flex-wrap: wrap; gap: 4px; }
+.chip { font-family: var(--mono); font-size: 11px; line-height: 1; padding: 3px 5px; border-radius: 4px; background: var(--gray-150);
+  color: var(--gray-700); white-space: nowrap; }
+.chip.est { background: var(--oat); color: var(--slate); }
+.chip.pri1 { background: var(--over-bg); color: var(--over); }
+.chip.st { background: var(--ok-bg); color: var(--olive); }
+.chip.deep { background: var(--slate); color: var(--white); }
+.chip.late { background: var(--over); color: var(--white); }
+
+/* days */
+.days { display: grid; grid-template-columns: repeat(var(--days, 3), minmax(0, 1fr)); gap: 14px; align-items: start; }
+.day { background: var(--gray-150); border-radius: 12px; padding: 12px; border-top: 4px solid var(--olive); }
+.day.lv-warn { border-top-color: var(--warn); }
+.day.lv-over { border-top-color: var(--over); }
+.dn { display: flex; align-items: baseline; gap: 8px; }
+.dn .name { font-family: var(--serif); font-size: 21px; color: var(--slate); line-height: 1.1; }
+.dn .date { color: var(--gray-500); font-size: 13px; }
+.lv { margin-left: auto; font-family: var(--mono); font-size: 11px; padding: 3px 7px; border-radius: 999px; background: var(--ok-bg);
+  color: var(--olive); white-space: nowrap; }
+.lv-warn .lv { background: var(--warn-bg); color: var(--warn); }
+.lv-over .lv { background: var(--over-bg); color: var(--over); }
+
+/* the time bar: Work cards against the free time; the tick is the free time, the hatched part is over it */
+.barwrap { position: relative; padding-top: 14px; margin-top: 6px; }
+.bar { position: relative; height: 16px; background: var(--white); border: 1px solid var(--gray-300); border-radius: 5px; display: flex;
+  overflow: hidden; }
+.bar .seg { height: 100%; border-right: 1px solid var(--white); background: var(--oat); }
+.bar .seg.heavy { background: var(--gray-700); }
+.bar .seg.overcap { background-image: repeating-linear-gradient(135deg, rgba(184, 69, 58, .55) 0 4px, transparent 4px 8px); }
+.cap { position: absolute; top: 0; bottom: -3px; width: 2px; background: var(--slate); }
+.cap span { position: absolute; top: -2px; left: 5px; font-family: var(--mono); font-size: 10.5px; font-style: normal; white-space: nowrap;
+  color: var(--slate); }
+.cap.left span { left: auto; right: 5px; }
+.barlabel, .xline { font-family: var(--mono); font-size: 12px; margin-top: 5px; }
+.xline:empty { display: none; }
+.barlabel.bad, .xline.bad, .gl .bad { color: var(--over); font-weight: 600; }
+.note { margin-top: 5px; font-size: 12px; color: var(--gray-500); line-height: 1.35; }
+
+/* zones */
+.zone { border: 1px dashed var(--gray-300); border-radius: 10px; padding: 2px 8px 8px; margin-top: 8px; min-height: 64px;
+  background: var(--ivory); }
+.gl { font-family: var(--mono); font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--gray-500);
+  margin: 7px 0 5px; display: flex; justify-content: space-between; }
+.stack { display: grid; gap: 5px; }
+.drop-hint { font-size: 12px; color: var(--gray-500); padding: 8px; text-align: center; }
+.over { outline: 2px solid var(--clay); outline-offset: -2px; background: #FBEFE9; }
+.armed { border-color: var(--clay); border-style: solid; cursor: pointer; }
+
+/* Later and Done */
+.tray { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 1fr); gap: 14px; margin-top: 14px; }
+.bucket { border: 1px dashed var(--gray-300); border-radius: 12px; padding: 10px 12px; min-height: 70px; }
+.bucket h3 { font-family: var(--sans); font-size: 13px; font-weight: 600; color: var(--slate); }
+.bucket h3 small { font-weight: 400; color: var(--gray-500); margin-left: 6px; }
+.bucket .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; align-items: flex-start; }
+.bucket .card { max-width: 280px; }
+.bucket.done .card .t { text-decoration: line-through; color: var(--gray-500); }
+.filters { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 8px; font-size: 12px; }
+.field { border: 1px solid var(--gray-300); background: var(--white); border-radius: 6px; padding: 3px 8px; font-size: 12px; }
+.filters input.field { min-width: 180px; }
+.filters .shown { font-family: var(--mono); color: var(--gray-500); }
+
+/* questions */
+.answers { margin-top: 18px; display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; align-items: start; }
+.q { border: 1px solid var(--gray-300); background: var(--white); border-radius: 12px; padding: 10px 12px 12px; }
+.q legend { font-family: var(--serif); font-size: 16px; color: var(--slate); padding: 0 4px; }
+.qhint { font-size: 12.5px; color: var(--gray-500); margin-bottom: 6px; }
+.opt { display: flex; gap: 8px; align-items: baseline; padding: 3px 0; cursor: pointer; }
+.opt b { font-weight: 600; color: var(--slate); }
+.ohint { color: var(--gray-500); font-size: 12.5px; }
+.q textarea.field { width: 100%; font-size: 13px; padding: 6px 8px; resize: vertical; }
+.missing { margin-top: 14px; font-size: 12.5px; color: var(--gray-500); }
+
+/* bottom bar */
+.bottom { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; background: var(--slate); color: var(--white); display: flex;
+  align-items: center; gap: 12px; padding: 10px 24px; font-size: 13px; }
+.bottom .sum { font-family: var(--mono); font-size: 12px; color: var(--gray-300); margin-right: auto; }
+.btn { border: 1px solid var(--gray-300); background: var(--white); color: var(--slate); border-radius: 7px; padding: 4px 12px; font-size: 13px; }
+.bottom .btn { border-color: var(--gray-500); background: none; color: var(--white); }
+.bottom .btn.primary { background: var(--clay); border-color: var(--clay); font-weight: 600; }
+
+@media (max-width: 900px) {
+  .days, .tray { grid-template-columns: minmax(0, 1fr); }
+}

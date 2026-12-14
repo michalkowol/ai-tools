@@ -13,6 +13,8 @@ Usage (the most common ones):
   worklog.py inbox start|check|record       # inbox capture state (JSON)
   worklog.py inbox prs                      # live state of the PRs in the Inbox (URLs as a JSON list on stdin)
   worklog.py render-inbox inbox/2026-11-23-0930.json
+  worklog.py render-plan-3-days plan-3-days/2026-11-23.json
+  worklog.py plan-3-days-apply plan-3-days/2026-11-23.json < pasted-lines  # the cards, the Later rule and the Deep Work windows from the board
   worklog.py knowledge start|files|check|add|record  # local knowledge base (md files) from Slack to-dos and channels
 """
 from __future__ import annotations
@@ -26,7 +28,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from wl import collector, core, github, inbox, knowledge, plan, summarizer, views  # noqa: E402
+from wl import collector, core, github, inbox, knowledge, plan, plan3, summarizer, views  # noqa: E402
 
 
 def host_path(path: Path) -> str:
@@ -281,6 +283,33 @@ def cmd_render_inbox(args) -> int:
     return 0
 
 
+def cmd_render_plan3(args) -> int:
+    path, label = plan_path(args.path)
+    try:
+        html_path = plan3.render_file(path, label)
+    except ValueError as exc:
+        print(f"[render-plan-3-days] {exc}", file=sys.stderr)
+        return 1
+    print(f"open {host_path(html_path)}")
+    return 0
+
+
+def cmd_plan3_apply(args) -> int:
+    """Lines pasted from the 3-day board ("Copy prompt") on stdin: store where every card stands, the rule for the
+    cards left in Later, the chosen Deep Work windows and the note, print the Notion changes and re-render."""
+    path, label = plan_path(args.path)
+    data = json.loads(path.read_text(encoding="utf-8"))
+    try:
+        result = plan3.apply_lines(data, read_json_lines(), core.now_iso())
+    except ValueError as exc:
+        print(f"[plan-3-days-apply] {exc}", file=sys.stderr)
+        return 1
+    core.write_json_atomic(path, data)
+    result["open"] = f"open {host_path(plan3.render_file(path, label))}"
+    dump(result)
+    return 0
+
+
 def cmd_init(args) -> int:
     root = core.ensure_home()
     print(f"Worklog ready in {root}")
@@ -377,6 +406,15 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("render-inbox", help="render an inbox JSON into the processing page")
     p.add_argument("path")
     p.set_defaults(func=cmd_render_inbox)
+
+    p = sub.add_parser("render-plan-3-days", help="render a 3-day plan JSON into the board page")
+    p.add_argument("path")
+    p.set_defaults(func=cmd_render_plan3)
+
+    p = sub.add_parser("plan-3-days-apply", help="store the board from the 3-day plan page and print the Notion "
+                                                 "changes (prompt lines on stdin)")
+    p.add_argument("path")
+    p.set_defaults(func=cmd_plan3_apply)
 
     p = sub.add_parser("init", help="create the Worklog directory, git repo and config")
     p.set_defaults(func=cmd_init)

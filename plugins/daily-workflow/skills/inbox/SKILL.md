@@ -1,6 +1,6 @@
 ---
 name: inbox
-description: Inbox capture and processing - collect unanswered Slack DMs, mentions, followed-channel asks and Slack to-dos, PRs waiting for review, my PRs that need action and important email into the Notion ✅ GTD Inbox, then process the whole Inbox one entry at a time on an HTML page; also builds a local knowledge base (md files) from Slack Saved and the followed channels. Use when the user types /inbox, /inbox process, /inbox knowledge, pastes a prompt starting with /daily-workflow:inbox apply, or asks to fill, collect, clear or process the inbox, or to build or update the knowledge base.
+description: Inbox capture and processing - collect unanswered Slack DMs, mentions, followed-channel asks and Slack to-dos, PRs waiting for review, my PRs that need action, important email and my open Jira sprint tickets into the Notion ✅ GTD Inbox, then process the whole Inbox one entry at a time on an HTML page; also builds a local knowledge base (md files) from Slack Saved and the followed channels. Use when the user types /inbox, /inbox process, /inbox knowledge, pastes a prompt starting with /daily-workflow:inbox apply, or asks to fill, collect, clear or process the inbox, or to build or update the knowledge base. Also the first step of /daily-workflow:morning.
 argument-hint: "[process | apply <file> | knowledge [days]]"
 allowed-tools: Bash(python3 *)
 ---
@@ -13,10 +13,11 @@ captured too. What the user keeps in Slack Saved is material: a separate mode fi
 channels, into a local knowledge base.
 
 CLI: `python3 "${CLAUDE_SKILL_DIR}/../../scripts/worklog.py"` (below: `worklog`). Data: `~/.ai/worklog`.
-Config: `~/.ai/worklog/config.toml` (`[slack]`, `[github]`, `[notion]`, `[knowledge]`). Read it first.
+Config: `~/.ai/worklog/config.toml` (`[slack]`, `[github]`, `[notion]`, `[jira]`, `[worklog].jira_project_keys`,
+`[knowledge]`). Read it first.
 Read before starting: [capture.md](references/capture.md) (sources and cards), [processing.md](references/processing.md)
 (page JSON and how answers are applied), and the Notion model in
-[gtd-rules.md](../morning/references/gtd-rules.md). For `knowledge` and for the Reference outcome:
+[gtd-rules.md](../plan-day/references/gtd-rules.md). For `knowledge` and for the Reference outcome:
 [knowledge.md](references/knowledge.md).
 
 ## Modes
@@ -40,7 +41,8 @@ Runs only when the user asks. Tell the user it takes a few minutes, then work th
    kept whatever they are: the user keeps tasks there on purpose, and processing still decides when one is
    something to read or information. Saved is not read. Every capture that read To-dos reports in
    `missing_sources` that Slack Connect to-dos are not visible. Small PRs waiting for review are skipped and only counted,
-   unless someone asked the user about one directly on Slack. One candidate per thread, PR or email, keyed by its
+   unless someone asked the user about one directly on Slack. Every open sprint ticket of the user is a candidate,
+   so it gets a card before the days are planned. One candidate per thread, PR, email or ticket, keyed by its
    source URL; a Slack message that only asks for a review of a PR with its own card is not a candidate
    (`capture.md`, Review asks).
 4. Duplicates: pipe the candidate URLs as a JSON list into `worklog inbox check`, drop `known`, and drop `knowledge`
@@ -72,7 +74,8 @@ fixes what is wrong. An entry can become several cards.
    several independent actions; one line of reason for the entry; for entries that meet the two-minute rule the
    concrete action in `two_minute`. A PR entry follows the live state: merged, closed or already reviewed is
    `trash`, a direct ask on Slack is P1, an approval by someone else is P4 and not urgent, and `marks` show it. An entry with nothing to do is `reading` (material to read or watch later) or
-   `reference` (information to keep, with the knowledge base file it goes to).
+   `reference` (information to keep, with the knowledge base file it goes to). A sprint ticket keeps its key and
+   summary as the title and is `next` with Estimate None (`processing.md`).
 4. Write `~/.ai/worklog/inbox/<YYYY-MM-DD-HHMM>.json` (schema in `processing.md`) and run
    `worklog render-inbox <file>`. It orders the entries (blocking others first), writes the page next to the JSON,
    refreshes `inbox/assets/` and prints the `open …` command. It fails on the old format (top-level `cards`).

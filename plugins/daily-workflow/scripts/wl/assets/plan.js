@@ -145,7 +145,7 @@
       return out.concat(orders || []);
     },
     prompt(file, lines) {
-      return ['/daily-workflow:morning apply ' + file].concat(lines.map((l) => JSON.stringify(l))).join('\n');
+      return ['/daily-workflow:plan-day apply ' + file].concat(lines.map((l) => JSON.stringify(l))).join('\n');
     },
     summary(lines) {
       const done = lines.filter((l) => l.done).length;

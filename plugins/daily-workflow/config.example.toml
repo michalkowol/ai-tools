@@ -1,4 +1,4 @@
-# Worklog and Morning configuration.
+# Worklog, Inbox and planning configuration (daily-workflow).
 # Copied to ~/.ai/worklog/config.toml on first use. Edit that copy.
 
 [worklog]
@@ -8,9 +8,12 @@ model = "claude-haiku-5-5"
 summary_threshold_minutes = 15
 summary_timeout_seconds = 240
 # Jira project keys recognised in branch and worktree names. Empty = any KEY-123.
+# A Notion card whose URL is a ticket of one of these projects is a deep focus card in the plans, and the Inbox
+# capture makes a card for every open sprint ticket of yours in them.
 jira_project_keys = ["PROJ"]
 
 [workday]
+# The 3-day board counts the free time of a day between these hours, without the meetings.
 start = "09:00"
 end = "17:30"
 # Title of the team daily in Google Calendar. Its presence decides when the
@@ -19,9 +22,10 @@ daily_event_title = "Daily"
 
 [deep_work]
 min_minutes = 90
+# Also what a deep focus card without an estimate counts as on the time bar of the 3-day board.
 target_minutes = 120
 event_title = "Deep Work"
-# Marker in the event description, so Morning only ever changes its own events.
+# Marker in the event description, so the plans only ever change their own events.
 event_marker = "[daily-workflow:deep-work]"
 
 [github]

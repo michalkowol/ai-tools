@@ -200,6 +200,7 @@ table.diff tr.note td { padding: 6px 10px; background: var(--ivory); white-space
 .tag.skip { background: var(--gray-300); color: var(--gray-700); }
 a.tag { text-decoration: none; }
 .mono { font-family: var(--mono); font-size: 12.5px; overflow-wrap: anywhere; }
+a.mono { text-underline-offset: 3px; }
 
 .level { margin-top: 28px; }
 .level > .lhead { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 2px; }
@@ -234,7 +235,26 @@ details.mech > .file { margin: 10px; }
 .box table.map { border-collapse: collapse; margin-top: 6px; width: 100%; }
 .box table.map td { padding: 3px 12px 3px 0; vertical-align: top; border-top: 1px solid var(--gray-150); }
 .box table.map tr.lrow td { border-top: 0; padding-top: 10px; }
-.box table.map td:first-child { white-space: nowrap; }
+.box table.map.risk, .box table.map.record { table-layout: fixed; }
+.box table.map.risk col.level { width: 150px; }
+.box table.map.risk col.path { width: 34%; }
+.box table.map.record col.label { width: 210px; }
+.box .pathrow { display: flex; gap: 6px; align-items: center; }
+.box .pathrow .pathline { min-width: 0; }
+
+/* A path on one line: when it does not fit, its start is cut and its end stays (the text itself stays left to right). */
+.pathline { display: inline-block; max-width: 100%; vertical-align: bottom; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }
+
+.box ul.behaviours { gap: 0; }
+.box ul.behaviours > li, .box ul.testfiles > li { display: grid; grid-template-columns: 84px minmax(0, 1fr); column-gap: 10px; align-items: start; }
+.box ul.behaviours > li { padding: 7px 0; border-top: 1px solid var(--gray-150); }
+.box ul.behaviours > li > .tag, .box ul.testfiles > li > .tag { justify-self: start; margin-top: 2px; }
+.box ul.behaviours .what { color: var(--slate); }
+.box ul.behaviours .ref { margin-top: 2px; }
+.box ul.testfiles > li { grid-template-columns: 52px minmax(0, 1fr); }
+
+table.diff td.num[id] { scroll-margin-top: 56px; }
+table.diff td.num:target { color: var(--white); background: var(--clay); }
 details.quiz { border: 1px solid var(--gray-300); border-radius: 8px; padding: 6px 10px; margin: 6px 0; max-width: 110ch; }
 details.quiz > summary { cursor: pointer; color: var(--slate); font-size: 14px; }
 details.quiz > .prose { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--gray-150); }

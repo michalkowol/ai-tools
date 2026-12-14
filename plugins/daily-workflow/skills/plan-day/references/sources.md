@@ -2,7 +2,7 @@
 
 `<since>` is `last_workday` from `worklog dates` (Monday → Friday), `<today>` and `<tomorrow>` come from the
 same command. Run independent sources in parallel. A source that fails or is not connected goes to
-`missing_sources` with a short reason and Morning continues.
+`missing_sources` with a short reason and the day plan continues.
 
 ## Worklog (work mode)
 
@@ -36,16 +36,16 @@ same command. Run independent sources in parallel. A source that fails or is not
 - Free windows: between `[workday].start` and `[workday].end`, outside meetings, leaving 10 min buffers around them.
 - The daily: an event today whose title contains `[workday].daily_event_title`.
 - Changes: cancelled events, conflicts that went away → Resolved. New overlapping events → Needs attention.
-- Deep Work events created by Morning carry `[deep_work].event_marker` in the description. Never change any
-  other event.
+- Deep Work events created by the 3-day plan or the day plan carry `[deep_work].event_marker` in the description.
+  Never change any other event.
 
 ## Jira (work mode)
 
 Atlassian connector, `searchJiraIssuesUsingJql`:
 
 - `assignee = currentUser() AND sprint in openSprints() AND statusCategory != Done ORDER BY priority DESC, updated DESC`
-- Use it for the deep focus candidate (a ticket from a project in `[worklog].jira_project_keys` in its sprint
-  slot), sprint status in `daily_update`, and for sprint tickets that have no Notion card yet (see `gtd-rules.md`).
+- Use it for the sprint status in `daily_update` and for the `why` of a deep focus task. It adds no task: a sprint
+  ticket reaches the plan through its Notion card, which the Inbox capture creates.
 
 ## Slack (work mode)
 
@@ -74,9 +74,17 @@ question with no reply → `follow_ups`.
 
 ## Notion (both modes)
 
-Use `notion-query-data-sources` with `mode: "view"` or `notion-fetch` on the views from `[notion]`
-(see `gtd-rules.md`): Top, Overdue, Waiting For (Reminder ≤ today), Agenda / Errands (Agenda cards whose name
-matches an attendee of today's meetings). Work mode keeps Category Work, home mode Category Home.
+Today's tasks in work mode: one SQL query on `[notion].data_source` for the cards that are not Done or Done (today)
+and have Status Today or In progress, or a Reminder on `<today>`. Columns: url, Name, Status, Category, Estimate,
+Tags, Project, `date:Reminder:start`, `date:Due Date:start`, `userDefined:URL`. Keep Category Work and leave out
+♻️ Recurring, which goes to `outside_limit`. If SQL mode is over its hourly limit, take the Top view and keep the
+cards with a Reminder on today or Status Today / In progress, and add
+`{"source": "Notion", "reason": "SQL limit: Today cards without a Reminder may be missing"}` to `missing_sources`.
+
+The rest: `notion-query-data-sources` with `mode: "view"` or `notion-fetch` on the views from `[notion]`
+(see `gtd-rules.md`): Top and Overdue (♻️ Recurring cards due today and, in home mode, the candidates), Waiting For
+(Reminder ≤ today), Agenda / Errands (Agenda cards whose name matches an attendee of today's meetings). Work mode
+keeps Category Work, home mode Category Home.
 
 ## Prep for tomorrow (work mode)
 

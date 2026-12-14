@@ -44,7 +44,7 @@ test('prompt has the apply header and one JSON line per item', () => {
     { key: 'priorities|https://www.notion.so/a', label: 'Task A', done: true },
     { key: 'plan', label: 'Whole plan', note: 'a "quoted" note' },
   ]).split('\n');
-  assert.equal(lines[0], '/daily-workflow:morning apply plans/2026-11-26.json');
+  assert.equal(lines[0], '/daily-workflow:plan-day apply plans/2026-11-26.json');
   assert.deepEqual(JSON.parse(lines[1]), { key: 'priorities|https://www.notion.so/a', label: 'Task A', done: true });
   assert.deepEqual(JSON.parse(lines[2]), { key: 'plan', label: 'Whole plan', note: 'a "quoted" note' });
   assert.equal(lines.length, 3);

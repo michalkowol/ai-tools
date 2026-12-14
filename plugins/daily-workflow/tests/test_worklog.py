@@ -16,7 +16,7 @@ from unittest import mock
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
-from wl import collector, core, github, inbox, knowledge, plan, summarizer, views  # noqa: E402
+from wl import collector, core, github, inbox, knowledge, plan, plan3, summarizer, views  # noqa: E402
 
 FAKE_CLAUDE = textwrap.dedent(
     """\
@@ -457,7 +457,7 @@ class PlanChecksTest(WorklogTestCase):
     def test_plan_apply_marks_items_and_rerenders(self):
         path = self.write_plan(self.plan_data())
         lines = "\n".join([
-            "/daily-workflow:morning apply plans/2026-11-26.json",
+            "/daily-workflow:plan-day apply plans/2026-11-26.json",
             json.dumps({"key": "priorities|https://www.notion.so/a", "label": "Task A", "done": True}),
             json.dumps({"key": "agenda|15:00 1:1 Alice|Promotion plan", "label": "Promotion plan", "done": True}),
             json.dumps({"key": "resolved|https://slack.com/r", "label": "Outage <1>", "done": True}),
@@ -494,7 +494,7 @@ class PlanChecksTest(WorklogTestCase):
         self.assertIn(f'href="{card}"', page)
         self.assertEqual(page.count(f'pr="{pr}"'), 2)
         lines = "\n".join([
-            "/daily-workflow:morning apply plans/2026-11-26.json",
+            "/daily-workflow:plan-day apply plans/2026-11-26.json",
             json.dumps({"key": f"priorities|{pr}", "label": "Review", "done": True}),
             json.dumps({"key": f"code_review|{pr}", "label": "org/shop#412 Batch import", "done": True}),
         ])
@@ -510,7 +510,7 @@ class PlanChecksTest(WorklogTestCase):
                 "meetings": [{"start": "10:00", "title": "Sync", "agenda": ["Point"]}]}
         path = self.write_plan(data)
         lines = "\n".join([
-            "/daily-workflow:morning apply plans/2026-11-26.json",
+            "/daily-workflow:plan-day apply plans/2026-11-26.json",
             json.dumps({"key": f"priorities|{a}", "label": "Task A", "progress": "waiting", "waiting_for": " agent run "}),
             json.dumps({"key": f"priorities|{b}", "label": "Task B", "done": True}),
             json.dumps({"key": "agenda|10:00 Sync|Point", "label": "Point", "progress": "waiting"}),
@@ -524,7 +524,7 @@ class PlanChecksTest(WorklogTestCase):
         self.assertNotIn("progress", stored["priorities"][1])
         page = path.with_suffix(".html").read_text()
         self.assertIn(f'key="priorities|{a}" label="Task A" url="{a}" progress="waiting" waiting-for="agent run">', page)
-        back = "\n".join(["/daily-workflow:morning apply plans/2026-11-26.json",
+        back = "\n".join(["/daily-workflow:plan-day apply plans/2026-11-26.json",
                           json.dumps({"key": f"priorities|{a}", "label": "Task A", "progress": ""})])
         self.run_cli("plan-apply", "plans/2026-11-26.json", stdin=back)
         stored = json.loads(path.read_text())
@@ -534,7 +534,7 @@ class PlanChecksTest(WorklogTestCase):
     def test_plan_apply_stores_notes_and_plan_result_stores_what_became_of_them(self):
         path = self.write_plan(self.plan_data())
         lines = "\n".join([
-            "/daily-workflow:morning apply plans/2026-11-26.json",
+            "/daily-workflow:plan-day apply plans/2026-11-26.json",
             json.dumps({"key": "priorities|https://www.notion.so/a", "label": "ignored <label>", "done": True,
                         "note": " set the reminder to 1 Dec "}),
             json.dumps({"key": "agenda|15:00 1:1 Alice|Promotion plan", "label": "Promotion plan", "note": "move to <next> week"}),
@@ -599,7 +599,7 @@ class PlanChecksTest(WorklogTestCase):
         data["meetings"].append({"start": "16:00", "end": "16:30", "title": "Sync"})
         path = self.write_plan(data)
         lines = "\n".join([
-            "/daily-workflow:morning apply plans/2026-11-26.json",
+            "/daily-workflow:plan-day apply plans/2026-11-26.json",
             json.dumps({"key": "priorities|Task C", "label": "Task C", "done": True}),
             json.dumps({"order": "priorities", "keys": ["priorities|Task C", "priorities|gone",
                                                         "priorities|https://www.notion.so/a"]}),
@@ -643,6 +643,178 @@ class PlanChecksTest(WorklogTestCase):
         keys = [k for k, _ in plan.all_items(data)]
         self.assertIn("priorities|https://www.notion.so/a", keys)
         self.assertEqual(len(keys), len(set(keys)))
+
+
+class Plan3Test(WorklogTestCase):
+    run_cli = CliTest.run_cli
+
+    def data(self):
+        card = lambda i, **kw: {"id": f"c{i}", "url": f"https://www.notion.so/c{i}", "title": f"Card {i}",
+                                "category": ["Work"], "estimate": "1 x 🍅", "status": "Next Actions", **kw}
+        return {
+            "date": "2026-12-14", "generated_at": "2026-12-14T18:40:00+01:00",
+            "days": [
+                {"date": "2026-12-15", "meetings": [
+                    {"start": "09:10", "end": "09:30", "title": "Daily"},
+                    {"start": "09:20", "end": "10:30", "title": "Planning"},
+                    {"start": "10:30", "end": "14:30", "title": "Deep Work", "deep_work": True},
+                    {"start": "17:00", "end": "18:30", "title": "Late call"}]},
+                {"date": "2026-12-16", "note": "office day"},
+                {"date": "2026-12-17", "free_minutes": 45},
+            ],
+            "next_day": "2026-12-18",
+            "cards": [
+                card(1, title="PROJ-1 <b>deep</b>", estimate="None", deep=True, priority="P1", reminder="2026-12-16",
+                     due="2026-12-17"),
+                card(2, estimate="2 x 🍅", status="Today", reminder="2026-12-17"),
+                card(3, status="In progress", category=["Home"], pr=True),
+                card(4, estimate="0.5 x 🍅", reminder="2026-12-17T10:00:00+01:00", category=["Work", "Home"]),
+                card(5, reminder="2026-12-10", status="Today candidates", url="javascript:alert(1)"),
+                card(6, highlight="on the train", project="Import"),
+            ],
+            "deep_work": {"note": "A block stands on Tue.", "windows": [
+                {"id": "w1", "date": "2026-12-16", "start": "10:30", "end": "13:00", "recommended": True},
+                {"id": "w2", "date": "2026-12-17", "start": "11:15", "end": "15:00", "note": "after the talk"}]},
+            "missing_sources": [{"source": "Google Calendar", "reason": "not signed in"}],
+        }
+
+    def write(self, data):
+        core.ensure_home()
+        path = plan3.plans_dir() / "2026-12-15.json"
+        path.write_text(json.dumps(data))
+        return path
+
+    def test_free_time_is_the_workday_without_meetings_and_a_deep_work_block_is_free(self):
+        days = self.data()["days"]
+        workday = {"start": "09:00", "end": "17:30"}
+        # 510 min minus Daily and Planning merged (09:10-10:30) and the part of the late call inside the workday.
+        self.assertEqual(plan3.free_minutes(days[0], workday), 510 - 80 - 30)
+        self.assertEqual(plan3.free_minutes(days[1], workday), 510)
+        self.assertEqual(plan3.free_minutes(days[2], workday), 45)
+
+    def test_cards_start_on_the_first_day_on_their_reminder_day_or_in_later(self):
+        data = self.data()
+        days = plan3.day_dates(data)
+        places = [plan3.start_place(c, days) for c in data["cards"]]
+        self.assertEqual(places[0], {"at": "2026-12-16", "zone": "heavy"})   # Reminder on the second day, deep focus
+        self.assertEqual(places[1], {"at": "2026-12-15", "zone": "heavy"})   # Today wins over the Reminder
+        self.assertEqual(places[2], {"at": "2026-12-15", "zone": "light"})   # In progress
+        self.assertEqual(places[3], {"at": "2026-12-17", "zone": "light"})   # Reminder with a time
+        self.assertEqual(places[4], {"at": "later", "zone": "light"})        # Reminder before the plan
+        self.assertEqual(places[5], {"at": "later", "zone": "light"})
+
+    def test_render_board_markup_escapes_and_drops_unsafe_links(self):
+        path = self.write(self.data())
+        out = self.run_cli("render-plan-3-days", "plan-3-days/2026-12-15.json")
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertTrue(out.stdout.startswith("open ") and out.stdout.strip().endswith("plan-3-days/2026-12-15.html"))
+        page = path.with_suffix(".html").read_text()
+        self.assertIn('<plan3-board file="plan-3-days/2026-12-15.json" date="2026-12-14" '
+                      'generated-at="2026-12-14T18:40:00+01:00" next-day="2026-12-18" next-day-label="Fri 18 Dec">', page)
+        self.assertIn('<plan3-day date="2026-12-15" name="Tue" label="15 Dec" free="13" free-text="6 h 40 free">'
+                      'Daily 9:10–9:30 · Planning 9:20–10:30 · Deep Work 10:30–14:30 · Late call 17:00–18:30</plan3-day>', page)
+        self.assertIn('<plan3-day date="2026-12-16" name="Wed" label="16 Dec" free="17" free-text="8 h 30 free">office day', page)
+        self.assertIn('<plan3-day date="2026-12-17" name="Thu" label="17 Dec" free="1" free-text="0 h 45 free">', page)
+        # A deep focus card without an estimate counts as one Deep Work block (120 min in the example config).
+        self.assertIn('<plan3-card card-id="c1" href="https://www.notion.so/c1" est="4" assumed category="Work" priority="P1" '
+                      'deep due="2026-12-17" due-label="17 Dec" at="2026-12-16" zone="heavy">PROJ-1 &lt;b&gt;deep&lt;/b&gt;', page)
+        self.assertIn('card-id="c2" href="https://www.notion.so/c2" est="2" category="Work" status="Today" '
+                      'at="2026-12-15" zone="heavy"', page)
+        self.assertIn('card-id="c3" href="https://www.notion.so/c3" est="1" category="Home" status="In progress" pr '
+                      'at="2026-12-15" zone="light"', page)
+        self.assertIn('card-id="c4" href="https://www.notion.so/c4" est="0.5" category="Work+Home" at="2026-12-17"', page)
+        self.assertIn('<plan3-card card-id="c5" est="1" category="Work" status="Today candidates" at="later" zone="light">', page)
+        self.assertIn('project="Import" highlight="on the train" at="later"', page)
+        self.assertNotIn("javascript:", page)
+        self.assertIn('<plan3-window window-id="w1" label="Wed 16 Dec 10:30–13:00" chosen></plan3-window>', page)
+        self.assertIn('<plan3-window window-id="w2" label="Thu 17 Dec 11:15–15:00">after the talk</plan3-window>', page)
+        self.assertIn("<plan3-deep-note>A block stands on Tue.</plan3-deep-note>", page)
+        self.assertIn('<plan3-missing source="Google Calendar">not signed in</plan3-missing>', page)
+        for name in plan3.ASSETS:
+            self.assertEqual((path.parent / "assets" / name).read_bytes(), (plan.ASSETS_DIR / name).read_bytes())
+        # The day plans are not touched: a 3-day plan lives in its own folder.
+        self.assertEqual(list(core.plans_dir().glob("*")), [])
+
+    def test_render_needs_days(self):
+        self.write({"date": "2026-12-14", "cards": []})
+        out = self.run_cli("render-plan-3-days", "plan-3-days/2026-12-15.json")
+        self.assertEqual(out.returncode, 1)
+        self.assertIn("needs `days`", out.stderr)
+
+    def apply(self, *lines):
+        text = "\n".join(["/daily-workflow:plan-3-days apply plan-3-days/2026-12-15.json"] + [json.dumps(x) for x in lines])
+        out = self.run_cli("plan-3-days-apply", "plan-3-days/2026-12-15.json", stdin=text)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        return json.loads(out.stdout)
+
+    def test_apply_returns_only_the_status_and_reminder_that_differ(self):
+        path = self.write(self.data())
+        result = self.apply(
+            {"id": "c1", "title": "x", "at": "2026-12-15", "zone": "heavy"},   # first day: Today and a Reminder
+            {"id": "c2", "title": "x", "at": "2026-12-16", "zone": "light"},   # Today, planned later: Next Actions
+            {"id": "c3", "title": "x", "at": "2026-12-15", "zone": "light"},   # In progress keeps its Status
+            {"id": "c4", "title": "x", "at": "2026-12-17", "zone": "light"},   # already there: nothing
+            {"id": "c5", "title": "x", "at": "later"},                         # Later: no Reminder, Next Actions
+            {"id": "c6", "title": "x", "at": "done"},
+            {"id": "gone", "title": "x", "at": "later"},
+            {"id": "c4", "title": "x", "at": "2099-01-01", "zone": "light"},   # not a day of the plan
+            {"later": "clear"}, {"deep_work": ["w2", "nope"]}, {"note": " keep Thursday free "},
+        )
+        self.assertEqual(result["changes"], [
+            {"id": "c1", "title": "PROJ-1 <b>deep</b>", "url": "https://www.notion.so/c1", "status": "Today",
+             "reminder": "2026-12-15"},
+            {"id": "c2", "title": "Card 2", "url": "https://www.notion.so/c2", "status": "Next Actions", "reminder": "2026-12-16"},
+            {"id": "c3", "title": "Card 3", "url": "https://www.notion.so/c3", "reminder": "2026-12-15"},
+            {"id": "c5", "title": "Card 5", "url": "", "status": "Next Actions", "reminder": ""},
+            {"id": "c6", "title": "Card 6", "url": "https://www.notion.so/c6", "status": "Done"},
+        ])
+        self.assertEqual(result["unchanged"], 1)
+        self.assertEqual(result["unknown"], ["gone", "c4"])
+        self.assertEqual(result["days"], [{"date": "2026-12-15", "heavy": 1, "light": 1},
+                                          {"date": "2026-12-16", "heavy": 0, "light": 1},
+                                          {"date": "2026-12-17", "heavy": 0, "light": 1}])
+        self.assertEqual((result["later"], result["done"], result["later_rule"]), (1, 1, "clear"))
+        self.assertEqual(result["deep_work"], [{"id": "w2", "date": "2026-12-17", "start": "11:15", "end": "15:00", "cards": [
+            {"title": "PROJ-1 <b>deep</b>", "url": "https://www.notion.so/c1", "day": "2026-12-15"}]}])
+        self.assertEqual(result["note"], "keep Thursday free")
+        self.assertTrue(result["open"].endswith("plan-3-days/2026-12-15.html"))
+        data = json.loads(path.read_text())
+        self.assertEqual(data["placed"]["c2"], {"at": "2026-12-16", "zone": "light"})
+        self.assertEqual(data["cards"][0]["status"], "Today")
+        self.assertEqual(data["deep_work"]["chosen"], ["w2"])
+        page = path.with_suffix(".html").read_text()
+        self.assertIn('later="clear" applied-at=', page)
+        self.assertIn('note="keep Thursday free"', page)
+        self.assertIn('card-id="c2" href="https://www.notion.so/c2" est="2" category="Work" at="2026-12-16" zone="light"', page)
+        self.assertIn('<plan3-window window-id="w1" label="Wed 16 Dec 10:30–13:00"></plan3-window>', page)
+        self.assertIn('<plan3-window window-id="w2" label="Thu 17 Dec 11:15–15:00" chosen>', page)
+        # The same prompt again changes nothing, and the note is not carried out twice.
+        again = self.apply({"id": "c1", "title": "x", "at": "2026-12-15", "zone": "heavy"}, {"note": "keep Thursday free"})
+        self.assertEqual((again["changes"], again["unchanged"], again["note"], again["deep_work"]), ([], 6, "", []))
+        # A card moved back gets its old values again.
+        back = self.apply({"id": "c2", "title": "x", "at": "2026-12-15", "zone": "heavy"})
+        self.assertEqual(back["changes"], [{"id": "c2", "title": "Card 2", "url": "https://www.notion.so/c2", "status": "Today",
+                                            "reminder": "2026-12-15"}])
+
+    def test_later_rules_and_in_progress_cards_left_in_later(self):
+        self.write(self.data())
+        lines = [{"id": f"c{i}", "title": "x", "at": "later"} for i in range(1, 7)]
+        result = self.apply(*lines, {"later": "next_day"})
+        self.assertEqual(result["later_rule"], "next_day")
+        changed = {c["id"]: c for c in result["changes"]}
+        self.assertEqual(sorted(changed), ["c1", "c2", "c4", "c5", "c6"])   # the In progress card keeps what it has
+        self.assertEqual(changed["c2"], {"id": "c2", "title": "Card 2", "url": "https://www.notion.so/c2",
+                                         "status": "Next Actions", "reminder": "2026-12-18"})
+        self.assertEqual(changed["c6"]["reminder"], "2026-12-18")
+        self.assertNotIn("status", changed["c6"])
+        data = self.data()
+        data.pop("next_day")
+        self.write(data)
+        result = self.apply(*lines, {"later": "next_day"})   # no next day in the plan: the default rule
+        self.assertEqual(result["later_rule"], "clear")
+        self.write(self.data())
+        result = self.apply(*lines, {"later": "keep"})
+        self.assertEqual(result["changes"], [])
 
 
 class GithubEstimateTest(unittest.TestCase):
@@ -1181,7 +1353,8 @@ class KnowledgeTest(WorklogTestCase):
 
 
 class PageLogicTest(unittest.TestCase):
-    """Runs the node tests of the page logic (assets/inbox-logic.js, assets/plan.js); skipped without node."""
+    """Runs the node tests of the page logic (assets/inbox-logic.js, assets/plan.js, assets/plan3-logic.js); skipped
+    without node."""
 
     def run_node(self, name):
         node = shutil.which("node")
@@ -1196,6 +1369,9 @@ class PageLogicTest(unittest.TestCase):
 
     def test_plan_logic(self):
         self.run_node("plan_logic.test.js")
+
+    def test_plan3_logic(self):
+        self.run_node("plan3_logic.test.js")
 
 
 if __name__ == "__main__":

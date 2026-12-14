@@ -69,6 +69,19 @@ To-dos (4):
 
 The PR URL is the key. A PR is captured once; its card carries the state at capture time.
 
+## Jira sprint
+
+Atlassian connector, `searchJiraIssuesUsingJql`:
+
+- `assignee = currentUser() AND sprint in openSprints() AND statusCategory != Done ORDER BY priority DESC, updated DESC`
+- Keep every ticket of a project in `[worklog].jira_project_keys`: all of them, not only the first or the ones in
+  progress. With an empty list keep every ticket.
+- The ticket URL `<[jira].base_url>/browse/<KEY>` is the key. A ticket that already has a card (any Status) is
+  dropped by the duplicate check, so a ticket reaches the Inbox once: several at the start of a sprint, then one
+  at a time.
+- Capture reads Jira only: it never comments on a ticket, moves or assigns it.
+- If the connector fails, the source goes to `missing_sources` and capture continues.
+
 ## Gmail
 
 - `in:inbox category:primary -label:notion`, no time window: read mail that is still in the inbox counts too. For
@@ -92,18 +105,22 @@ The PR URL is the key. A PR is captured once; its card carries the state at capt
 
 ## Card
 
-One card per thread, PR or email.
+One card per thread, PR, email or sprint ticket.
 
 - Name: an action in English, verb first, with the person and the subject: "Reply to Alice about the API contract",
-  "Review org/shop#412 batch processing", "Fix failing CI on Retry policy PR".
+  "Review org/shop#412 batch processing", "Fix failing CI on Retry policy PR". A sprint ticket is named by its key
+  and summary: "PROJ-1234 Cursor pagination for the orders API".
 - The processing proposes its own action title later (`processing.md`), so a capture title only has to be
   recognisable.
 - Status `Inbox`, Category `Work`, URL = the source URL. No Estimate, tags, dates or project: that is processing.
 - Body, plain paragraphs:
   - source line: `Slack DM from Alice, 2026-11-23 10:42` / `#team-proj, thread by Bob` / `Slack to-do: #team-proj,
     message by Bob, 2026-11-20` / `PR org/shop#412 by alice, waiting 26 h, 7 files (+120/−30)` (PRs always end with
-    the size from `size`) / `Email from Carol <carol@…>, 2026-11-23 09:10`
-  - a short verbatim quote (one or two sentences) of the ask; for a to-do that asks nothing, of what it says
+    the size from `size`) / `Email from Carol <carol@…>, 2026-11-23 09:10` / `Jira PROJ-1234, In Progress, sprint
+    "Sprint 42" 2026-11-16 – 2026-11-27` (the status, the sprint and its dates; the ticket's own start and due
+    dates when it has them)
+  - a short verbatim quote (one or two sentences) of the ask; for a to-do that asks nothing, of what it says; for
+    a sprint ticket the first sentence of its description, if any
   - for a to-do in a DM or group DM instead of the quote: the messages (below)
   - the link again, and for a to-do the links from the message
 - Messages of a DM to-do: Slack deletes DMs and group DMs after a few months, and then the link leads nowhere. A

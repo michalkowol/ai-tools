@@ -16,7 +16,7 @@ From the top:
 
 - **Intent:** what the change is meant to do, whether the diff does it, what goes beyond it and what is missing. Sources: the PR title, description and linked issues, the ticket (when the session has a ticket tool), a spec in the repo, and in local mode your request in the session. A source that could not be read is listed as not read.
 - **Risk map:** every file with its level and the reason.
-- **Evidence:** the CI checks of the PR, the changed behaviours with the tests that check them, behaviour changes without a test, and weak tests (tautological, or checking the implementation). The agent runs nothing.
+- **Evidence:** the CI checks of the PR, the changed behaviours with the tests that check them and the files they are in, behaviour changes without a test, and weak tests (tautological, or checking the implementation). A test links to its line in the diff, a file to its diff. The agent runs nothing.
 - **Design:** how the change works, and 2 or 3 questions with hidden answers to check your own understanding. They block nothing.
 - **The diff, in three levels:** side by side or unified, coloured by line and by changed words, with syntax colours from highlight.js (loaded from jsDelivr, pinned with SRI).
 - **Review record:** what you read line by line, what you skimmed, what you accepted on evidence. It stays on the page and in the prompt; nothing of it goes to the PR.

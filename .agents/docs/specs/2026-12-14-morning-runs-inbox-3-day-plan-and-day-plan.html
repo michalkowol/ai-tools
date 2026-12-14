@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="html-spec" content="1">
+  <title>daily-workflow: Morning runs the Inbox, the 3-day plan and the day plan in order</title>
+  <link rel="stylesheet" href="assets/style.css">
+  <script defer src="assets/global-components.js"></script>
+  <script defer src="assets/local-components.js"></script>
+</head>
+<body>
+<main>
+
+  <spec-header date="2026-12-14" status="implemented">
+    <h1>daily-workflow: Morning runs the Inbox, the 3-day plan and the day plan in order</h1>
+    <p><code>/daily-workflow:morning</code> becomes the one command for the morning. Today's <code>morning</code> skill (the day plan) gets a new name, and the 3-day plan enters the plugin as a new skill.</p>
+  </spec-header>
+
+  <section id="context">
+    <h2>Context</h2>
+    <p>Three things follow each other in the morning: emptying the Inbox, spreading the cards over the next three days and the plan for today. Today these are three separate commands, and one of them (the 3-day plan) is a skill in another repo. The user wants one command, <code>/daily-workflow:morning</code>, that runs them in order.</p>
+    <ul>
+      <li>Today's <code>morning</code> skill (the day plan) gets another name, and the name <code>morning</code> moves to the skill that ties everything together.</li>
+      <li>The 3-day plan enters the plugin from the skill in <code>plan-3-days.zip</code>.</li>
+      <li>The order is fixed: Inbox, 3-day plan, day plan. Each next step reads from Notion what the previous one set.</li>
+      <li>Each skill also works on its own, as today.</li>
+      <li>One person uses the plugin: no migration and no aliases for the old commands.</li>
+      <li>The repo is public: the skill from the zip enters without data from the other repo (database ID, project keys, names). Their place is <code>~/.ai/worklog/config.toml</code>, and examples use neutral names.</li>
+    </ul>
+  </section>
+
+  <section id="facts">
+    <h2>Facts</h2>
+
+    <h3>The plugin today</h3>
+    <ul>
+      <li>The plugin has three skills: <code>morning</code> (the day plan; modes: no argument, <code>update</code>, <code>home</code>, <code>apply &lt;file&gt;</code>), <code>inbox</code> (capture and processing, <code>process</code>, <code>apply &lt;file&gt;</code>, <code>knowledge</code>) and <code>worklog</code>. <cite><code>plugins/daily-workflow/skills/*/SKILL.md</code></cite></li>
+      <li><code>morning</code> has three reference files: <code>sources.md</code>, <code>gtd-rules.md</code>, <code>plan-schema.md</code>. <code>inbox</code> reads <code>../morning/references/gtd-rules.md</code>. <cite><code>skills/inbox/SKILL.md:19</code></cite></li>
+      <li>The prompt from the day plan page is <code>/daily-workflow:morning apply &lt;file&gt;</code>; tests check it. The prompt from the Inbox page is <code>/daily-workflow:inbox apply &lt;file&gt;</code>. <cite><code>scripts/wl/assets/plan.js:148</code>, <code>tests/plan_logic.test.js:47</code>, <code>tests/test_worklog.py</code> (6 places), <code>scripts/wl/assets/inbox-logic.js:138</code></cite></li>
+      <li>"morning" as the skill name is also in the plugin README (8), <code>plugin.json</code> (description and keyword), <code>config.example.toml</code> (2), <code>marketplace.json</code>, the main README, <code>skills/inbox/SKILL.md</code>, <code>processing.md</code> and one docstring. The <code>stage: "morning"</code> field of the plan JSON is the stage before the daily, not the skill name. <cite><code>grep -rci morning</code>, 2026-12-14; <code>scripts/wl/plan.py:219</code></cite></li>
+      <li><code>render-plan</code> renders every <code>plans/*.json</code> again and copies <code>plan.js</code>, so old pages get the new prompt at the next render. A 3-day plan file placed in <code>plans/</code> would be rendered as a day plan. <cite><code>scripts/wl/plan.py:519-531</code></cite></li>
+      <li>The day plan page already has dragging of cards between columns (the Board view). <cite><code>scripts/wl/assets/plan.js</code>; spec <code>2026-12-08-plan-page-kanban-board</code></cite></li>
+      <li>The environment has a skill <code>anthropic-skills:morning</code>. Earlier decision: the name <code>morning</code>, always with the <code>daily-workflow:</code> prefix, no general phrases in the description. <cite>spec <code>2026-11-27-rename-briefing-to-morning</code>, D4</cite></li>
+      <li>No skill in the repo runs another skill today; <code>inbox</code> only reads the other skill's reference file by a relative path. <cite><code>grep</code> over <code>plugins/*/skills</code>, 2026-12-14</cite></li>
+    </ul>
+
+    <h3>The skill from the zip</h3>
+    <ul>
+      <li>The zip holds <code>SKILL.md</code> and <code>template.html</code>: the 3-day plan as an html-spec with one round. The page has a board <code>&lt;local-estimate-board&gt;</code> with cards <code>&lt;local-card&gt;</code>: a backlog, three days with heavy / light zones, capacity colours, filters, a "Done / outdated" bucket, a question about the backlog cards and a question about Deep Work. <cite><code>plan-3-days.zip</code></cite></li>
+      <li><code>template.html</code> from the zip uses the board tags and their attributes (<code>days</code>, <code>capacity</code>, <code>buckets</code>, <code>catalog</code>, <code>filters</code>; on a card <code>p1</code>, <code>preset</code>, <code>highlight</code>, <code>est</code>, <code>meta</code>, <code>href</code>), but does not define them: it loads <code>assets/local-components.js</code>. That file is in the <code>notion</code> folder, added to the session later; the skill and the template in that folder are identical to the zip. The <code>local-components.js</code> of this repo has 8 lines and no component. <cite>zip, <code>template.html</code>; <code>diff</code> of the zip with <code>notion/.claude/skills/plan-3-days</code>, 2026-12-14; <code>.agents/docs/specs/assets/local-components.js</code></cite></li>
+      <li>The board component has 426 lines and two elements: <code>local-estimate-board</code> and <code>local-card</code>. In days mode it draws each day as a box with two zones side by side and computes the capacity rule: orange at one light card over the limit, red at two or at a heavy card over the maximum. It has a backlog with filters (text, category, priority, PR, weight), buckets under the days, a preset applied once per browser, P1 and ★ marks, a link to Notion, and clicking a card and then a zone as a replacement for dragging. The labels are in Polish, written into the code. <cite><code>notion/.agents/docs/specs/assets/local-components.js</code> (untracked folder with real data; not copied into the repo)</cite></li>
+      <li>The component is tied to html-spec: each card has a hidden <code>&lt;spec-question&gt;</code> with an option for every zone, its place on the board is the answer to that question saved in the html-spec localStorage, and <code>&lt;spec-prompt&gt;</code> builds the prompt. It has no time bar, no Work / Home split and no deadline marks. <cite><code>local-components.js</code>: <code>connectedCallback</code> (hidden questions), <code>_move</code>, <code>_refresh</code></cite></li>
+      <li>The skill refers to the "Reminder horizon" rule from the other repo's <code>AGENTS.md</code>: only the cards of the current plan have a Reminder; Next Actions cards with a priority get no Reminder beyond the plan, because priority decides about entering the next plan; the Reminder stays on ♻️ Recurring, Calendar, Waiting for and In progress cards, and hard deadlines go to Due Date. The plugin's <code>gtd-rules.md</code> does not have this rule. <cite><code>notion/AGENTS.md</code>, Planning rules; <code>grep</code> in <code>skills/morning/references/gtd-rules.md</code>, 2026-12-14</cite></li>
+      <li>Day capacity: 2 heavy + 3 light, 1 + 5 or 0 + 7. Heavy is ≥ 2 🍅 or deep focus, light is ≤ 1 🍅. The day colour is information only: an overloaded day is accepted without questions and without a second round. <cite>zip, <code>SKILL.md</code>, Capacity</cite></li>
+      <li>The board gets the not-Done cards with a Reminder or Due Date up to today + 6 days, or with Status Today / Today candidates / In progress. ♻️ Recurring, Agenda, Waiting for and Calendar stay off the board. <cite>zip, <code>SKILL.md</code>, section 1</cite></li>
+      <li>At the start only Today / In progress cards stand on the first day, the rest is in the backlog. <cite>zip, <code>SKILL.md</code>, section 2 (<code>preset</code>)</cite></li>
+      <li>A filled plan page from real use (an example added in the session) shows the board input: one <code>&lt;local-card&gt;</code> per card with its own <code>qid</code>, so the choice for each card goes into the prompt as the answer to a hidden question; the day note lists meetings, the existing Deep Work block and hard deadlines. The page does not define the board, it loads <code>assets/local-components.js</code>. <cite>example plan page, untracked, with real data; not copied into the repo</cite></li>
+      <li>In this example every card has <code>preset</code> on the day of its Reminder (all three days), although <code>SKILL.md</code> from the zip describes <code>preset</code> only for Today / In progress cards. There is no Deep Work question, because a block with the marker already existed. The plan starts on the next working day, because the workday had ended. <cite>example plan page, Facts section and <code>preset</code> attributes</cite></li>
+      <li>A mockup of six board layouts (A Columns, B Zones, C Time, D List, E Slots, F Zones + time) and eight extras switched on separately in layout F, on made-up cards, with as many cards per day as the example. <cite><code>~/.ai/worklog/mockups/plan-3-days-2026-12-14.html</code>, outside the repo</cite></li>
+      <li>Patterns from other tools that the extras build on: a counter of planned time above the day list and rolling over of unfinished tasks (Sunsama); a limit in the column header as a "count / limit" counter, red when exceeded and advisory only (WIP limits in kanban boards); a limit line and a red part above it in workload views; a mark for every day a task was postponed (Amazing Marvin); planning as much as was finished lately ("yesterday's weather" from XP); a separate work date and hard deadline (Todoist, Things). <cite>web search, 2026-12-14: help.sunsama.com, experienceleague.adobe.com (Workfront), confluence.atlassian.com (capacity view), help.amazingmarvin.com, martinfowler.com/bliki/YesterdaysWeather.html, todoist.com/help</cite></li>
+      <li>The pasted prompt with the answers is consent and is applied in the same turn: the first day gets Status Today and a Reminder, the second and third Next Actions and a Reminder, the bucket Status Done, the backlog according to the answer (by default no Reminder), and Deep Work blocks with the marker are created in the calendar. <cite>zip, <code>SKILL.md</code>, sections 3-4</cite></li>
+      <li>The skill hardcodes things from the other repo: the Notion database ID, the Jira project key as the definition of deep focus, references to that repo's <code>AGENTS.md</code>, spec file names and the Polish language of the page. In the plugin their counterparts are in the config: <code>[notion].data_source</code>, <code>[worklog].jira_project_keys</code>, <code>[deep_work]</code>. <cite>zip, <code>SKILL.md</code>; <code>config.example.toml</code></cite></li>
+      <li>Before handing over the page the skill checks it in a browser (Playwright). The plugin's pages are built by a renderer with tests and have no such step. <cite>zip, <code>SKILL.md</code>, section 2; <code>tests/</code></cite></li>
+    </ul>
+
+    <h3>The order and the places where the skills disagree</h3>
+    <ul>
+      <li>Two of the three steps end with a page the user works on and a prompt pasted back: the Inbox page and the board. Every <code>apply</code> ends the turn with a summary. <cite><code>skills/inbox/SKILL.md</code>, Apply; zip, <code>SKILL.md</code>, section 3</cite></li>
+      <li>The day plan picks the tasks itself: max 4 (1 deep focus, 1 heavy, 2 light), and max 3 on days without a sprint ticket. It saves the pick as a Reminder, the Status stays Next Actions. <cite><code>skills/morning/references/gtd-rules.md:48-55</code></cite></li>
+      <li>The day plan proposes, with consent, two changes in Notion: the Reminders of today's tasks and cards for sprint tickets without a card. Jira is a source of the day plan only. <cite><code>gtd-rules.md:55</code>, <code>gtd-rules.md:71</code>; <code>sources.md:42</code></cite></li>
+      <li>Today's rule for such a card covers one ticket, the one in the deep focus slot: Category Work, the ticket URL, Estimate None, Reminder on the first day of the slot, Due Date on the last. <cite><code>gtd-rules.md:55</code></cite></li>
+      <li>Deep Work in the day plan: the skill picks a window; when there is a daily today, the block is only proposed and <code>update</code> creates it. Before creating it, the skill looks for today's event with the marker and moves it. <cite><code>skills/morning/SKILL.md:46</code>, Calendar block</cite></li>
+      <li>Today only the day plan reads the Jira sprint: tickets assigned to the user, from open sprints, not Done, ordered by priority and last change. Inbox capture has three sources (Slack, GitHub, Gmail) and skips candidates whose URL already has a card in Notion. <cite><code>skills/morning/references/sources.md:42-48</code>; <code>skills/inbox/references/capture.md</code>; <code>skills/inbox/SKILL.md</code>, Capture, step 4</cite></li>
+      <li>The day plan takes its candidates from the Top and Overdue views (Reminder ≤ today), so after the board it sees what the board set. <cite><code>gtd-rules.md:41-46</code></cite></li>
+    </ul>
+  </section>
+
+  <section id="out-of-scope">
+    <h2>Out of scope</h2>
+    <ul>
+      <li>Migration and aliases: the old command name of the day plan stops working, old prompts are fixed by hand.</li>
+      <li>Inbox capture and processing, except the new source from <a href="#D7">D7</a> and <a href="#D14">D14</a>.</li>
+      <li>Resuming the chain after compaction or in another session (<a href="#D3">D3</a>).</li>
+      <li>The <code>update</code>, <code>home</code> and <code>apply</code> modes of the day plan, except the command name and what follows from the decisions.</li>
+      <li>Day capacity in the zones (2 + 3, 1 + 5, 0 + 7) and its colours: they come from the zip unchanged. The time bar and the Home counter from <a href="#D9">D9</a> and <a href="#D10">D10</a> are extra signals.</li>
+      <li>Board extras that were not chosen in <a href="#D10">D10</a>: drop preview, changes and undo, day timeline, keys, postponed count, usual pace.</li>
+      <li>The path <code>~/.ai/worklog/plans/</code> and the <code>stage</code> field of the day plan.</li>
+      <li>Work Logger (hooks), the <code>worklog</code> skill and the knowledge base.</li>
+      <li>Existing specs and their titles in <code>INDEX.md</code>.</li>
+      <li>The skill and the board component in the other repo: they stay as they are (<a href="#D12">D12</a>).</li>
+    </ul>
+  </section>
+
+  <section id="decisions">
+    <h2>Decision log</h2>
+
+    <spec-decision did="D1" round="1" from="Q1" topic="Names">
+      <p class="q">How to name the two skills: the day plan (today's <code>morning</code>) and the 3-day plan?</p>
+      <spec-option value="A" label="plan-day and plan-3-days" recommended chosen>The names share a beginning, and <code>plan-3-days</code> is the name from the zip.</spec-option>
+      <spec-option value="B" label="day and three-days">Shortest to type: <code>/daily-workflow:day update</code>.</spec-option>
+      <spec-option value="C" label="today and plan-3-days">The day plan named after what it is about. The names do not form a pair.</spec-option>
+      <spec-option value="D" label="day-plan and three-day-plan">Nouns, as in the plugin's texts ("the day plan").</spec-option>
+      <p class="why">Recommendation accepted: <code>/daily-workflow:plan-day</code> and <code>/daily-workflow:plan-3-days</code>. The <code>update</code>, <code>home</code> and <code>apply</code> modes stay with the day plan, and <code>morning</code> has no modes.</p>
+    </spec-decision>
+
+    <spec-decision did="D2" round="1" from="Q2" topic="3-day plan" outcome="dropped">
+      <p class="q">What is the 3-day plan page in the plugin?</p>
+      <spec-option value="A" label="A worklog page, like the Inbox and the day plan" recommended>JSON and HTML in <code>~/.ai/worklog</code>, the board in the plugin's assets, an <code>apply</code> prompt with one line per card. Works from any repo and without html-spec, and the JSON in the Worklog repo is the history of the plans. I write the board from scratch from the zip's description; if you attach <code>local-components.js</code> from the other repo, I move it over.</spec-option>
+      <spec-option value="B" label="Stays an html-spec, as in the zip">Least work, but <code>morning</code> then works only in a repo that has html-spec and this board, and the plan lands there as a spec.</spec-option>
+      <spec-option value="other" label="Other" chosen></spec-option>
+      <p class="note">but there is template.html?</p>
+      <p class="why">The note is a question, not a choice. <code>template.html</code> from the zip is a page template that only uses the board tags; their code is in the other repo's <code>local-components.js</code>. The question returns with this explanation as Q10 (<a href="#D11">D11</a>).</p>
+    </spec-decision>
+
+    <spec-decision did="D3" round="1" from="Q4" topic="Morning">
+      <p class="q">How does <code>morning</code> know that it should go on after the prompt from the page is pasted?</p>
+      <spec-option value="A" label="The prompt copied from the page says it" recommended>A page made by <code>morning</code> has the next step in its JSON, the prompt gets one more line, and <code>apply</code> starts that step after its summary. Works after compaction and in another session; a page made outside <code>morning</code> starts nothing.</spec-option>
+      <spec-option value="B" label="A state file in the Worklog"><code>morning</code> saves the day and the step in <code>~/.ai/worklog/state/</code>, and every <code>apply</code> of the Inbox and of the 3-day plan reads it. The pages stay unchanged, but an <code>apply</code> of an older page on the same day also pulls the chain.</spec-option>
+      <spec-option value="C" label="Session memory only" chosen>The <code>morning</code> skill tells the session to go on after every <code>apply</code>. Nothing to build, but it is lost after compaction and when the prompt is pasted in another session.</spec-option>
+      <p class="why">The simplest version chosen: nothing to build in the pages or in state. The <code>morning</code> skill tells the session to start the next step after every <code>apply</code>. After compaction or in another session the chain does not resume, and the next step is run by hand with its own command.</p>
+    </spec-decision>
+
+    <spec-decision did="D4" round="1" from="Q5" topic="Morning">
+      <p class="q">Which steps run every morning?</p>
+      <spec-option value="A" label="Always all three" recommended chosen>A step with nothing to show (an empty Inbox after capture, no cards for the board) is skipped without a page and the chain goes on.</spec-option>
+      <spec-option value="B" label="The 3-day plan only when today has no plan yet">On the second and third day of the previous plan <code>morning</code> goes from the Inbox straight to the day plan. Less clicking, but new cards from the Inbox wait for the next planning.</spec-option>
+      <spec-option value="C" label="morning asks at the start">One question with the three steps ticked; you untick what to skip.</spec-option>
+      <p class="why">Recommendation accepted: a fixed order every morning, and an empty step does not stop the chain.</p>
+    </spec-decision>
+
+    <spec-decision did="D5" round="1" from="Q6" topic="3-day plan">
+      <p class="q">Where do the cards stand on the board at the start?</p>
+      <spec-option value="A" label="On the day of their Reminder" recommended chosen>A card with a Reminder on one of the three days starts on that day (zone by estimate), Today / In progress cards on the first day, the rest in the backlog. Yesterday's plan is the starting point, you move only what changed.</spec-option>
+      <spec-option value="B" label="As in the zip: only Today / In progress on the first day">The rest starts in the backlog, so every morning you lay the cards out again.</spec-option>
+      <p class="why">Recommendation accepted: with daily planning, yesterday's layout is the starting point. This changes the zip's rule, where only Today / In progress cards were laid out at the start.</p>
+    </spec-decision>
+
+    <spec-decision did="D6" round="1" from="Q7" topic="Day plan">
+      <p class="q">Who picks today's tasks once the board has laid out the cards?</p>
+      <spec-option value="A" label="The board" recommended chosen>The day plan takes as today's tasks exactly the cards with Status Today / In progress or with a Reminder on today; it adds nothing, drops nothing and proposes no Reminders. The limit of 4 tasks leaves <code>gtd-rules.md</code>, the board capacity replaces it. The day plan adds the rest: review, Needs attention, meetings, the day timeline, the daily update.</spec-option>
+      <spec-option value="B" label="The day plan picks once more">From the first day's cards it takes at most 4 by the current limits and shows the others separately. Two rules for the same day.</spec-option>
+      <spec-option value="C" label="The board, and the day plan warns">Like A, plus one line in the plan when the day exceeds the old limit of 4 tasks.</spec-option>
+      <p class="why">Recommendation accepted: one rule per day. The day plan does not pick tasks and proposes no Reminders; the board capacity replaces the limit of 4 tasks from <code>gtd-rules.md</code>.</p>
+    </spec-decision>
+
+    <spec-decision did="D7" round="1" from="Q8" topic="Day plan">
+      <p class="q">When is the Notion card created for a sprint ticket that has none?</p>
+      <spec-option value="A" label="Before the board, without asking" recommended>The 3-day plan step reads the sprint from Jira and creates the missing cards the way capture creates Inbox cards: only new cards, no changes to existing ones. The ticket is on the board as a deep focus card.</spec-option>
+      <spec-option value="B" label="In Inbox capture" chosen>A sprint ticket without a card becomes an Inbox entry, goes through the Inbox page and then through the board. One place where cards are created, but one more entry to click.</spec-option>
+      <spec-option value="C" label="As today: in the day plan, with consent">The consent rules stay unchanged; the ticket gets onto the board only the next morning.</spec-option>
+      <p class="why">Cards are created in one place: Inbox capture gets a new source, the Jira sprint. The ticket goes through the Inbox page and is on the board the same morning. The day plan no longer proposes cards for tickets.</p>
+    </spec-decision>
+
+    <spec-decision did="D8" round="1" from="Q9" topic="Deep Work">
+      <p class="q">Who sets the Deep Work block?</p>
+      <spec-option value="A" label="The board plans, the day plan guards today's" recommended chosen>The board asks about the windows for the three days and creates the blocks. When today already has a block with the marker, the day plan shows it as planned and picks no other window; <code>update</code> after the daily may move it. When today has no block, the day plan works as now.</spec-option>
+      <spec-option value="B" label="Only the day plan">The Deep Work question leaves the board, the block is created every day as now.</spec-option>
+      <spec-option value="C" label="Only the board">The day plan and <code>update</code> neither create nor move the block, they only show it.</spec-option>
+      <p class="why">Recommendation accepted: one block per day, planned on the board. The day plan does not create a second one and picks no other window.</p>
+    </spec-decision>
+
+    <spec-decision did="D9" round="2" from="Q12" topic="3-day plan">
+      <p class="q">Which board layout?</p>
+      <spec-option value="F" label="Zones + time" recommended chosen>Layout B with the time bar from C above every day: the zones count cards (2 + 3, 1 + 5, 0 + 7), and the bar compares the planned 🍅 with the free time between meetings. Two signals at once, so the day header is taller.</spec-option>
+      <spec-option value="A" label="Columns">Three day columns. You drop a card on a day, and heavy / light follows from the estimate. Three drop targets, so dragging is fastest; you cannot mark a small card as heavy.</spec-option>
+      <spec-option value="B" label="Zones">Like today's board: each day has a heavy zone and a light zone, and you pick the zone when dropping. Six drop targets.</spec-option>
+      <spec-option value="C" label="Time">Days as lanes. A card is as wide as its estimate, and the bar compares the planned 🍅 with the free time between meetings and gives the day its colour. Changes the capacity rule from card count to time.</spec-option>
+      <spec-option value="D" label="List">No dragging: a row per card, buttons or keys set the day. Fastest with many cards, but the days do not stand side by side.</spec-option>
+      <spec-option value="E" label="Slots">Capacity drawn as empty slots: 2 heavy and up to 7 light, the excess goes to "Over capacity". The limit is visible before the drop, but the layout takes the most space.</spec-option>
+      <p class="note">I like B, but a counter above the day like in C would be nice</p>
+      <p class="why">Layout F from the mockup chosen: the zones from B and the time bar from C above every day. Option F came from this note and was shown in the mockup before the extras were chosen. It assumes a board written in the plugin (<a href="#D12">D12</a>).</p>
+    </spec-decision>
+
+    <spec-decision did="D10" round="2" from="Q13" topic="3-day plan">
+      <p class="q">Which extras for the board?</p>
+      <spec-option value="A" label="Work / Home" recommended chosen>The bar counts only Work cards against work time, and Home cards have a separate counter with a limit of 2 light a day.</spec-option>
+      <spec-option value="B" label="Deadlines" recommended chosen>A card planned after its Due Date gets a red mark, and so does a card with a near deadline left in Later. The day header says how many cards are due that day.</spec-option>
+      <spec-option value="C" label="Drop preview" recommended>While dragging, the bars of the other days show how many 🍅 there will be after the drop.</spec-option>
+      <spec-option value="D" label="Changes and undo" recommended>A moved card has a "was Tue" mark, a list of changes is under the board, and Ctrl+Z undoes a move. It shows what the prompt will change in Notion.</spec-option>
+      <spec-option value="E" label="Day timeline">A 9:00–17:30 bar with the meetings, the Deep Work block and the longest free window. Shows where the free time is, not only how much.</spec-option>
+      <spec-option value="F" label="Keys">You point at a card and press 1 / 2 / 3 (day), 0 (Later), x (Done), h / l (heavy / light).</spec-option>
+      <spec-option value="G" label="Postponed count">A ↻ mark with the number of plans in which the card was planned and moved on. From 4 it is red: time for Later or Done.</spec-option>
+      <spec-option value="H" label="Usual pace">A second tick on the bar: how many 🍅 you finish on a usual day, counted from the last plans.</spec-option>
+      <p class="note">work/home, Deadlines</p>
+      <p class="why">Two extras chosen for layout F (<a href="#D9">D9</a>). The other six are out, including the recommended ones: drop preview, and changes and undo. The zone counters count cards as before; the time bar and the Home counter are extra signals.</p>
+    </spec-decision>
+
+    <spec-decision did="D11" round="2" from="Q10" topic="3-day plan" outcome="dropped">
+      <p class="q">What is the 3-day plan page in the plugin? (again, after the explanation)</p>
+      <spec-option value="A" label="A worklog page, the board written in the plugin" recommended>JSON and HTML in <code>~/.ai/worklog</code>, the prompt <code>/daily-workflow:plan-3-days apply &lt;file&gt;</code> with one line per card. The board is built in the plugin's assets from <code>template.html</code> and the description in <code>SKILL.md</code>. Works from any repo and without html-spec, and the JSON in the Worklog repo is the history of the plans.</spec-option>
+      <spec-option value="B" label="A worklog page, the board moved from the other repo">Like A, but instead of writing the board from scratch I move your component. For that I need <code>local-components.js</code> from the other repo: put it in the root directory or give the path in the note.</spec-option>
+      <spec-option value="C" label="Stays an html-spec, as in the zip">The plugin gets <code>SKILL.md</code> and <code>template.html</code> with no change in how it works. <code>morning</code> then works only in a repo that has html-spec and this board in its <code>local-components.js</code>, and the plan lands there as a spec.</spec-option>
+      <p class="note">I added the whole notion folder</p>
+      <p class="why">The question assumed that the board code was not available. After the folder was added the code is available, and the layout and the extras are already chosen (<a href="#D9">D9</a>, <a href="#D10">D10</a>), so the question returns in a new form as Q14 (<a href="#D12">D12</a>).</p>
+    </spec-decision>
+
+    <spec-decision did="D12" round="2" from="Q14" topic="3-day plan" amended-by="D23">
+      <p class="q">What is the 3-day plan page in the plugin, now that the board code is available?</p>
+      <spec-option value="A" label="A worklog page, the board in the plugin based on your component" recommended chosen>JSON and HTML in <code>~/.ai/worklog</code>, the prompt <code>/daily-workflow:plan-3-days apply &lt;file&gt;</code> with one line per card; works from any repo. Carried over from the component: the capacity rule with its colours, the filters, clicking a card and a zone instead of dragging, the preset once per browser, the P1 and ★ marks, the link to Notion. New: saving the choice without html-spec, the time bar, the Home counter and the deadlines. The backlog is under the days as Later, as in the mockup.</spec-option>
+      <spec-option value="B" label="Stays an html-spec, the component extended in the other repo">The plugin gets the skill and the template, and the time bar, the Home counter and the deadlines go into the other repo's <code>local-components.js</code>. Least new code, but <code>morning</code> then works only in a repo with html-spec and this board, and the board code stays outside the plugin.</spec-option>
+      <p class="why">Recommendation accepted: the 3-day plan is a worklog page like the Inbox and the day plan, so <code>morning</code> works from any repo. The board lives in the plugin's assets and takes over from the component what the option lists; the choice is saved without html-spec, and the time bar, the Home counter and the deadlines from <a href="#D9">D9</a> and <a href="#D10">D10</a> are new. The component in the other repo is not changed.</p>
+    </spec-decision>
+
+    <spec-decision did="D13" round="2" from="Q3" topic="3-day plan">
+      <p class="q">What language is the board page in?</p>
+      <spec-option value="A" label="English" recommended chosen>Like the other pages of the plugin and the rule "English in the plan and the Worklog": Mon / Tue, Heavy / Light.</spec-option>
+      <spec-option value="B" label="Polish, as in the zip">Pon / Wt, ciężkie / lekkie. The only Polish page in the plugin.</spec-option>
+      <p class="why">Recommendation accepted: the board page is in English like the other pages of the plugin. The Polish labels written into the component are not carried over.</p>
+    </spec-decision>
+
+    <spec-decision did="D14" round="2" from="Q11" topic="Inbox">
+      <p class="q">Which sprint tickets does capture turn into Inbox entries?</p>
+      <spec-option value="A" label="Every open ticket of mine in an open sprint" recommended chosen>Assigned to me, not Done, from a project in <code>[worklog].jira_project_keys</code>, without a card in Notion. Several entries at once at the start of a sprint, single ones later.</spec-option>
+      <spec-option value="B" label="Only the first by priority">One ticket per capture: the first on the list (priority, then last change) that has no card. Fewer entries, but the next tickets show up only on the following days.</spec-option>
+      <spec-option value="C" label="Only In Progress tickets">The card is created when you start the ticket in Jira. The board does not see tickets you have not started yet.</spec-option>
+      <p class="why">Recommendation accepted; it sets the scope of the new capture source from <a href="#D7">D7</a>. Capture skips URLs that already have a card, so each ticket reaches the Inbox once. The proposal on the Inbox page stays as in today's rule: Work, Estimate None, the ticket URL, Reminder and Due Date from the sprint slot.</p>
+    </spec-decision>
+
+    <spec-decision did="D15" after-implementation="2026-12-14" topic="3-day plan">
+      <p class="q">Where does the 3-day plan live, and which commands handle it?</p>
+      <p class="choice">The plan is <code>~/.ai/worklog/plan-3-days/&lt;first day&gt;.json</code> with the page next to it and its own assets (<code>plan3.css</code>, <code>plan3-logic.js</code>, <code>plan3-components.js</code>) in <code>plan-3-days/assets/</code>. Two CLI commands: <code>worklog render-plan-3-days &lt;file&gt;</code> and <code>worklog plan-3-days-apply &lt;file&gt;</code>.</p>
+      <p class="why"><a href="#D12">D12</a> says <code>~/.ai/worklog</code> without a folder. <code>render-plan</code> renders every JSON in <code>plans/</code> as a day plan, so the 3-day plan needs its own folder and its own assets. A plan made again for the same first day replaces the file.</p>
+    </spec-decision>
+
+    <spec-decision did="D16" after-implementation="2026-12-14" topic="3-day plan">
+      <p class="q">Which days does the board cover?</p>
+      <p class="choice">The next three working days starting today, and starting on the next working day once <code>[workday].end</code> has passed; a day the user names wins. Sunday and days off are skipped. A Saturday can be one of the days: it has no work time (<code>free_minutes: 0</code>) and the note "Home cards only".</p>
+      <p class="why">The zip starts today and only writes the Home limit into the note of a Saturday; the example page started on the next working day because the workday had ended. With the time bar from <a href="#D9">D9</a> a Saturday needs a free time of 0, otherwise Work cards would look as if they fit.</p>
+    </spec-decision>
+
+    <spec-decision did="D17" after-implementation="2026-12-14" topic="3-day plan">
+      <p class="q">What is the free time on the time bar?</p>
+      <p class="choice"><code>[workday].start</code> to <code>[workday].end</code> minus the meetings of the day (overlapping ones counted once), in 🍅 of 30 minutes. An event with the Deep Work marker is not subtracted. <code>free_minutes</code> on a day replaces the computed value. The skill writes the meetings into the JSON and the renderer counts; the page reads no calendar.</p>
+      <p class="why"><a href="#D9">D9</a> says "the free time between meetings" without a rule. A Deep Work block is time for the cards, not a meeting, and a 🍅 with its break takes 30 minutes.</p>
+    </spec-decision>
+
+    <spec-decision did="D18" after-implementation="2026-12-14" topic="3-day plan">
+      <p class="q">How does a deep focus card without an estimate count on the time bar?</p>
+      <p class="choice">As one Deep Work block: <code>[deep_work].target_minutes</code> in 🍅, shown with a <code>~</code> (e.g. <code>~4 🍅</code>). It starts in the Heavy zone.</p>
+      <p class="why">Sprint ticket cards have Estimate None (<a href="#D14">D14</a>), so the days with the most work would have an empty time bar.</p>
+    </spec-decision>
+
+    <spec-decision did="D19" after-implementation="2026-12-14" topic="3-day plan">
+      <p class="q">What is a deep focus card?</p>
+      <p class="choice">A card whose URL property is a Jira ticket (<code>&lt;[jira].base_url&gt;/browse/&lt;KEY&gt;-…</code>) of a project in <code>[worklog].jira_project_keys</code>. The rule is in <code>gtd-rules.md</code>, and the skill sets <code>deep</code> on such a card in the plan JSON.</p>
+      <p class="why">The zip names one project key as the definition, and the repo is public, so the definition reads the config. The ticket URL is what Inbox capture puts on a sprint ticket card (<a href="#D7">D7</a>), so no tag and no new field is needed.</p>
+    </spec-decision>
+
+    <spec-decision did="D20" after-implementation="2026-12-14" topic="3-day plan">
+      <p class="q">What exactly do the deadline marks and the Home counter count?</p>
+      <p class="choice"><code>late</code>: a card on a day after its Due Date. <code>not planned</code>: a card left in Later whose Due Date is no later than one day after the last day of the plan. A card in Done gets no mark. The day header counts the cards due that day and how many of them have a mark. The Home counter counts every Home card of the day, in either zone, and turns red above 2; a card with both categories counts as Work.</p>
+      <p class="why"><a href="#D10">D10</a> says "a near deadline" and "2 light a day" without limits. A card due the day after the plan can be done in time only inside this plan. Counting only the Light zone would hide a Home card dragged into Heavy.</p>
+    </spec-decision>
+
+    <spec-decision did="D21" after-implementation="2026-12-14" topic="3-day plan">
+      <p class="q">What happens to the cards left in Later?</p>
+      <p class="choice">The page asks one question with three rules: no Reminder and Status Next Actions (the default), a Reminder on the next working day after the plan, or no change. An In progress card left in Later is never changed. The "Reminder horizon" rule behind the default is now a section of the plugin's <code>gtd-rules.md</code>.</p>
+      <p class="why">In the zip this is a question of the spec, and the rule is in the other repo's <code>AGENTS.md</code>; the plugin had neither. The default keeps the rule: only the cards of the current plan have a Reminder.</p>
+    </spec-decision>
+
+    <spec-decision did="D22" after-implementation="2026-12-14" topic="3-day plan">
+      <p class="q">How does <code>apply</code> find what to change in Notion?</p>
+      <p class="choice">The prompt has one line for every card of the board. <code>plan-3-days-apply</code> compares the place of each card with its Status and Reminder in the JSON and prints only the fields that differ; then it writes the new values and the places into the JSON. First day: Status Today (an In progress card keeps its Status) and the Reminder. Other days: Next Actions and the Reminder. Done: Status Done. Nothing else on a card changes, and the zone is stored only in the plan JSON.</p>
+      <p class="why">The facts give the targets, not how the difference is found. This way the same prompt pasted twice changes nothing, a card moved back is still seen, and the page rendered after <code>apply</code> shows the applied places.</p>
+    </spec-decision>
+
+    <spec-decision did="D23" after-implementation="2026-12-14" topic="3-day plan" amends="D12">
+      <p class="q">How long does the browser keep the moves?</p>
+      <p class="choice">Until the plan is made again. The moves, the answers and the note are kept in localStorage per plan file and are dropped when <code>generated_at</code> of the page changes; the cards then start from Notion again (<a href="#D5">D5</a>).</p>
+      <p class="why"><a href="#D12">D12</a> carries over "the preset once per browser" from the component, where every plan is a new file. Here a plan made again for the same first day has the same file name (<a href="#D15">D15</a>), so the old moves would hide what Notion says now.</p>
+    </spec-decision>
+
+    <spec-decision did="D24" after-implementation="2026-12-14" topic="3-day plan">
+      <p class="q">Does the board have a note for AI?</p>
+      <p class="choice">Yes, one field under the questions. Its text goes into the prompt as a <code>note</code> line. <code>apply</code> carries out a clear note within what the skill changes anyway (Status and Reminder of the cards on the board, the marked Deep Work blocks), asks about an unclear one and does not carry out a note that asks for more. A note already stored in the JSON is not sent again.</p>
+      <p class="why">The Inbox page and the day plan page have notes for AI, and in the html-spec version the note field of a question did this job. One field is enough: the board has one round and no per-card discussion.</p>
+    </spec-decision>
+
+    <spec-decision did="D25" after-implementation="2026-12-14" topic="Deep Work">
+      <p class="q">How are the Deep Work windows chosen on the board?</p>
+      <p class="choice">The page asks only when a card on the board is deep focus and the marked blocks in the calendar do not cover it. It offers at most 3 free windows as checkboxes, the recommended one ticked. Every ticked window becomes one block; none ticked means no block. A window on a day that already has a marked block moves that block.</p>
+      <p class="why"><a href="#D8">D8</a> says that the board asks about the windows for the three days. The number of windows and the recommendation come from the zip; checkboxes allow a block on more than one day, and moving keeps one block a day.</p>
+    </spec-decision>
+
+    <spec-decision did="D26" after-implementation="2026-12-14" topic="3-day plan">
+      <p class="q">Is the page checked in a browser before it is handed over?</p>
+      <p class="choice">No. The skill renders the page and answers. The renderer and the board logic are covered by tests (<code>tests/test_worklog.py</code>, <code>tests/plan3_logic.test.js</code>).</p>
+      <p class="why">The zip checks the page with Playwright because it is written by hand from a template. Here the code builds the page, as it builds the Inbox and the day plan pages, and those have no such step.</p>
+    </spec-decision>
+
+    <spec-decision did="D27" after-implementation="2026-12-14" topic="Day plan">
+      <p class="q">How does the day plan read today's tasks?</p>
+      <p class="choice">One SQL query on <code>[notion].data_source</code>: cards that are not Done with Status Today or In progress, or with a Reminder on today; Category Work, without ♻️ Recurring. When SQL mode is over its hourly limit: the Top view filtered the same way, with a line in <code>missing_sources</code>.</p>
+      <p class="why"><a href="#D6">D6</a> says which cards, not how to read them. The Top view needs a Reminder, and a card set to Today on the Inbox page may have none.</p>
+    </spec-decision>
+
+    <spec-decision did="D28" after-implementation="2026-12-14" topic="Day plan">
+      <p class="q">Do <code>update</code> and home mode still propose Notion changes?</p>
+      <p class="choice">Yes, with consent as before, and only these: <code>update</code> proposes the Reminders of the tasks that the daily added to or took off today, home mode the Reminders of today's home tasks. The morning plan proposes nothing and ends without the approval question.</p>
+      <p class="why"><a href="#D6">D6</a> takes the proposals out of the morning plan. <code>update</code> and <code>home</code> are out of scope, but they shared the rule that was removed, so it is written again for them.</p>
+    </spec-decision>
+
+    <spec-decision did="D29" after-implementation="2026-12-14" topic="Inbox">
+      <p class="q">What does the Inbox proposal for a sprint ticket look like?</p>
+      <p class="choice">The title stays the ticket key and summary (e.g. "PROJ-1234 Cursor pagination for the orders API"), not an action. Outcome <code>next</code>, Category Work, Estimate None, no priority, Reminder on the first day of the ticket's slot in the sprint and Due Date on the last. The source line of the card gives the ticket status and the sprint with its dates. A size or two-minute rule never makes it <code>trash</code> or <code>done</code>.</p>
+      <p class="why"><a href="#D14">D14</a> keeps the fields of the old rule; the title and the priority were open. Other entries get an action title, but the board and the day plan show this card as the deep focus task, and the key is how the user knows it. Its days come from the sprint slot, not from a priority.</p>
+    </spec-decision>
+
+    <spec-decision did="D30" after-implementation="2026-12-14" topic="Morning">
+      <p class="q">What does the chain say at a stop, and what happens when a step cannot run?</p>
+      <p class="choice">A step that ends with a page ends the turn with one more line: the next step starts by itself after the prompt of the page is pasted here, and in another session it is run with its own command, which the line names. A failed source is handled as the step says and does not stop the chain. When a step cannot run at all (e.g. Notion is not connected), the chain says why and stops.</p>
+      <p class="why"><a href="#D3">D3</a> and <a href="#D4">D4</a> cover the order and the empty steps. The chain lives only in session memory, so at every stop the user has to see how to go on without it.</p>
+    </spec-decision>
+  </section>
+
+  <section id="prompt">
+    <h2>Prompt</h2>
+    <spec-prompt file=".agents/docs/specs/2026-12-14-morning-runs-inbox-3-day-plan-and-day-plan.html"></spec-prompt>
+  </section>
+
+</main>
+</body>
+</html>
