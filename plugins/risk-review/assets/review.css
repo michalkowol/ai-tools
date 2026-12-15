@@ -112,10 +112,12 @@ header.review .tools { margin-top: 12px; display: flex; gap: 8px; flex-wrap: wra
 
 /* ---------- files ---------- */
 
-.file { border: 1px solid var(--gray-300); border-radius: 10px; background: var(--white); margin-bottom: 18px; overflow: hidden; }
+/* overflow: clip keeps the rounded corners and, unlike hidden, lets the head stick to the window */
+.file { border: 1px solid var(--gray-300); border-radius: 10px; background: var(--white); margin-bottom: 18px; overflow: clip; }
 .file > .fhead { display: flex; gap: 10px; align-items: center; padding: 8px 12px; background: var(--gray-150); border-bottom: 1px solid var(--gray-300); position: sticky; top: 0; z-index: 2; }
 .file > .fhead .path { font: 600 13px var(--mono); color: var(--slate); flex: 1; overflow-wrap: anywhere; }
-.file > .fhead label { font-size: 13px; display: flex; gap: 4px; align-items: center; cursor: pointer; }
+.file > .fhead label, .file > .ffoot label { font-size: 13px; display: flex; gap: 4px; align-items: center; cursor: pointer; }
+.file > .ffoot { display: flex; justify-content: flex-end; padding: 8px 12px; background: var(--gray-150); border-top: 1px solid var(--gray-300); }
 .file.collapsed > :not(.fhead) { display: none; }
 .file.collapsed > .fhead { border-bottom: 0; }
 .file .fsummary { padding: 8px 12px; font-size: 14px; border-bottom: 1px solid var(--gray-150); white-space: pre-wrap; }
@@ -183,8 +185,8 @@ table.diff tr.note td { padding: 6px 10px; background: var(--ivory); white-space
 
 .promptbox { margin-top: 28px; border: 1px solid var(--gray-300); border-radius: 10px; background: var(--white); padding: 14px; }
 .promptbox h2 { margin-bottom: 4px; }
-.promptbox textarea { font: 12.5px/1.5 var(--mono); min-height: 180px; margin: 8px 0; background: var(--ivory); }
-.promptbox .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.promptbox .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 8px; }
+.offscreen { position: fixed; left: -9999px; top: 0; }
 
 @media (max-width: 1100px) {
   review-app { grid-template-columns: minmax(0, 1fr); }
@@ -205,6 +207,7 @@ a.mono { text-underline-offset: 3px; }
 .level { margin-top: 28px; }
 .level > .lhead { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 2px; }
 .level > .hint { font-size: 13px; margin-bottom: 12px; }
+.level > .lfoot { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; font-size: 14px; }
 .level.read .file { border-left: 3px solid #B4492F; }
 
 .file > .fhead .path { cursor: pointer; }
@@ -232,6 +235,9 @@ details.mech > .file { margin: 10px; }
 .box .prose { white-space: pre-wrap; max-width: 110ch; font-size: 14px; color: var(--slate); }
 .box .warn { background: #FFF8F2; border: 1px solid var(--clay); border-radius: 8px; padding: 8px 12px; margin: 8px 0; font-size: 14px; color: var(--slate); }
 .box .warn ol { margin: 6px 0 8px; }
+.box .warn label.check { display: inline-flex; gap: 8px; align-items: center; font-weight: 600; cursor: pointer; }
+.box .warn label.check input { margin: 0; accent-color: var(--clay); }
+.box .warn textarea { display: block; margin-top: 6px; max-width: 110ch; }
 .box table.map { border-collapse: collapse; margin-top: 6px; width: 100%; }
 .box table.map td { padding: 3px 12px 3px 0; vertical-align: top; border-top: 1px solid var(--gray-150); }
 .box table.map tr.lrow td { border-top: 0; padding-top: 10px; }

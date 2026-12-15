@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="html-spec" content="1">
+  <title>risk-review: "Viewed" and the level acceptance at the bottom, where the reading ends</title>
+  <link rel="stylesheet" href="assets/style.css">
+  <script defer src="assets/global-components.js"></script>
+  <script defer src="assets/local-components.js"></script>
+</head>
+<body>
+<main>
+
+  <spec-header date="2026-12-15" status="implemented">
+    <h1>risk-review: "Viewed" and the level acceptance at the bottom, where the reading ends</h1>
+    <p>On the <code>/risk-review:review</code> page the "Viewed" checkbox is at the top of a file and the "Accept N files as skimmed" button is at the top of a level. A file is read from top to bottom, so after reading one has to go back. The spec sets where these controls are and what the page does after a click at the bottom.</p>
+  </spec-header>
+
+  <section id="context">
+    <h2>Context</h2>
+    <p>A "Read line by line" file is done when "Viewed" is checked. The "Skim" and "Skip" levels are accepted with one click. Both controls are at the top: "Viewed" in the file head, the acceptance button in the level head. Reading goes from top to bottom, so at the end of a file or a level one has to scroll back to click. With 17 "Skim" files that is more than ten screens.</p>
+    <p>The rules of the spec <a href="2026-12-10-risk-based-code-review.html">2026-12-10-risk-based-code-review.html</a> stay: "Viewed" only for "Read" files, bulk acceptance for "Skim" and "Skip" (<a href="2026-12-10-risk-based-code-review.html#D13">D13</a>). What changes is the place of the controls and what the page does after a click.</p>
+  </section>
+
+  <section id="facts">
+    <h2>Facts</h2>
+
+    <h3>Where the controls are</h3>
+    <ul>
+      <li>"Viewed" is only in the head of a "Read" file. A "Skim" or "Skip" file has the "accepted" mark there once its level is accepted. <cite><code>plugins/risk-review/assets/review.js:473-481</code></cite></li>
+      <li>The button "Accept N files as skimmed" (Skim) and "Accept N files on evidence" (Skip) is only in the level head. After the acceptance the head has "accepted" and "Undo". The "Read" level shows "N of M viewed" there. <cite><code>review.js:514-534</code></cite></li>
+      <li>A level section is the head, one line of hint and the files; nothing follows the last file. <cite><code>review.js:555-561</code></cite></li>
+      <li>The file head has <code>position: sticky; top: 0</code>, but the file box has <code>overflow: hidden</code>, so the head sticks to the box and not to the window. <cite><code>plugins/risk-review/assets/review.css:115-116</code></cite></li>
+      <li>The html-review page has "Viewed" in the file head and the same two CSS rules. <cite><code>plugins/html-review/assets/review.js:367</code>, <code>plugins/html-review/assets/review.css:115-116</code></cite></li>
+    </ul>
+
+    <h3>What happens after a click</h3>
+    <ul>
+      <li>Checking "Viewed" renders the file again as collapsed: only the head is visible. The rest of the page stays. <cite><code>review.js:455-456, 476-479, 878-887</code>, <code>review.css:119</code></cite></li>
+      <li>Accepting a level renders the whole page again, collapses every file of the level and restores the previous scroll position in pixels. <cite><code>review.js:529-531, 897-902</code></cite></li>
+    </ul>
+
+    <h3>Measurements</h3>
+    <p class="muted">A local test review, a 1500 × 900 px window, Chromium: 2 "Read" files of 121 changed lines each, 3 "Skim" files of 82 lines each. The page is not in the repo.</p>
+    <ul>
+      <li>A "Read" file is 2418 px high, a "Skim" file 1668 px, the "Skim" level 5104 px, the whole page 11692 px. <cite>measured in the browser</cite></li>
+      <li>800 px into a file its head is 799 px above the window: in practice it does not stick. <cite>measured in the browser</cite></li>
+      <li>With the end of the "Skim" level in the window, the acceptance button is 4501 px above the window. <cite>measured in the browser</cite></li>
+      <li>"Viewed" clicked while the end of the file is in the window: the file collapses and the next file stays at the same place in the window. The browser does that (scroll anchoring); the page corrects nothing. <cite>measured in the browser, <code>review.js:878-887</code></cite></li>
+      <li>The "Skim" level accepted while its end is in the window: the page shrinks from 11692 to 4395 px and the window keeps the old position of 8037 px, cut to the end of the page. The end of the level moves in the window from 600 to 263 px. <cite>measured in the browser</cite></li>
+    </ul>
+
+    <h3>The rest</h3>
+    <ul>
+      <li><code>render</code> copies <code>review.css</code> and <code>review.js</code> into the review folder on every run, so a new <code>render</code> fixes an existing page. <cite><code>plugins/risk-review/scripts/risk_review.py:45, 847-849</code></cite></li>
+      <li><code>review.js</code> has no tests; the tests of the plugin check the Python script. <cite><code>plugins/risk-review/tests/test_risk_review.py</code></cite></li>
+      <li>The README says when a level is done ("each file is marked Viewed", "one click accepts the level"), not where the controls are. <cite><code>plugins/risk-review/README.md:31-33</code></cite></li>
+      <li>Plugin version: 0.2.0, not released yet. <cite><code>plugins/risk-review/.claude-plugin/plugin.json</code></cite></li>
+    </ul>
+  </section>
+
+  <section id="out-of-scope">
+    <h2>Out of scope</h2>
+    <ul>
+      <li>html-review: its "Viewed" and its file head stay unchanged (<a href="#D6">D6</a>).</li>
+      <li>The rules of being done: "Viewed" only for "Read", bulk acceptance for "Skim" and "Skip".</li>
+      <li>"Viewed" or an acceptance for a single "Skim" or "Skip" file.</li>
+      <li>Keyboard shortcuts and a jump to the next file.</li>
+      <li>The side list, the Review record and the Prompt section.</li>
+    </ul>
+  </section>
+
+  <section id="decisions">
+    <h2>Decision log</h2>
+
+    <spec-decision did="D1" round="1" from="Q1" topic="Viewed">
+      <p class="q">Where is the "Viewed" checkbox of a file?</p>
+      <spec-option value="A" label="At the bottom of the file and in the head" recommended chosen>Below the diff there is a bar with "Viewed". The head keeps it, so a collapsed file can be unchecked without expanding it.</spec-option>
+      <spec-option value="B" label="Only at the bottom of the file">The head shows only the "viewed" mark. To undo it, the file has to be expanded and scrolled to its end.</spec-option>
+      <p class="why">The checkbox is where the reading ends, and a collapsed file can still be unchecked from its head.</p>
+    </spec-decision>
+
+    <spec-decision did="D2" round="1" from="Q2" topic="Viewed">
+      <p class="q">The file head was meant to stick to the top of the window, but it does not. Fix it?</p>
+      <spec-option value="A" label="Yes, the head sticks to the top of the window" recommended chosen>The path, "Comment on file" and "Viewed" are visible through the whole file. It takes one line at the top of the window.</spec-option>
+      <spec-option value="B" label="No, the head scrolls with the page">It stays as today and the dead rule leaves the CSS. "Viewed" is at hand only at the bottom.</spec-option>
+      <p class="why">The CSS sets <code>position: sticky</code>, but <code>overflow: hidden</code> on the file box stops it. With the fix the file name and "Viewed" are on screen through the whole file.</p>
+    </spec-decision>
+
+    <spec-decision did="D3" round="1" from="Q3" topic="Levels">
+      <p class="q">Where is the "Accept N files as skimmed" button?</p>
+      <spec-option value="A" label="At the bottom of the level and in the level head" recommended chosen>Below the last file there is the same button, and after the acceptance "accepted" and "Undo". The upper one stays for an acceptance without scrolling.</spec-option>
+      <spec-option value="B" label="Only at the bottom of the level">The level head shows only the state. To accept, one has to reach the end of the level.</spec-option>
+      <p class="why">The button is where the skimming ends, and the level can still be accepted from its head.</p>
+    </spec-decision>
+
+    <spec-decision did="D4" round="1" from="Q4" topic="Levels">
+      <p class="q">Does the Skip level ("Accept N files on evidence") get the same?</p>
+      <spec-option value="A" label="Yes, like Skim" recommended chosen>One rule for both levels. With the groups collapsed the two buttons are close to each other.</spec-option>
+      <spec-option value="B" label="No, Skip keeps the button at the top">These files are not read to the end, so the bottom gives nothing. The two levels then work differently.</spec-option>
+      <p class="why">One rule for both levels; when the groups are expanded, the bottom button saves the way back as in Skim.</p>
+    </spec-decision>
+
+    <spec-decision did="D5" round="1" from="Q5" topic="Scroll">
+      <p class="q">After a click at the bottom the file or the level collapses. What does the page do?</p>
+      <spec-option value="A" label="It collapses, and what is below the click stays in place" recommended chosen>The next file or the next section is where it was, and the reading goes on downwards. It works the same in every browser.</spec-option>
+      <spec-option value="B" label="It collapses and scrolls to the head">The window jumps to the head of the collapsed file or level. It shows what was marked, but the place has to be found again.</spec-option>
+      <spec-option value="C" label="It does not collapse after a click at the bottom">Only the mark changes, the files stay open. The page stays long, and a click at the top and at the bottom work differently.</spec-option>
+      <p class="why">"Viewed" collapses the file and the acceptance collapses every file of the level, so several thousand pixels of the page disappear above the click. The page keeps the content below the click in place itself and does not rely on the scroll anchoring of the browser.</p>
+    </spec-decision>
+
+    <spec-decision did="D6" round="1" from="Q6" topic="Scope">
+      <p class="q">html-review has the same "Viewed" in the file head and the same head that does not stick. Change it there too?</p>
+      <spec-option value="A" label="No, risk-review only" recommended chosen>html-review stays unchanged and goes to Out of scope.</spec-option>
+      <spec-option value="B" label="Yes, &quot;Viewed&quot; and the head in html-review too">Both pages work the same way. A second plugin, a larger change.</spec-option>
+      <p class="why">The remark comes from work with risk-review. html-review keeps its page.</p>
+    </spec-decision>
+
+    <spec-decision did="D7" after-implementation="2026-12-15" topic="Scroll">
+      <p class="q">What stays in place after a click at the top: "Viewed" in the file head, or the button in the level head?</p>
+      <p class="choice">The head that was clicked. After "Viewed" in a head that sticks to the top of the window, deep in a file, the collapsed head stays at the top of the window and the next file follows it. The same holds for unchecking and for "Undo", at the top and at the bottom: the page scrolls so that the clicked head, or what follows the file or the level, does not move.</p>
+      <p class="why"><a href="#D5">D5</a> covers a click at the bottom. With the head fixed by <a href="#D2">D2</a> a click at the top can also happen far into a file, and without a correction the window would end up far below the collapsed file.</p>
+    </spec-decision>
+
+    <spec-decision did="D8" after-implementation="2026-12-15" topic="Levels">
+      <p class="q">What does the bottom of a level show?</p>
+      <p class="choice">A line below the last file with "End of Skim (N)" or "End of Skip (N)" and the control of the level head: the acceptance button, or "accepted" and "Undo". The "Read" level has no such line, because it has no bulk acceptance. The bar with "Viewed" below the diff exists only in "Read" files.</p>
+      <p class="why"><a href="#D3">D3</a> and <a href="#D4">D4</a> name the button; the label says which level ends there when its head is many screens above.</p>
+    </spec-decision>
+  </section>
+
+  <section id="prompt">
+    <h2>Prompt</h2>
+    <spec-prompt file=".agents/docs/specs/2026-12-15-risk-review-viewed-and-accept-at-the-bottom.html"></spec-prompt>
+  </section>
+
+</main>
+</body>
+</html>

@@ -9,7 +9,9 @@
  * per level). Browser state lives in localStorage under the review key (one key per review):
  *   viewed   - "read" file path -> content hash the file had when it was marked Viewed
  *   accepted - "skim" or "skip" file path -> content hash the file had when its level was accepted
- *   comments - the user's comments and the accepted LLM findings, with `sent` once copied into a prompt
+ *   comments - the user's comments, the accepted LLM findings and the split proposal (origin "split", with the
+ *              user's `note`), with `sent` once copied into a prompt
+ *   last     - the last copied prompt: {text, at, count}, for "Copy again"
  *   llm      - LLM finding id -> "accepted" | "rejected"
  *   view     - "split" | "unified"
  */
@@ -132,6 +134,17 @@
   const rowClass = (f, sel, n) => `${sel ? 'sel' : ''} ${isRisky(f, n) ? 'risky' : ''}`.trim();
   const openCount = (f) => commentsFor(f.path).filter((c) => !c.sent).length;
 
+  // ---------- split proposal ----------
+  // The proposal is one comment on the whole review with origin "split". Until it is sent, its text is built from
+  // the proposal of this page and the user's note; copying the prompt stores the text in the comment.
+
+  const hasProposal = data.read_lines > data.split_above && data.split.length > 0;
+  const isSplit = (c) => c.origin === 'split';
+  const splitText = (note) => [...(note && note.trim() ? [note.trim(), ''] : []), 'Proposed split of this change:',
+    ...data.split.map((p, i) => `${i + 1}. ${p.title}${p.why ? `: ${p.why}` : ''}${p.files.length ? `\n   ${p.files.join(', ')}` : ''}`)].join('\n');
+  const textOf = (c) => (isSplit(c) && !c.sent ? splitText(c.note) : c.text);
+  if (!hasProposal) state.comments = state.comments.filter((c) => !isSplit(c) || c.sent);
+
   // ---------- notes under a line ----------
 
   function llmNote(f, x) {
@@ -173,17 +186,20 @@
   function myNote(f, c) {
     const again = () => (f ? refresh(f) : refreshAll());
     const label = c.path === null ? 'whole review' : c.line === null || c.line === undefined ? 'file' : `line ${rangeLabel(c)}${c.side === 'old' ? ' (old)' : ''}`;
+    const who = isSplit(c) ? 'split proposal' : c.origin === 'llm' ? `LLM ${c.kind || ''}`.trim() : 'you';
+    const version = isSplit(c) && !c.sent ? data.version : c.version;
     const box = el('div', { class: `cmt mine ${c.sent ? 'sent' : ''}` },
       el('div', { class: 'chead' },
-        el('span', { class: `tag ${c.origin === 'llm' ? 'accent' : ''}`, text: c.origin === 'llm' ? `LLM ${c.kind || ''}`.trim() : 'you' }),
-        el('span', { text: label }), c.version !== data.version ? el('span', { text: `v${c.version}` }) : null,
+        el('span', { class: `tag ${c.origin === 'llm' ? 'accent' : ''}`, text: who }),
+        el('span', { text: label }), version !== data.version ? el('span', { text: `v${version}` }) : null,
         c.sent ? el('span', { class: 'tag positive', text: 'sent' }) : null),
-      el('div', { class: 'body', text: c.text }));
+      el('div', { class: 'body', text: textOf(c) }));
     if (!c.sent) {
       box.append(el('div', { class: 'acts' },
-        el('button', { class: 'btn small', text: 'Edit', onclick: () => {
-          box.replaceChildren(editor(c.text, (text) => { c.text = text; save(); again(); }, () => again()));
-        } }),
+        isSplit(c) ? el('a', { class: 'btn small', href: '#risk', text: 'Edit the note' })
+          : el('button', { class: 'btn small', text: 'Edit', onclick: () => {
+            box.replaceChildren(editor(c.text, (text) => { c.text = text; save(); again(); }, () => again()));
+          } }),
         el('button', { class: 'btn small', text: 'Delete', onclick: () => {
           state.comments = state.comments.filter((x) => x !== c);
           if (c.llm_id) delete state.llm[c.llm_id];
@@ -432,7 +448,34 @@
     return 'not rated';
   };
 
+  // ---------- keeping the place ----------
+
+  // Runs a change that collapses or expands a part of the page and scrolls so that one edge of the node `find`
+  // returns (before and after the change) stays where it was in the window. The page does it itself and does not
+  // count on the scroll anchoring of the browser.
+  function keepPlace(find, edge, change) {
+    const before = find().getBoundingClientRect()[edge];
+    change();
+    const node = find();
+    if (node) window.scrollBy(0, node.getBoundingClientRect()[edge] - before);
+  }
+
   // ---------- one file ----------
+
+  // "Viewed" is in the head of a "read" file and in a bar below its diff. Marking a file collapses it: after a
+  // click in the head the head stays in place, after a click below the diff what follows the file does.
+  function viewedBox(f, where) {
+    const check = el('input', { type: 'checkbox' });
+    check.checked = isDone(f);
+    check.addEventListener('change', () => {
+      if (check.checked) state.viewed[f.path] = f.hash; else delete state.viewed[f.path];
+      save();
+      const box = () => document.getElementById(fileId(f.path));
+      if (where === 'head') keepPlace(() => box().querySelector('.fhead'), 'top', () => refresh(f));
+      else keepPlace(box, 'bottom', () => refresh(f));
+    });
+    return el('label', {}, check, 'Viewed');
+  }
 
   function fileSection(f) {
     const changed = isChanged(f);
@@ -454,15 +497,8 @@
           save(); refresh(f);
         }, () => renderFile(f)));
       } }));
-    if (f.level === 'read') {
-      const check = el('input', { type: 'checkbox' });
-      check.checked = done;
-      check.addEventListener('change', () => {
-        if (check.checked) state.viewed[f.path] = f.hash; else delete state.viewed[f.path];
-        save(); refresh(f);
-      });
-      head.append(el('label', {}, check, 'Viewed'));
-    } else if (done) head.append(el('span', { class: 'tag positive', text: 'accepted' }));
+    if (f.level === 'read') head.append(viewedBox(f, 'head'));
+    else if (done) head.append(el('span', { class: 'tag positive', text: 'accepted' }));
     box.append(head, el('div', { class: 'freason' }, el('strong', { text: `Why ${f.level}: ` }), f.reason || 'no reason given',
       el('span', { class: 'muted', text: ` (${sourceLabel(f)})` })));
     if (f.risky.length) {
@@ -485,6 +521,7 @@
     if (f.binary) box.append(el('div', { class: 'note', text: 'Binary file, no diff.' }));
     else if (!f.hunks.length) box.append(el('div', { class: 'note', text: 'No content changes.' }));
     else { highlightFile(f); box.append(state.view === 'unified' ? unifiedTable(f) : splitTable(f)); }
+    if (f.level === 'read') box.append(el('div', { class: 'ffoot' }, viewedBox(f, 'foot')));
     return box;
   }
 
@@ -495,6 +532,28 @@
 
   // ---------- level sections ----------
 
+  // The bulk acceptance of a "skim" or "skip" level, in the level head and below its last file. After a click in
+  // the head the head stays in place, after a click at the bottom what follows the level does.
+  function levelActions(level, where) {
+    const list = filesAt(level);
+    const section = () => document.getElementById(`level-${level}`);
+    const set = (accept) => {
+      const change = () => {
+        for (const f of list) { if (accept) state.accepted[f.path] = f.hash; else delete state.accepted[f.path]; }
+        save(); refreshAll();
+      };
+      if (where === 'head') keepPlace(() => section().querySelector('.lhead'), 'top', change);
+      else keepPlace(section, 'bottom', change);
+    };
+    if (list.every(isDone)) {
+      return [el('span', { class: 'tag positive', text: 'accepted' }),
+        el('button', { class: 'btn small', text: 'Undo', onclick: () => set(false) })];
+    }
+    return [el('button', { class: 'btn small primary',
+      text: level === 'skim' ? `Accept ${count(list.length, 'file')} as skimmed` : `Accept ${count(list.length, 'file')} on evidence`,
+      onclick: () => set(true) })];
+  }
+
   function levelHead(level) {
     const list = filesAt(level);
     const done = list.filter(isDone).length;
@@ -503,18 +562,16 @@
       el('span', { class: 'muted', text: `${linesOf(list)} changed lines` }));
     if (level === 'read') {
       head.append(el('span', { class: `tag ${done === list.length ? 'positive' : ''}`, text: `${done} of ${list.length} viewed` }));
-    } else if (done === list.length) {
-      head.append(el('span', { class: 'tag positive', text: 'accepted' }),
-        el('button', { class: 'btn small', text: 'Undo', onclick: () => {
-          for (const f of list) delete state.accepted[f.path];
-          save(); refreshAll();
-        } }));
     } else {
-      head.append(el('button', { class: 'btn small primary',
-        text: level === 'skim' ? `Accept ${count(list.length, 'file')} as skimmed` : `Accept ${count(list.length, 'file')} on evidence`,
-        onclick: () => { for (const f of list) state.accepted[f.path] = f.hash; save(); refreshAll(); } }));
+      head.append(...levelActions(level, 'head'));
     }
     return head;
+  }
+
+  function levelFoot(level) {
+    if (level === 'read') return null;
+    return el('div', { class: 'lfoot' },
+      el('span', { class: 'muted', text: `End of ${LEVEL_NAME[level]} (${filesAt(level).length})` }), levelActions(level, 'foot'));
   }
 
   // "Skip" files stay collapsed in groups named by their reason, e.g. "Renamed, content unchanged. 14 files".
@@ -541,7 +598,7 @@
     if (!list.length) return null;
     return el('section', { class: `level ${level}`, id: `level-${level}` }, levelHead(level),
       el('p', { class: 'muted hint', text: LEVEL_HINT[level] }),
-      level === 'skip' ? skipGroups(list) : list.map(fileSection));
+      level === 'skip' ? skipGroups(list) : list.map(fileSection), levelFoot(level));
   }
 
   // ---------- intent, risk map, evidence, design ----------
@@ -573,18 +630,32 @@
   }
 
   function splitBox() {
-    const asText = () => ['Proposed split of this change:', ...data.split.map((p, i) =>
-      `${i + 1}. ${p.title}${p.why ? `: ${p.why}` : ''}${p.files.length ? `\n   ${p.files.join(', ')}` : ''}`)].join('\n');
-    return el('div', { class: 'warn' },
+    const box = el('div', { class: 'warn' },
       el('strong', { text: `"Read line by line" is ${data.read_lines} changed lines, over the limit of ${data.split_above}.` }),
-      ' Consider splitting the change before the review.',
-      data.split.length ? [
-        el('ol', {}, data.split.map((p) => el('li', {}, el('strong', { text: p.title }), p.why ? ` ${p.why}` : '',
-          p.files.length ? el('div', { class: 'muted mono', text: p.files.join(', ') }) : null))),
-        el('button', { class: 'btn small', text: 'Add the proposal as a comment on the whole review', onclick: () => {
-          state.comments.push({ id: uid(), path: null, side: 'new', line: null, start_line: null, text: asText(), origin: 'user', sent: false, version: data.version });
-          save(); refreshAll();
-        } })] : el('div', { class: 'muted', text: 'No split was proposed yet.' }));
+      ' Consider splitting the change before the review.');
+    if (!data.split.length) { box.append(el('div', { class: 'muted', text: 'No split was proposed yet.' })); return box; }
+    box.append(el('ol', {}, data.split.map((p) => el('li', {}, el('strong', { text: p.title }), p.why ? ` ${p.why}` : '',
+      p.files.length ? el('div', { class: 'muted mono', text: p.files.join(', ') }) : null))));
+    const added = state.comments.find((c) => isSplit(c) && !c.sent);
+    const sent = !added && state.comments.some((c) => isSplit(c) && c.sent);
+    const check = el('input', { type: 'checkbox', checked: !!added || sent, disabled: sent, onchange: () => {
+      if (check.checked) {
+        state.comments.push({ id: uid(), path: null, side: 'new', line: null, start_line: null, text: '', note: '',
+                              origin: 'split', sent: false, version: data.version });
+      } else {
+        state.comments = state.comments.filter((c) => c !== added);
+      }
+      save(); refreshAll();
+    } });
+    box.append(el('label', { class: 'check' }, check, 'Add the split proposal to the review',
+      sent ? el('span', { class: 'tag positive', text: 'sent', title: 'Copied into a prompt. "Clear sent" in the Prompt section removes it.' }) : null));
+    if (added) {
+      const note = el('textarea', { class: 'field', rows: 2, placeholder: 'Note for the author, shown above the list of parts (optional)' });
+      note.value = added.note || '';
+      note.addEventListener('input', () => { added.note = note.value; save(); refreshComments(); });
+      box.append(note);
+    }
+    return box;
   }
 
   function riskBox() {
@@ -728,7 +799,7 @@
       const f = byPath[c.path];
       let where = '(whole review)';
       if (c.path !== null) where = c.line === null || c.line === undefined ? `${c.path} (file)` : `${c.path}:${rangeLabel(c)} (${c.side === 'old' ? 'old' : 'new'} side)`;
-      lines.push(`${i + 1}. ${where}${c.origin === 'llm' ? ` [accepted LLM ${c.kind || 'note'}]` : ''}`);
+      lines.push(`${i + 1}. ${where}${c.origin === 'llm' ? ` [accepted LLM ${c.kind || 'note'}]` : isSplit(c) ? ' [split proposal]' : ''}`);
       if (f && c.line !== null && c.line !== undefined) {
         const from = c.start_line || c.line;
         for (let n = from; n <= c.line && n < from + 3; n++) {
@@ -736,33 +807,73 @@
           if (s !== null) lines.push(`   > ${s.trim().slice(0, 160)}`);
         }
       }
-      for (const t of c.text.split('\n')) lines.push(`   ${t}`);
+      for (const t of textOf(c).split('\n')) lines.push(`   ${t}`);
       lines.push('');
     });
     return lines.join('\n').trimEnd() + '\n';
   }
 
+  // The clipboard API first; where the browser refuses it, a text field outside the view and the old copy command.
+  async function copyText(text) {
+    try { await navigator.clipboard.writeText(text); return true; } catch (e) { /* falls through */ }
+    const ta = el('textarea', { class: 'offscreen' });
+    ta.value = text;
+    document.body.append(ta);
+    ta.select();
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+    ta.remove();
+    return ok;
+  }
+
+  const clock = (iso) => {
+    const d = new Date(iso);
+    const pad = (n) => String(n).padStart(2, '0');
+    const time = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    return d.toDateString() === new Date().toDateString() ? time : `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${time}`;
+  };
+
+  let copiedUntil = 0; // the button says "Copied" until then
+  let copyFailed = false;
+
+  // With new comments the button copies them and marks them sent; with none it copies the last prompt again.
   function promptBox() {
     const open = state.comments.filter((c) => !c.sent);
     const sent = state.comments.filter((c) => c.sent).length;
-    const ta = el('textarea', { class: 'field', readonly: true });
-    ta.value = open.length ? promptText(open) : '';
-    ta.placeholder = 'No comments yet: click a line number, "Comment on file", or write a comment on the whole review above.';
-    const copy = el('button', { class: 'btn primary', text: 'Copy prompt', disabled: !open.length, onclick: async () => {
-      try { await navigator.clipboard.writeText(ta.value); } catch (e) { ta.select(); document.execCommand('copy'); }
-      for (const c of open) { c.sent = true; c.sent_at = new Date().toISOString(); }
-      save(); refreshAll();
-    } });
+    const last = state.last;
+    const copy = el('button', { class: 'btn primary', disabled: !open.length && !last,
+      text: Date.now() < copiedUntil ? 'Copied' : !open.length && last ? 'Copy again' : 'Copy prompt', onclick: async () => {
+        const text = open.length ? promptText(open) : last.text;
+        copyFailed = !(await copyText(text));
+        if (copyFailed) { refreshPrompt(); return; }
+        const at = new Date().toISOString();
+        for (const c of open) {
+          if (isSplit(c)) c.text = textOf(c);
+          c.sent = true; c.sent_at = at;
+        }
+        state.last = { text, at, count: open.length || last.count };
+        save();
+        copiedUntil = Date.now() + 2000;
+        setTimeout(refreshPrompt, 2050);
+        refreshAll();
+      } });
+    const status = !open.length && !last
+      ? 'No comments yet: click a line number, "Comment on file", or write a comment on the whole review above.'
+      : [open.length ? count(open.length, 'new comment') : 'no new comments',
+         last ? `last copied ${clock(last.at)} (${count(last.count, 'comment')})` : null].filter(Boolean).join(' · ');
     return el('section', { class: 'promptbox', id: 'prompt' },
       el('h2', { text: 'Prompt' }),
-      el('p', { class: 'muted', text: data.mode === 'pr'
-        ? 'Paste it into the session: the comments become a pending review in English. Copying marks them sent.'
-        : 'Paste it into the session: the agent makes the changes and regenerates this page. Copying marks them sent.' }),
-      ta,
+      el('p', { class: 'muted', text: `${data.mode === 'pr'
+        ? 'Paste it into the session: the comments become a pending review in English.'
+        : 'Paste it into the session: the agent makes the changes and regenerates this page.'
+      } Copying marks the comments sent; with no new comments the button copies the last prompt again.` }),
       el('div', { class: 'row' }, copy,
-        el('span', { class: 'muted', text: `${open.length} open, ${sent} sent` }),
-        sent ? el('button', { class: 'btn', text: 'Clear sent', onclick: () => {
-          state.comments = state.comments.filter((c) => !c.sent); save(); refreshAll();
+        el('span', { class: 'muted', text: status }),
+        copyFailed ? el('span', { class: 'tag bug', text: 'not copied: the browser blocked the clipboard' }) : null,
+        sent ? el('button', { class: 'btn', text: `Clear sent (${sent})`, onclick: () => {
+          state.comments = state.comments.filter((c) => !c.sent);
+          delete state.last;
+          save(); refreshAll();
         } }) : null));
   }
 
@@ -814,6 +925,15 @@
     app.querySelector('nav.side').replaceWith(sideList());
     app.querySelector('#record').replaceWith(recordBox());
     app.querySelector('#prompt').replaceWith(promptBox());
+  }
+  function refreshPrompt() {
+    const box = app.querySelector('#prompt');
+    if (box) box.replaceWith(promptBox());
+  }
+  // After a change in the note of the split proposal: the rest of the page stays, so the note field keeps the focus.
+  function refreshComments() {
+    app.querySelector('section.general').replaceWith(generalBox());
+    refreshPrompt();
   }
   function refreshAll() {
     const y = window.scrollY;

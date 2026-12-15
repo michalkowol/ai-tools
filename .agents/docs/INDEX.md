@@ -4,6 +4,8 @@
 
 | Date | Title | Status | File |
 |------|-------|--------|------|
+| 2026-12-15 | risk-review: "Viewed" and the level acceptance at the bottom, where the reading ends | implemented | [2026-12-15-risk-review-viewed-and-accept-at-the-bottom.html](specs/2026-12-15-risk-review-viewed-and-accept-at-the-bottom.html) |
+| 2026-12-15 | risk-review: a split proposal with a checkbox and a note, an AI line on PR comments and a copy-only prompt | implemented | [2026-12-15-risk-review-split-note-ai-line-copy-prompt.html](specs/2026-12-15-risk-review-split-note-ai-line-copy-prompt.html) |
 | 2026-12-15 | daily-workflow: a rendered day calendar on the day plan page | implemented | [2026-12-15-day-plan-rendered-calendar.html](specs/2026-12-15-day-plan-rendered-calendar.html) |
 | 2026-12-14 | daily-workflow: a plain look for the Inbox and day plan pages, like the 3-day board | implemented | [2026-12-14-inbox-and-day-plan-plain-pages.html](specs/2026-12-14-inbox-and-day-plan-plain-pages.html) |
 | 2026-12-14 | daily-workflow: a flat 3-day board with the backlog and filters on top, resolved cards in Done and a note on every card | implemented | [2026-12-14-plan-3-days-plain-board-backlog-filters-card-notes.html](specs/2026-12-14-plan-3-days-plain-board-backlog-filters-card-notes.html) |
