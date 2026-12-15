@@ -5,7 +5,6 @@
 .idea/
 
 # Claude Code
-/.claude/
 /.remember/
 
 # Python
