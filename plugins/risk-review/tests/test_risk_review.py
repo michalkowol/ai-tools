@@ -195,7 +195,36 @@ class RulesTest(unittest.TestCase):
         files = rr.build_files("".join(one_file(p, ["a"], ["b"]) for p in (
             "tests/test_a.py", "src/a.test.ts", "src/OrderServiceTest.kt", "src/contest.py", "src/latest/a.py")))
         rr.rate_files(files, {"rules": []})
-        self.assertEqual([f["is_test"] for f in files], [True, True, True, False, False])
+        self.assertEqual([f["group"] for f in files], ["test", "test", "test", "production", "production"])
+
+    def test_the_path_gives_the_group(self):
+        groups = {
+            "test": ["src/test/resources/order.json", "tests/conftest.py", "conftest.py", "src/app/order.spec.ts",
+                     "src/integrationTest/kotlin/OrderIT.kt", "src/testFixtures/kotlin/OrderBuilder.kt",
+                     "e2e/login.cy.ts", "cypress/e2e/a.ts", "src/__mocks__/api.ts", "pkg/orders_test.go"],
+            "other": ["README.md", "docs/testing/guide.md", ".agents/docs/specs/a.html", "tests/README.md", "LICENSE",
+                      "package-lock.json", "yarn.lock", ".gitignore", ".eslintrc.json", ".editorconfig"],
+            # what can break production stays there: configuration, infrastructure, migrations, CI, build files,
+            # and instructions that run (skills, commands, agents)
+            "production": ["src/orders.py", "src/main/kotlin/OrderSpec.kt", "src/main/kotlin/TestClock.kt",
+                           "src/main/resources/application.yml", "Dockerfile", "infra/main.tf",
+                           "db/migrations/V2__orders.sql", ".github/workflows/ci.yml", "build.gradle.kts",
+                           "package.json", "CODEOWNERS", "plugins/shop/skills/review/SKILL.md",
+                           ".claude/agents/reviewer.md"],
+        }
+        for group, paths in groups.items():
+            for path in paths:
+                self.assertEqual(rr.path_group(path), group, path)
+
+    def test_the_llm_can_move_a_file_to_another_group(self):
+        group = lambda path, entry: tuple(rr.final_group(path, entry).values())
+        self.assertEqual(group("src/orders.py", None), ("production", "path", "production"))
+        self.assertEqual(group("src/orders.py", {"level": "read"}), ("production", "path", "production"))
+        self.assertEqual(group("src/orders.py", {"group": "production"}), ("production", "path", "production"))
+        self.assertEqual(group("support/fake_gateway.py", {"group": "test"}), ("test", "llm", "production"))
+        self.assertEqual(group("tests/expected.md", {"group": "test"}), ("test", "llm", "other"))
+        self.assertEqual(group("docs/schema.sql", {"group": "production"}), ("production", "llm", "other"))
+        self.assertEqual(group("src/orders.py", {"group": "tests"}), ("production", "path", "production"))  # not a group
 
 
 class PullRequestDataTest(unittest.TestCase):
@@ -309,11 +338,15 @@ class LocalReviewTest(unittest.TestCase):
                                 {"line": 2, "kind": "risk", "text": "no evidence"},
                                 {"line": 2, "kind": "nit", "text": "naming", "evidence": "x"},
                                 {"line": 99, "kind": "q", "text": "outside"}]},
-                "ui/label.py": {"level": "read", "reason": "Shown to every user."},
+                "ui/label.py": {"level": "read", "reason": "Shown to every user.", "group": "test"},
                 "new.md": {"level": "skip", "findings": [
                     {"line": 1, "kind": "bug", "text": "<img src=x onerror=alert(1)>", "evidence": "e"}]}}}))
         out = self.cli("render", str(folder))
         self.assertEqual(out["levels"], {"read": 3, "skim": 0, "skip": 0})
+        self.assertEqual(out["groups"], {"production": {"read": 1, "skim": 0, "skip": 0},
+                                         "test": {"read": 1, "skim": 0, "skip": 0},
+                                         "other": {"read": 1, "skim": 0, "skip": 0}})
+        self.assertEqual(out["moved_by_llm"], ["ui/label.py"])             # the LLM moved it; its level stays
         self.assertEqual(out["dropped_findings"], 2)                       # the nit and the risk without evidence
         self.assertEqual(out["read_by_default"], ["new.md"])               # "skip" from the LLM is not a level
         self.assertEqual(out["split"], {"limit": 2, "over": True, "proposal": True})
@@ -324,6 +357,9 @@ class LocalReviewTest(unittest.TestCase):
         self.assertRegex(page, r'<script defer src="https://cdn\.jsdelivr\.net/[^"]+@11\.[^"]+/highlight\.min\.js" integrity="sha384-')
         data = page_data(folder)
         files = {f["path"]: f for f in data["files"]}
+        self.assertEqual([(f["path"], f["group"], f["group_source"], f["group_by_path"]) for f in data["files"]],
+                         [("calc.py", "production", "path", "production"), ("ui/label.py", "test", "llm", "production"),
+                          ("new.md", "other", "path", "other")])           # production, then tests, then the rest
         self.assertEqual([(x["kind"], x["line"], x["evidence"]) for x in files["calc.py"]["findings"]],
                          [("bug", 2, "add(1, 1) still returns 2"), ("q", None, "")])
         self.assertEqual(files["calc.py"]["risky"], [{"line": 2, "end_line": 2, "text": "the sum"}])

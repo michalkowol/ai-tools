@@ -5,8 +5,8 @@
  * Copied next to every review page by `risk_review.py render`. The page holds its data as JSON in
  * <script id="review-data">; everything is built with textContent, so no value from git, GitHub or the LLM is
  * read as markup (the syntax colours from highlight.js keep only text and hljs classes, see syntaxPieces).
- * Every file has a level: "read" (line by line, needs Viewed), "skim" and "skip" (accepted together, one click
- * per level). Browser state lives in localStorage under the review key (one key per review):
+ * Every file has a group ("production", "test", "other") and a level: "read" (line by line, needs Viewed), "skim"
+ * and "skip" (accepted together, one click per level of a group). Browser state lives in localStorage under the review key (one key per review):
  *   viewed   - "read" file path -> content hash the file had when it was marked Viewed
  *   accepted - "skim" or "skip" file path -> content hash the file had when its level was accepted
  *   comments - the user's comments, the accepted LLM findings and the split proposal (origin "split", with the
@@ -425,7 +425,24 @@
     return t;
   }
 
-  // ---------- levels ----------
+  // ---------- groups and levels ----------
+
+  // The files are split into groups, in this order, and every group into its levels. The path gives the group of a
+  // file and the LLM can move it; the group never changes the level.
+  const GROUPS = ['production', 'test', 'other'];
+  const GROUP_NAME = { production: 'Production code', test: 'Test code', other: 'Other' };
+  // An empty group shows its head with this note; an empty "other" group is left out.
+  const GROUP_EMPTY = { production: 'No production code in this change.', test: 'No test files in this change.' };
+  const filesIn = (group) => files.filter((f) => f.group === group);
+  const groupShown = (group) => group !== 'other' || filesIn(group).length > 0;
+  const movedMark = (f) => (f.group_source === 'llm'
+    ? el('span', { class: 'tag accent', text: 'group set by the LLM', title: `By its path: ${GROUP_NAME[f.group_by_path]}` }) : null);
+  // The same mark for a collapsed set of "Skip" files, where the file heads are hidden.
+  const movedInSet = (fs) => {
+    const n = fs.filter((f) => f.group_source === 'llm').length;
+    if (!n) return null;
+    return el('span', { class: 'tag accent', text: n === fs.length ? 'group set by the LLM' : `group set by the LLM: ${n} of ${fs.length}` });
+  };
 
   const LEVELS = ['read', 'skim', 'skip'];
   const LEVEL_NAME = { read: 'Read line by line', skim: 'Skim', skip: 'Skip' };
@@ -434,7 +451,7 @@
     skim: 'Lower risk. Glance through them, then accept them together.',
     skip: 'Mechanical changes, found by the rules and never by the LLM. Collapsed; accept them together.',
   };
-  const filesAt = (level) => files.filter((f) => f.level === level);
+  const filesAt = (group, level) => files.filter((f) => f.group === group && f.level === level);
   const finished = () => files.length > 0 && files.every(isDone);
   const linesOf = (list) => list.reduce((n, f) => n + f.add + f.del, 0);
   const count = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -485,7 +502,7 @@
     const head = el('div', { class: 'fhead' },
       el('span', { class: `tag ${f.level}`, text: f.level }),
       el('span', { class: 'tag', text: f.status }),
-      f.is_test ? el('span', { class: 'tag', text: 'test' }) : null,
+      movedMark(f),
       el('span', { class: 'path', text: name, title: 'Show or hide the diff', onclick: () => box.classList.toggle('collapsed') }),
       el('span', { class: 'muted', text: `+${f.add} −${f.del}` }),
       changed ? el('span', { class: 'tag accent', text: f.level === 'read' ? 'changed since viewed' : 'changed since accepted' }) : null,
@@ -532,11 +549,11 @@
 
   // ---------- level sections ----------
 
-  // The bulk acceptance of a "skim" or "skip" level, in the level head and below its last file. After a click in
-  // the head the head stays in place, after a click at the bottom what follows the level does.
-  function levelActions(level, where) {
-    const list = filesAt(level);
-    const section = () => document.getElementById(`level-${level}`);
+  // The bulk acceptance of a "skim" or "skip" level of one group, in the level head and below its last file. After
+  // a click in the head the head stays in place, after a click at the bottom what follows the level does.
+  function levelActions(group, level, where) {
+    const list = filesAt(group, level);
+    const section = () => document.getElementById(`level-${group}-${level}`);
     const set = (accept) => {
       const change = () => {
         for (const f of list) { if (accept) state.accepted[f.path] = f.hash; else delete state.accepted[f.path]; }
@@ -554,51 +571,62 @@
       onclick: () => set(true) })];
   }
 
-  function levelHead(level) {
-    const list = filesAt(level);
+  function levelHead(group, level) {
+    const list = filesAt(group, level);
     const done = list.filter(isDone).length;
     const head = el('div', { class: 'lhead' },
-      el('h2', { text: `${LEVEL_NAME[level]} (${list.length})` }),
+      el('h3', { text: `${LEVEL_NAME[level]} (${list.length})` }),
       el('span', { class: 'muted', text: `${linesOf(list)} changed lines` }));
     if (level === 'read') {
       head.append(el('span', { class: `tag ${done === list.length ? 'positive' : ''}`, text: `${done} of ${list.length} viewed` }));
     } else {
-      head.append(...levelActions(level, 'head'));
+      head.append(...levelActions(group, level, 'head'));
     }
     return head;
   }
 
-  function levelFoot(level) {
+  function levelFoot(group, level) {
     if (level === 'read') return null;
     return el('div', { class: 'lfoot' },
-      el('span', { class: 'muted', text: `End of ${LEVEL_NAME[level]} (${filesAt(level).length})` }), levelActions(level, 'foot'));
+      el('span', { class: 'muted', text: `End of ${LEVEL_NAME[level]} in ${GROUP_NAME[group]} (${filesAt(group, level).length})` }),
+      levelActions(group, level, 'foot'));
   }
 
-  // "Skip" files stay collapsed in groups named by their reason, e.g. "Renamed, content unchanged. 14 files".
-  const openGroups = new Set();
-  function skipGroups(list) {
-    const groups = new Map();
+  // "Skip" files stay collapsed in sets named by their reason, e.g. "Renamed, content unchanged. 14 files".
+  const openSets = new Set();
+  function skipSets(group, list) {
+    const sets = new Map();
     for (const f of list) {
       const key = f.reason || 'Mechanical change';
-      if (!groups.has(key)) groups.set(key, []);
-      groups.get(key).push(f);
+      if (!sets.has(key)) sets.set(key, []);
+      sets.get(key).push(f);
     }
-    return [...groups].map(([reason, fs]) => {
-      const det = el('details', { class: 'mech', open: openGroups.has(reason) },
+    return [...sets].map(([reason, fs]) => {
+      const key = `${group}:${reason}`;
+      const det = el('details', { class: 'mech', open: openSets.has(key) },
         el('summary', {}, el('span', { class: 'label', text: reason }),
-          el('span', { class: 'muted', text: ` ${count(fs.length, 'file')}, ${linesOf(fs)} changed lines` })),
+          el('span', { class: 'muted', text: ` ${count(fs.length, 'file')}, ${linesOf(fs)} changed lines ` }), movedInSet(fs)),
         fs.map(fileSection));
-      det.addEventListener('toggle', () => { if (det.open) openGroups.add(reason); else openGroups.delete(reason); });
+      det.addEventListener('toggle', () => { if (det.open) openSets.add(key); else openSets.delete(key); });
       return det;
     });
   }
 
-  function levelSection(level) {
-    const list = filesAt(level);
+  function levelSection(group, level) {
+    const list = filesAt(group, level);
     if (!list.length) return null;
-    return el('section', { class: `level ${level}`, id: `level-${level}` }, levelHead(level),
+    return el('section', { class: `level ${level}`, id: `level-${group}-${level}` }, levelHead(group, level),
       el('p', { class: 'muted hint', text: LEVEL_HINT[level] }),
-      level === 'skip' ? skipGroups(list) : list.map(fileSection), levelFoot(level));
+      level === 'skip' ? skipSets(group, list) : list.map(fileSection), levelFoot(group, level));
+  }
+
+  function groupSection(group) {
+    if (!groupShown(group)) return null;
+    const list = filesIn(group);
+    return el('section', { class: `group ${group}`, id: `group-${group}` },
+      el('div', { class: 'ghead' }, el('h2', { text: `${GROUP_NAME[group]} (${list.length})` }),
+        list.length ? el('span', { class: 'muted', text: `${linesOf(list)} changed lines` }) : null),
+      list.length ? LEVELS.map((level) => levelSection(group, level)) : el('p', { class: 'muted', text: GROUP_EMPTY[group] }));
   }
 
   // ---------- intent, risk map, evidence, design ----------
@@ -661,25 +689,37 @@
   function riskBox() {
     const rules = data.rules || {};
     const box = el('section', { class: 'box', id: 'risk' }, el('div', { class: 'bhead' }, el('h2', { text: 'Risk map' })),
-      el('p', { class: 'muted', text: `${rules.file ? `Rules: ${rules.file} from ${rules.from}, then the built-in rules.` : 'Rules: built-in only, the base branch has no .agents/review-rules.toml.'} The LLM rates the files no rule rated and can only raise a level.` }));
+      el('p', { class: 'muted', text: `${rules.file ? `Rules: ${rules.file} from ${rules.from}, then the built-in rules.` : 'Rules: built-in only, the base branch has no .agents/review-rules.toml.'} The LLM rates the files no rule rated and can only raise a level. The path gives the group of a file; the LLM can move it.` }));
     if (rules.error) box.append(el('p', { class: 'warn', text: `Rules file: ${rules.error}.` }));
     if (data.read_lines > data.split_above) box.append(splitBox());
     const t = el('table', { class: 'map risk' },
       el('colgroup', {}, el('col', { class: 'level' }), el('col', { class: 'path' }), el('col', {})));
-    for (const level of LEVELS) {
-      const fs = filesAt(level);
-      t.append(el('tr', { class: 'lrow' },
-        el('td', {}, el('a', { class: `tag ${level}`, href: `#level-${level}`, text: LEVEL_NAME[level] })),
-        el('td', { colspan: 2, class: 'muted', text: `${count(fs.length, 'file')}, ${linesOf(fs)} changed lines` })));
-      if (level === 'skip') {
-        const groups = new Map();
-        for (const f of fs) groups.set(f.reason, (groups.get(f.reason) || 0) + 1);
-        for (const [reason, n] of groups) t.append(el('tr', {}, el('td'), el('td', { text: count(n, 'file') }), el('td', { text: reason })));
-      } else {
-        for (const f of fs) {
-          t.append(el('tr', {}, el('td'),
-            el('td', {}, el('div', { class: 'pathrow' }, pathLine(f.path, true), f.is_test ? el('span', { class: 'tag', text: 'test' }) : null)),
-            el('td', {}, f.reason, el('span', { class: 'muted', text: ` (${sourceLabel(f)})` }))));
+    for (const group of GROUPS) {
+      if (!groupShown(group)) continue;
+      const all = filesIn(group);
+      t.append(el('tr', { class: 'grow' }, el('td', { colspan: 3 },
+        el('a', { href: `#group-${group}`, text: GROUP_NAME[group] }),
+        el('span', { class: 'muted', text: all.length ? ` ${count(all.length, 'file')}, ${linesOf(all)} changed lines` : ` ${GROUP_EMPTY[group]}` }))));
+      for (const level of LEVELS) {
+        const fs = filesAt(group, level);
+        if (!fs.length) continue;
+        t.append(el('tr', { class: 'lrow' },
+          el('td', {}, el('a', { class: `tag ${level}`, href: `#level-${group}-${level}`, text: LEVEL_NAME[level] })),
+          el('td', { colspan: 2, class: 'muted', text: `${count(fs.length, 'file')}, ${linesOf(fs)} changed lines` })));
+        if (level === 'skip') {
+          const sets = new Map();
+          for (const f of fs) sets.set(f.reason, [...(sets.get(f.reason) || []), f]);
+          for (const [reason, set] of sets) {
+            t.append(el('tr', {}, el('td'),
+              el('td', {}, el('div', { class: 'pathrow' }, el('span', { text: count(set.length, 'file') }), movedInSet(set))),
+              el('td', { text: reason })));
+          }
+        } else {
+          for (const f of fs) {
+            t.append(el('tr', {}, el('td'),
+              el('td', {}, el('div', { class: 'pathrow' }, pathLine(f.path, true), movedMark(f))),
+              el('td', {}, f.reason, el('span', { class: 'muted', text: ` (${sourceLabel(f)})` }))));
+          }
         }
       }
     }
@@ -769,19 +809,26 @@
       el('h2', { text: `Files (${files.length})` }),
       el('div', { class: 'progress muted', text: finished() ? 'Review finished' : `${left} of ${files.length} left` }),
       jump([['intent', 'Intent'], ['risk', 'Risk map'], ['evidence', 'Evidence'], ['design', 'Design']]),
-      LEVELS.map((level) => {
-        const fs = filesAt(level);
-        if (!fs.length) return null;
+      GROUPS.map((group) => {
+        if (!groupShown(group)) return null;
+        const all = filesIn(group);
         return [
-          el('h3', {}, el('a', { href: `#level-${level}`, text: `${LEVEL_NAME[level]} (${fs.length})` })),
-          level === 'skip' ? el('div', { class: 'progress muted', text: fs.every(isDone) ? 'accepted' : 'collapsed on the page' })
-            : el('ul', {}, fs.map((f) => el('li', { class: isDone(f) ? 'viewed' : isChanged(f) ? 'changed' : '' },
-              el('span', { text: isDone(f) ? '✓' : isChanged(f) ? '●' : '·', class: 'muted' }),
-              el('a', { href: `#${fileId(f.path)}`, title: f.path, text: f.path, onclick: () => {
-                if (isDone(f)) document.getElementById(fileId(f.path)).classList.remove('collapsed');
-              } }),
-              openCount(f) ? el('span', { class: 'count', text: String(openCount(f)) }) : null,
-              el('span', { class: 'stat muted', text: `+${f.add}/−${f.del}` }))))];
+          el('h3', {}, el('a', { href: `#group-${group}`, text: `${GROUP_NAME[group]} (${all.length})` })),
+          all.length ? null : el('div', { class: 'progress muted', text: GROUP_EMPTY[group] }),
+          LEVELS.map((level) => {
+            const fs = filesAt(group, level);
+            if (!fs.length) return null;
+            return [
+              el('h4', {}, el('a', { href: `#level-${group}-${level}`, text: `${LEVEL_NAME[level]} (${fs.length})` })),
+              level === 'skip' ? el('div', { class: 'progress muted', text: fs.every(isDone) ? 'accepted' : 'collapsed on the page' })
+                : el('ul', {}, fs.map((f) => el('li', { class: isDone(f) ? 'viewed' : isChanged(f) ? 'changed' : '' },
+                  el('span', { text: isDone(f) ? '✓' : isChanged(f) ? '●' : '·', class: 'muted' }),
+                  el('a', { href: `#${fileId(f.path)}`, title: f.path, text: f.path, onclick: () => {
+                    if (isDone(f)) document.getElementById(fileId(f.path)).classList.remove('collapsed');
+                  } }),
+                  openCount(f) ? el('span', { class: 'count', text: String(openCount(f)) }) : null,
+                  el('span', { class: 'stat muted', text: `+${f.add}/−${f.del}` }))))];
+          })];
       }),
       jump([['record', 'Review record'], ['prompt', 'Prompt']]));
   }
@@ -919,8 +966,8 @@
   function refresh(f) {
     if (f) {
       renderFile(f);
-      const head = app.querySelector(`#level-${f.level} > .lhead`);
-      if (head) head.replaceWith(levelHead(f.level));
+      const head = app.querySelector(`#level-${f.group}-${f.level} > .lhead`);
+      if (head) head.replaceWith(levelHead(f.group, f.level));
     }
     app.querySelector('nav.side').replaceWith(sideList());
     app.querySelector('#record').replaceWith(recordBox());
@@ -938,7 +985,7 @@
   function refreshAll() {
     const y = window.scrollY;
     app.replaceChildren(sideList(), el('div', { class: 'main' }, header(), intentBox(), riskBox(), evidenceBox(), designBox(),
-      LEVELS.map(levelSection), generalBox(), recordBox(), promptBox()));
+      GROUPS.map(groupSection), generalBox(), recordBox(), promptBox()));
     window.scrollTo(0, y);
   }
 

@@ -204,7 +204,12 @@ a.tag { text-decoration: none; }
 .mono { font-family: var(--mono); font-size: 12.5px; overflow-wrap: anywhere; }
 a.mono { text-underline-offset: 3px; }
 
-.level { margin-top: 28px; }
+.group { margin-top: 36px; padding-top: 18px; border-top: 1px solid var(--gray-300); }
+.group > .ghead { display: flex; gap: 12px; align-items: baseline; flex-wrap: wrap; }
+.group > .ghead h2 { font-size: 26px; }
+.group > p { margin-top: 6px; font-size: 14px; }
+.level { margin-top: 22px; }
+.level > .lhead h3 { font-size: 19px; }
 .level > .lhead { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 2px; }
 .level > .hint { font-size: 13px; margin-bottom: 12px; }
 .level > .lfoot { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; font-size: 14px; }
@@ -241,6 +246,10 @@ details.mech > .file { margin: 10px; }
 .box table.map { border-collapse: collapse; margin-top: 6px; width: 100%; }
 .box table.map td { padding: 3px 12px 3px 0; vertical-align: top; border-top: 1px solid var(--gray-150); }
 .box table.map tr.lrow td { border-top: 0; padding-top: 10px; }
+.box table.map tr.grow td { border-top: 0; padding-top: 16px; font-weight: 600; color: var(--slate); }
+.box table.map tr.grow + tr.lrow td { padding-top: 4px; }
+.box table.map tr.grow a { color: var(--slate); text-decoration: none; }
+.box table.map tr.grow .muted { font-weight: 400; }
 .box table.map.risk, .box table.map.record { table-layout: fixed; }
 .box table.map.risk col.level { width: 150px; }
 .box table.map.risk col.path { width: 34%; }
@@ -265,7 +274,8 @@ details.quiz { border: 1px solid var(--gray-300); border-radius: 8px; padding: 6
 details.quiz > summary { cursor: pointer; color: var(--slate); font-size: 14px; }
 details.quiz > .prose { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--gray-150); }
 
-.side h3 { font: 600 12px var(--sans); margin: 12px 0 4px; }
-.side h3 a { color: var(--slate); text-decoration: none; }
+.side h3 { font: 600 13px var(--sans); margin: 14px 0 4px; padding-top: 10px; border-top: 1px solid var(--gray-300); }
+.side h4 { font: 600 12px var(--sans); margin: 10px 0 4px; }
+.side h3 a, .side h4 a { color: var(--slate); text-decoration: none; }
 .side ul.jump { margin-bottom: 4px; }
 .side ul.jump a { direction: ltr; }
