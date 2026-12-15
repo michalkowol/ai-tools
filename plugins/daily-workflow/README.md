@@ -104,10 +104,16 @@ the day plan shows it and picks no other window; `update` may move it.
 
 Drop the daily transcript into `~/.ai/worklog/meetings/` with the date in the name, e.g. `2026-11-23-daily.txt`.
 Open the plan on the host with the printed command, e.g. `open ~/.ai/worklog/plans/2026-11-23.html`. The headline and
-the three acts of the day stay in a left column as lines of text, the sections are white frames with a "2 of 3"
-counter. An item is its title and one line of text under it: `deep`, the state of a PR, of the Deep Work block or of
+the calendar of the day stay in a left column, the sections are white frames with a "2 of 3"
+counter. The calendar is a day column of 60 px per hour, from the start to the end of the workday (`[workday]`) and
+wider when an event is outside it: the meetings and the Deep Work block are blocks as high as they are long, events
+that overlap stand side by side, an invitation without an answer has a dashed border and a "?", a line marks the
+current time, past events are gray and the free windows are named with their length. There is no Meetings section: a
+click on a block opens a popover with the hours, the note, an "Open in Calendar" button and the agenda, whose
+points can be ticked (the block shows `1/3`); a meeting takes a note for AI but has no checkbox. In home mode work
+events are drawn as "Busy", without titles. An item is its title and one line of text under it: `deep`, the state of a PR, of the Deep Work block or of
 a Notion change as plain words, then the reason and the source. An estimate is a bare number to the right of the
-title; the 🍅 stands once, at the sum in the heading of Today's tasks (`6.75 🍅`). Every item has a checkbox and, on
+title; the 🍅 stands once, at the sum in the heading of Today's tasks (`6.75 🍅`). Every item of a section has a checkbox and, on
 hover, an "add note" link for a note for AI in free text (e.g. "set the reminder to 1 Dec", "move to Waiting for");
 the last section holds one more field for a note about the whole plan. Resolved and Notion changes are information,
 so they are plain rows without checkboxes and notes. An item that names several PRs, e.g. a
@@ -119,8 +125,9 @@ ticked items done in the plan and in Notion, carries out the notes and writes th
 
 The List / Board switch at the top of the header turns the page into a board (the choice is remembered, List is the
 default): the plan lists stacked on the left (Code review; Deep Work and Today's tasks; My pull requests and Needs
-attention; Outside the limit and Follow-ups), In progress and Waiting in the middle, Done on the right, the meetings
-as one line of text above it and the other sections below it. The lanes are tinted areas, the cards white boxes in
+attention; Outside the limit and Follow-ups), In progress and Waiting in the middle, Done on the right, and the
+calendar of the day as a column to the left of it. The board shows nothing else: the daily update and the other
+sections are only in the List view. The lanes are tinted areas, the cards white boxes in
 them. Drag a card to where you want it: into Done to tick it, into In
 progress or Waiting (with a "waiting for" text) to mark where it stands, back into its own list or up and down in it.
 A card only goes back into its own list, and a card already done in the plan stays in Done. "Copy prompt" sends the

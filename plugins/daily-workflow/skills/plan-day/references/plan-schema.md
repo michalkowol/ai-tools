@@ -16,11 +16,6 @@ only `http(s)` URLs become links. Write in English.
   "generated_at": "2026-11-23T08:47:12+01:00",
   "headline": "Meetings bookend the day, the middle is yours.",
   "day_class": "normal",
-  "timeline": [
-    {"range": "9:00 – 11:00 AM", "note": "Daily at 9:10, then review the two waiting PRs."},
-    {"range": "11 AM – 2 PM", "note": "Open stretch for PROJ-1234."},
-    {"range": "2 PM onward", "note": "Architecture sync at 3, light tasks around it."}
-  ],
   "priorities": [
     {"title": "PROJ-1234 event validation", "kind": "deep", "estimate": "", "url": "https://…",
      "why": "Sprint slot ends Wednesday, integration tests left (Worklog).",
@@ -50,8 +45,9 @@ only `http(s)` URLs become links. Write in English.
     {"title": "Staging outage", "text": "Closed by Dave at 18:10, root cause DNS.", "source": {"label": "in #alerts", "url": "https://…"}}
   ],
   "meetings": [
-    {"start": "09:10", "end": "09:25", "title": "Daily", "note": "", "agenda": []},
-    {"start": "15:00", "end": "15:30", "title": "1:1 Alice", "note": "Agenda card", "agenda": ["Promotion plan"]}
+    {"start": "09:10", "end": "09:25", "title": "Daily", "note": "", "agenda": [], "event_url": "https://…"},
+    {"start": "15:00", "end": "15:30", "title": "1:1 Alice", "note": "Agenda card", "agenda": ["Promotion plan"],
+     "event_url": "https://…", "response": "needs_action"}
   ],
   "tomorrow_prep": [{"title": "Agenda for the planning", "text": "You run it at 10:00 …", "source": {"label": "on your calendar", "url": ""}}],
   "follow_ups": [{"title": "Ping Erin about the contract", "text": "Waiting for since Thursday …", "source": {"label": "Notion", "url": "https://…"}}],
@@ -70,7 +66,17 @@ only `http(s)` URLs become links. Write in English.
 - `mode`: `work` or `home`. `stage`: `morning` or `post-daily`.
 - `day_class`: `heavy` (≥ 5 h of meetings or a cluster of 3+ back to back), `normal`, `open` (at most one short meeting). Computed from today's calendar only.
 - `headline`: one sentence that names either the one thing that makes today distinct or the shape of the day, never both.
-- `timeline`: exactly three acts, each a time range and one specific sentence from the calendar. No act repeats a list item.
+- `meetings`: every timed event of today, in the user's time zone; the page draws them on the calendar of the day.
+  `start` and `end` are `HH:MM` (24 h). `event_url` is the address of the event in Google Calendar, for the "Open in
+  Calendar" button. `response` is the user's own answer to the invitation: `accepted` (or empty), `needs_action` or
+  `tentative` (both drawn with a dashed border and a "?"), `declined` (not drawn). `note` is one line about the
+  meeting, `agenda` the points to raise. Leave out all-day events and the Deep Work block: the block is drawn from
+  `deep_work` (a row that carries `deep_work: true`, the same `event_url` or the same hours as the block is skipped).
+  An event without `end` is drawn 30 minutes long, one without a `start` is not drawn.
+- `meetings[].busy` (home mode): `true` on a work event, written as `{"start", "end", "busy": true}` only, with no
+  title, note, agenda or URL. The page draws it as "Busy", with nothing to open.
+- `timeline` (three acts of the day) is no longer used: the calendar took its place. Do not write it; the page
+  ignores it in older plans.
 - `priorities[].kind`: `deep`, `heavy` or `light`, from the card (`gtd-rules.md`). The list holds exactly the cards
   the 3-day board put on today (`SKILL.md` step 4), with no limit on their number. The page shows only `deep`, as a
   word under the title.
@@ -79,6 +85,7 @@ only `http(s)` URLs become links. Write in English.
   Deep Work block of `[deep_work].target_minutes` and shows `~4`.
 - `outside_limit[].kind`: `recurring`, `follow-up`, `calendar` or `agenda`. The page does not show it.
 - `deep_work.status`: `proposed` (morning with a daily today and no block yet), `scheduled` (the block planned on the 3-day board, or an event created or moved by the day plan), `none` (no deep focus task or no window of `min_minutes`). Always `none` or absent in home mode.
+  With `start` and `end` (`HH:MM`) a `proposed` or `scheduled` block is also drawn on the calendar of the day.
 - `code_review`: ordered, first = review first. `waiting` is a human duration.
 - `my_prs[].state`: `waiting-review`, `changes-requested`, `ci-failing`, `approved`, `pending-ci`. The page shows it
   as words; `changes-requested` and `ci-failing` in red, because the next step is yours.
@@ -118,13 +125,25 @@ only `http(s)` URLs become links. Write in English.
   see `SKILL.md` step 4.
 - `resolved` and `notion_changes` are information: the page shows them as plain rows, with nothing to tick or
   note.
+- The calendar of the day stands in the left column, under the headline: an hour grid of 60 px per hour from
+  `[workday].start` to `[workday].end`, widened in whole hours to the first and the last event. A meeting is a block
+  as high as it is long, with a tint and a bar on its left; events that overlap stand side by side. The Deep Work
+  block has the accent colour (a dashed border while it is `proposed`). The page adds a line at the current time,
+  grays the events that are over and names the free windows of the workday from 30 minutes up with their length
+  (`1 h 30 min free`; in home mode in all the shown hours). There is no Meetings section: a click on a block opens a
+  popover with the title, the "Open in Calendar" button, the day and the hours, the `note` and the agenda.
+- A meeting has no checkbox (`done` on a meeting is not used), only an "add note" link for a note for AI in its
+  popover. An agenda point has a checkbox and no note; the block shows how many points are ticked after the title
+  (`1/3`). The popover of the Deep Work block has nothing to tick or note: its checkbox and note are in the Deep Work
+  section.
 - The page puts a checkbox and an "add note" link on every other item. A ticked item (on the page or `done` in the
   JSON) goes to the end of its list and is hidden; "Show done (N)" at the end of the section shows the hidden ones
-  until the page is reloaded. An agenda point stays under its meeting. Items whose own `url` is the same pull request
+  until the page is reloaded. An agenda point stays in its place. Items whose own `url` is the same pull request
   are ticked together. The item key is the section plus the item URL
   (`url`, `source.url` or `event_url`), or its title when there is no URL, so ticks and notes kept in the browser
   survive a re-render. Keep titles and
   URLs stable between the morning plan and `update`.
-- The List / Board switch turns the page into a board: the task lists on the left (each card only moves within its
-  own list), In progress and Waiting in the middle, Done on the right. Dropping a card into Done ticks it; In progress
-  and Waiting set `progress`. A card the JSON marks done stays in Done.
+- The List / Board switch turns the page into a board: the calendar of the day on the left, then the task lists
+  (each card only moves within its own list), In progress and Waiting in the middle, Done on the right. Dropping a
+  card into Done ticks it; In progress and Waiting set `progress`. A card the JSON marks done stays in Done. The
+  board shows nothing else: the other sections are only in the List view.

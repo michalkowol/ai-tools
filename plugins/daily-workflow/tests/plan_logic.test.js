@@ -149,3 +149,28 @@ test('reordering the visible cards of a list keeps the place of the cards shown 
   assert.equal(L.progressKey('plans/x.json'), 'daily-workflow:plan-progress:plans/x.json');
   assert.equal(L.boardKey('plans/x.json'), 'daily-workflow:plan-board:plans/x.json');
 });
+
+test('the line of the current time shows on the day of the plan, inside the shown hours', () => {
+  const at = (h, m) => new Date(2026, 10, 23, h, m);
+  assert.deepEqual(L.calendarNow('2026-11-23', 540, 1080, at(10, 50)), { today: true, minutes: 650, line: 110 });
+  assert.deepEqual(L.calendarNow('2026-11-23', 540, 1080, at(8, 59)), { today: true, minutes: 539, line: null });
+  assert.deepEqual(L.calendarNow('2026-11-23', 540, 1080, at(18, 0)), { today: true, minutes: 1080, line: 540 });
+  assert.deepEqual(L.calendarNow('2026-11-22', 540, 1080, at(10, 50)), { today: false, minutes: 650, line: null });
+  assert.equal(L.calendarNow('', 540, 1080, at(10, 50)).today, false);
+});
+
+test('a popover stands beside its block, under it when there is no room, and stays in the window', () => {
+  const size = { width: 340, height: 220 };
+  // Beside the block: 14 px to the right, a little above its top, the arrow near the top of the block.
+  assert.deepEqual(L.popoverPlace({ left: 44, right: 300, top: 400, bottom: 460 }, size, { width: 1440, height: 900 }),
+    { under: false, left: 314, top: 390, arrow: 25 });
+  // Near the bottom of the window it moves up and the arrow follows the block.
+  assert.deepEqual(L.popoverPlace({ left: 44, right: 300, top: 800, bottom: 830 }, size, { width: 1440, height: 900 }),
+    { under: false, left: 314, top: 672, arrow: 136 });
+  // No room beside a wide block: under it, at its left edge.
+  assert.deepEqual(L.popoverPlace({ left: 44, right: 800, top: 400, bottom: 460 }, size, { width: 860, height: 900 }),
+    { under: true, left: 44, top: 472, arrow: 20 });
+  // A block at the right edge: the popover stays inside the window.
+  assert.deepEqual(L.popoverPlace({ left: 700, right: 850, top: 100, bottom: 130 }, size, { width: 860, height: 900 }),
+    { under: true, left: 512, top: 142, arrow: 208 });
+});

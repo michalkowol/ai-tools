@@ -13,7 +13,8 @@ summary_timeout_seconds = 240
 jira_project_keys = ["PROJ"]
 
 [workday]
-# The 3-day board counts the free time of a day between these hours, without the meetings.
+# The 3-day board counts the free time of a day between these hours, without the meetings. The calendar on the
+# day plan page shows these hours (more when an event is outside them) and names the free windows in them.
 start = "09:00"
 end = "17:30"
 # Title of the team daily in Google Calendar. Its presence decides when the

@@ -9,7 +9,7 @@ allowed-tools: Bash(python3 *)
 
 A planning assistant, not a report: it shows the user what today holds. Keep the page short. Which cards are done
 today is decided on the 3-day board (`/daily-workflow:plan-3-days`); the day plan takes them as they are and adds
-the rest of the day: reviews, what needs attention, meetings, the timeline and the daily update.
+the rest of the day: reviews, what needs attention, the calendar of the day with its meetings and the daily update.
 
 CLI: `python3 "${CLAUDE_SKILL_DIR}/../../scripts/worklog.py"` (below: `worklog`). Data: `~/.ai/worklog`.
 Read before starting: [sources.md](references/sources.md) (exact queries), [gtd-rules.md](references/gtd-rules.md)
@@ -58,7 +58,8 @@ Tell the user it takes a few minutes, then work through the steps.
    - If today's calendar has the daily: `deep_work.status = "proposed"`, no event yet.
    - If there is no daily today: create the event now, see "Calendar block".
    - No deep focus card today or no window long enough: `status = "none"` and say so in `note`.
-7. Fill `day_class`, `headline`, `timeline`, `meetings` (with Agenda topics), `tomorrow_prep`, `follow_ups`,
+7. Fill `day_class`, `headline`, `meetings` (every timed event of today with its hours, the event URL and the
+   answer to the invitation, see `sources.md`; with Agenda topics), `tomorrow_prep`, `follow_ups`,
    `my_prs`, and `daily_update` (Yesterday from the Worklog, Today from the plan, Blockers).
 8. No Notion changes: the morning plan proposes none (see "Notion changes").
 9. Write `~/.ai/worklog/plans/<today>.json` (schema in `plan-schema.md`) and run `worklog render-plan` on it.
@@ -72,7 +73,7 @@ Tell the user it takes a few minutes, then work through the steps.
 2. `worklog meetings` and read today's daily transcript. If there is none, skip the analysis and continue (the
    block is still created).
 3. Extract from the transcript what `sources.md` lists under "Daily transcript". Refresh Slack mentions and DMs
-   since the morning and today's calendar.
+   since the morning and today's calendar (`meetings`, so the calendar on the page shows the day as it is now).
 4. Propose the plan correction: update `priorities` (a task that the daily added to or took off today), `code_review`, `deep_work`, `post_daily`
    (`plan_changes`, `team_blockers`, `needs_help`, `agreed`, `decisions`). Set `stage: "post-daily"`.
    Keep `progress` and `waiting_for` of the items you keep. The lists named in `manual_order` were arranged by the user on the page: keep the order of their items, put new
@@ -84,7 +85,8 @@ Tell the user it takes a few minutes, then work through the steps.
 
 ## Home mode (`home`)
 
-Only Google Calendar (today and tomorrow; the single calendar also holds work events, use them only as busy time)
+Only Google Calendar (today and tomorrow; the single calendar also holds work events, use them only as busy time:
+in `meetings` a work event is `{"start", "end", "busy": true}` without a title, and the page draws it as "Busy")
 and Notion cards with Category Home: Top, Overdue, Waiting For, Agenda. Limits from `gtd-rules.md` (Home mode
 plan). No Worklog, GitHub, Jira, Slack or Gmail. No calendar block. Notion changes with approval (see "Notion changes"). Output `plans/<today>-home.json`,
 `mode: "home"`, rendered the same way.
@@ -105,7 +107,7 @@ the consent for the ticks, the order and every clear note.
    (id, key, label, text, url, known), `reordered` (list names), `progress` (key, label, progress, waiting_for), `unknown` keys and the `open …` command. The order
    changes and the board moves change only the plan, never Notion.
 2. For every `done` item with a `notion_url` (its Notion card; for a review card the URL is the PR and the card is
-   the source): set Status `Done (today)` with `notion-update-page`. Change nothing else on the card. Other items (PRs, reviews, meetings, agenda points, notes) only stay ticked in the plan.
+   the source): set Status `Done (today)` with `notion-update-page`. Change nothing else on the card. Other items (PRs, reviews, agenda points, notes) only stay ticked in the plan.
 3. Carry out every note in `notes`, see "Notes for AI".
 4. Pipe one line per note into `worklog plan-result <file>`: `{"id": 3, "result": "applied: Reminder 2026-12-01"}`.
    The result starts with `applied:` (what changed), `skipped:` (why) or `failed:` (the reason). It re-renders the

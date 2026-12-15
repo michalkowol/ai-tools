@@ -1,15 +1,20 @@
 /*
  * daily-workflow plan page: components.
- * Plan page format 9
+ * Plan page format 10
  *
  * Copied into ~/.ai/worklog/plans/assets/ by `worklog render-plan` on every render. Do not edit the copy.
  * Light DOM custom elements (no shadow DOM), styled by plan.css (and base.css, the look shared with the other
  * pages). The renderer writes the content:
  *   <plan-page file>
- *     <header class="rail">headline, what the plan is, the three acts</header>
+ *     <header class="rail">headline, what the plan is,
+ *       <plan-calendar date from to>the hour lines (.hr), then in .evs the free windows (.free) and the events: a
+ *         block (.ev, data-start and data-end in minutes) followed by its popover (.pop; a busy block has none). The
+ *         popover of a meeting holds a <plan-item no-check> (a note for AI, no checkbox) with the agenda points as
+ *         <plan-item no-note> in its .sub; the popover of the Deep Work block holds text only.</plan-calendar>
+ *     </header>
  *     <main>
  *       <plan-section name [sortable]><h2>title[<span class="sum">the 🍅 of the section</span>]</h2>
- *         <div class="items"><plan-item key label [url] [pr] [progress] [waiting-for] [done]>
+ *         <div class="items"><plan-item key label [url] [pr] [progress] [waiting-for] [no-check] [no-note] [done]>
  *           <div class="cbody">
  *             <div class="ct"><span class="t">title[<span class="links">: one link per PR the item names</span>]</span>
  *               [<span class="e">estimate</span>]</div>
@@ -22,7 +27,8 @@
  *       <plan-section name="ai_notes" class="general">the note for the whole plan and its stored notes</plan-section>
  *     </main>
  *   </plan-page>
- * The page is readable without JS. With JS every <plan-item> gets a checkbox and an "add note" link (a note for AI:
+ * The page is readable without JS. With JS every <plan-item> gets a checkbox (not with no-check) and an "add note"
+ * link (not with no-note; a note for AI:
  * free text about what to do with the item), every section a "2 of 3" counter, the last section a field for a note
  * about the whole plan, and the bottom bar copies the "apply" prompt. In a sortable section the items get a grip:
  * drag it (native drag and drop) or press the arrow keys on it to reorder the list. Ticks, notes and the order live
@@ -31,12 +37,15 @@
  * load. Items with the same `pr` (the same pull request in two sections) are ticked together. A ticked or done item
  * goes to the end of its list and is hidden; "Show done (N)" at the end of the section shows them until the reload.
  * The List / Board switch in the header (remembered in localStorage, List by default) turns the page into a board:
- * the plan lists stacked on the left (each card only moves within its own list), In progress and Waiting in the
- * middle, Done on the right, the meetings as one line of text above it and the other sections below it. A card is dragged as a
+ * the calendar as a column on the left, then the plan lists stacked (each card only moves within its own list), In
+ * progress and Waiting in the middle and Done on the right; the other sections show in the list view only. A card is dragged as a
  * whole and lands where it is dropped; dropping it into Done ticks it, into In progress or Waiting gives it a
  * `progress` (and a "waiting for" text) that the prompt sends like a tick. Cards the JSON marks done stay in Done.
  * Two cards of one pull request move together and show as one card in the middle and in Done. The order inside the
  * middle and right columns lives only in localStorage.
+ * The calendar: a click on a block (or Enter or Space on it) opens its popover beside the block, one at a time; a
+ * click outside it, Esc or a second click on the block closes it. On the page of today's plan a line marks the
+ * current time and the events that are over are gray. A block with an agenda shows "ticked/all" after its title.
  * Load with <script defer src="..."> so all markup is parsed before upgrade.
  */
 (function () {
@@ -204,6 +213,32 @@
       PlanLogic.pendingOrders(lists, orders).forEach((o) => { out[o.order] = o.keys; });
       return out;
     },
+    // The calendar at a moment (`now`: a Date): whether `date` (YYYY-MM-DD) is that day, the minutes since midnight,
+    // and where the line of the current time stands, in minutes from `from`; null when it is another day or outside
+    // the shown hours.
+    calendarNow(date, from, to, now) {
+      const pad = (n) => String(n).padStart(2, '0');
+      const today = date === now.getFullYear() + '-' + pad(now.getMonth() + 1) + '-' + pad(now.getDate());
+      const minutes = now.getHours() * 60 + now.getMinutes();
+      return { today, minutes, line: today && minutes >= from && minutes <= to ? minutes - from : null };
+    },
+    // Where a popover stands in the window: beside its block with the arrow on the block, or under the block when
+    // there is no room beside it. block: {left, right, top, bottom}, size: {width, height} of the popover, view:
+    // {width, height} of the window. `arrow` is the place of the arrow along the edge it stands on.
+    popoverPlace(block, size, view) {
+      const gap = 14;
+      const edge = 8;
+      const clamp = (v, lo, hi) => Math.max(lo, Math.min(v, hi));
+      const lowest = Math.max(edge, view.height - size.height - edge);
+      if (block.right + gap + size.width > view.width - edge) {
+        const left = clamp(block.left, edge, Math.max(edge, view.width - size.width - edge));
+        return { under: true, left, top: Math.min(block.bottom + 12, lowest),
+          arrow: clamp(block.left + 20 - left, 12, Math.max(12, size.width - 26)) };
+      }
+      const top = clamp(block.top - 10, edge, lowest);
+      const aim = block.top + Math.min((block.bottom - block.top) / 2, 22);
+      return { under: false, left: block.right + gap, top, arrow: clamp(aim - top - 7, 10, Math.max(10, size.height - 26)) };
+    },
   };
   globalThis.PlanLogic = PlanLogic;
   if (typeof document === 'undefined') return;
@@ -255,27 +290,33 @@
 
   class PlanItem extends HTMLElement {
     connectedCallback() {
-      if (this.box) return;
-      this.box = el('input', 'cbx');
-      this.box.type = 'checkbox';
-      this.box.setAttribute('aria-label', 'Done');
-      this.prepend(this.box);
+      if (this.mine) return;
+      // A meeting in its popover cannot be ticked (no-check); an agenda point takes no note for AI (no-note).
+      if (!this.hasAttribute('no-check')) {
+        this.box = el('input', 'cbx');
+        this.box.type = 'checkbox';
+        this.box.setAttribute('aria-label', 'Done');
+        this.prepend(this.box);
+      }
 
       const reqs = this.querySelector(':scope > .reqs');
       this.sent = sentTexts(reqs);
-      this.nbtn = el('button', 'link nbtn', 'add note');
-      this.nbtn.type = 'button';
-      this.nbtn.title = 'Note for AI: what to do with this item';
       this.mine = el('div', 'mine');
       this.body = this.querySelector(':scope > .cbody');
-      // The link stands at the end of the line of text; an item without one has it on the title line.
-      const text = this.body && this.body.querySelector(':scope > .m');
-      const head = this.body && this.body.querySelector(':scope > .ct');
-      const estimate = head && head.querySelector(':scope > .e');
-      if (text) text.append(this.nbtn);
-      else if (estimate) estimate.before(this.nbtn);
-      else (head || this.body || this).append(this.nbtn);
-      (reqs || this.body || this.box).after(this.mine);
+      if (!this.hasAttribute('no-note')) {
+        this.nbtn = el('button', 'link nbtn', 'add note');
+        this.nbtn.type = 'button';
+        this.nbtn.title = 'Note for AI: what to do with this item';
+        // The link stands at the end of the line of text; an item without one has it on the title line.
+        const text = this.body && this.body.querySelector(':scope > .m');
+        const head = this.body && this.body.querySelector(':scope > .ct');
+        const estimate = head && head.querySelector(':scope > .e');
+        if (text) text.append(this.nbtn);
+        else if (estimate) estimate.before(this.nbtn);
+        else (head || this.body || this).append(this.nbtn);
+      }
+      const anchor = reqs || this.body || this.box;
+      if (anchor) anchor.after(this.mine); else this.prepend(this.mine);
     }
     get data() {
       return { key: this.getAttribute('key') || '', label: this.getAttribute('label') || '',
@@ -298,6 +339,7 @@
       return this.wfor;
     }
     show(on) {
+      if (!this.box) return;
       const done = this.hasAttribute('done');
       this.classList.toggle('ticked', done || on);
       this.box.checked = done || on;
@@ -307,7 +349,7 @@
     // The note typed on the page and not sent yet: click to edit.
     showNote(text) {
       this.classList.toggle('noted', !!text);
-      this.nbtn.textContent = text ? 'edit note' : 'add note';
+      if (this.nbtn) this.nbtn.textContent = text ? 'edit note' : 'add note';
       if (!text) { this.mine.replaceChildren(); return; }
       const view = el('div', 'mytext', 'Note: ' + text);
       view.title = 'Click to edit';
@@ -344,8 +386,110 @@
     }
   }
 
+  // The calendar of the day in the header (or beside the board). The renderer draws it; this adds what needs the
+  // clock (the line of the current time, past events in gray) and the popovers of the events.
+  class PlanCalendar extends HTMLElement {
+    connectedCallback() {
+      if (this.blocks) return;
+      this.from = Number(this.getAttribute('from')) || 0;
+      this.to = Number(this.getAttribute('to')) || 0;
+      this.blocks = [...this.querySelectorAll('.ev')];
+      this.current = null;
+      this.blocks.forEach((block) => {
+        const pop = block.nextElementSibling;
+        if (!pop || !pop.classList.contains('pop')) return;
+        block.pop = pop;
+        block.tabIndex = 0;
+        block.setAttribute('role', 'button');
+        block.setAttribute('aria-expanded', 'false');
+        block.counter = block.querySelector('.ec');
+      });
+      this.line = el('div', 'now');
+      this.line.hidden = true;
+      const box = this.querySelector(':scope > .evs');
+      if (box) box.append(this.line);
+
+      this.addEventListener('click', (ev) => {
+        const block = ev.target.closest('.ev');
+        if (block && block.pop) this.toggle(block);
+      });
+      this.addEventListener('keydown', (ev) => {
+        if ((ev.key !== 'Enter' && ev.key !== ' ') || !ev.target.pop) return;
+        ev.preventDefault();
+        this.toggle(ev.target);
+      });
+      // The path of the event, not the target: a click may replace its target (a note opens in place of its text).
+      document.addEventListener('click', (ev) => {
+        const open = this.current;
+        if (!open) return;
+        const path = ev.composedPath();
+        if (!path.includes(open) && !path.includes(open.pop)) this.close();
+      });
+      // Esc in a note field closes the note first (the page handles it and stops the default).
+      document.addEventListener('keydown', (ev) => {
+        const open = this.current;
+        if (ev.key !== 'Escape' || !open || ev.defaultPrevented) return;
+        this.close();
+        open.focus();
+      });
+      const place = () => this.place();
+      window.addEventListener('scroll', place, { passive: true, capture: true });
+      window.addEventListener('resize', place);
+      if (typeof ResizeObserver !== 'undefined') this.sizes = new ResizeObserver(place);
+      this.tick();
+      window.setInterval(() => this.tick(), 30000);
+    }
+    toggle(block) {
+      const same = this.current === block;
+      this.close();
+      if (same) return;
+      this.current = block;
+      block.classList.add('open');
+      block.setAttribute('aria-expanded', 'true');
+      block.pop.classList.add('open');
+      if (this.sizes) this.sizes.observe(block.pop);
+      this.place();
+    }
+    close() {
+      const block = this.current;
+      if (!block) return;
+      this.current = null;
+      block.classList.remove('open');
+      block.setAttribute('aria-expanded', 'false');
+      block.pop.classList.remove('open');
+      if (this.sizes) this.sizes.unobserve(block.pop);
+    }
+    place() {
+      const block = this.current;
+      if (!block) return;
+      const pop = block.pop;
+      const bar = document.querySelector('.bar.on');
+      const at = PlanLogic.popoverPlace(block.getBoundingClientRect(), { width: pop.offsetWidth, height: pop.offsetHeight },
+        { width: window.innerWidth, height: window.innerHeight - (bar ? bar.offsetHeight : 0) });
+      pop.classList.toggle('under', at.under);
+      pop.style.left = at.left + 'px';
+      pop.style.top = at.top + 'px';
+      pop.style.setProperty('--arrow', at.arrow + 'px');
+    }
+    // The line of the current time and the past events, on the page of today's plan only.
+    tick() {
+      const now = PlanLogic.calendarNow(this.getAttribute('date') || '', this.from, this.to, new Date());
+      this.blocks.forEach((b) => b.classList.toggle('past', now.today && Number(b.dataset.end) <= now.minutes));
+      this.line.hidden = now.line === null;
+      if (now.line !== null) this.line.style.setProperty('--at', String(now.line));
+    }
+    // "ticked/all" of the agenda points on every block that has an agenda.
+    count() {
+      this.blocks.forEach((block) => {
+        if (!block.counter || !block.pop) return;
+        const points = [...block.pop.querySelectorAll('.sub plan-item')];
+        block.counter.textContent = points.filter((i) => i.classList.contains('ticked')).length + '/' + points.length;
+      });
+    }
+  }
+
   // The board view: the sections of every left column (one gray column per group) and the columns in the middle and on
-  // the right. Every other section stays below the board.
+  // the right, with the calendar as a column before them. Every other section shows in the list view only.
   const BOARD_LEFT = [['code_review'], ['deep_work', 'priorities'], ['my_prs', 'needs_attention'],
     ['outside_limit', 'follow_ups']];
   const BOARD_ON = new Set(BOARD_LEFT.flat());
@@ -367,11 +511,14 @@
       this.boardStorage = PlanLogic.boardKey(file);
       this.nodes = [...this.querySelectorAll('plan-item')];
       this.sections = [...this.querySelectorAll('plan-section')];
+      this.calendar = this.querySelector('plan-calendar');
       this.editing = null;
 
       const general = this.querySelector('plan-section[name="ai_notes"]');
       this.generalSent = sentTexts(general && general.querySelector(':scope > .reqs[data-key="' + GENERAL + '"]'));
       this.ticks = PlanLogic.prune(this.items(), load(this.storage));
+      // A meeting has no checkbox any more: a tick an older page kept for it is dropped.
+      this.nodes.forEach((n) => { if (n.hasAttribute('no-check')) delete this.ticks[n.data.key]; });
       this.notes = PlanLogic.pruneNotes(this.items(), load(this.notesStorage), this.generalSent);
       this.progress = PlanLogic.pruneProgress(this.items(), this.ticks, load(this.progressStorage));
       this.boardOrder = load(this.boardStorage);
@@ -566,8 +713,12 @@
       if (this.switch) {
         [...this.switch.children].forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.view === view)));
       }
-      // The board's sections move into the board and back to their place in the page.
+      // The board's sections move into the board and back to their place in the page, and so does the calendar.
       (this.moved || []).forEach(({ section, mark, lane }) => { if (board) lane.append(section); else mark.after(section); });
+      if (this.calendar && this.calendarMark) {
+        this.calendar.close();
+        if (board) this.boardEl.prepend(this.calendar); else this.calendarMark.after(this.calendar);
+      }
       if (!board) this.nodes.forEach((n) => { n.classList.remove('twin'); n.draggable = false; });
       this.layout();
       this.update();
@@ -575,8 +726,10 @@
     buildBoard() {
       const main = this.querySelector(':scope > main');
       this.boardEl = el('div', 'board');
-      const meetings = [...this.querySelectorAll('plan-section[name="meetings"] > .items > plan-item')]
-        .map((m) => m.getAttribute('label')).filter(Boolean);
+      if (this.calendar) {
+        this.calendarMark = document.createComment(' calendar ');
+        this.calendar.before(this.calendarMark);
+      }
       const cols = el('div', 'bcols');
       const left = el('div', 'bcol');
       const mid = el('div', 'bcol');
@@ -607,7 +760,6 @@
         (l.place === 'done' ? right : mid).append(lane);
       });
       cols.append(left, mid, right);
-      if (meetings.length) this.boardEl.append(el('p', 'meetline', 'Meetings: ' + meetings.join(', ')));
       this.boardEl.append(cols);
       main.prepend(this.boardEl);
     }
@@ -728,6 +880,7 @@
         if (n !== this.editing) n.showNote(PlanLogic.pendingNote(n.data.key, n.sent, this.notes));
       });
       this.sections.forEach((s) => s.count());
+      if (this.calendar) this.calendar.count();
       this.countLanes();
       this.updateBar();
     }
@@ -738,8 +891,9 @@
     }
   }
 
-  // Items and sections first, so the page finds them upgraded.
+  // Items, sections and the calendar first, so the page finds them upgraded.
   customElements.define('plan-item', PlanItem);
   customElements.define('plan-section', PlanSection);
+  customElements.define('plan-calendar', PlanCalendar);
   customElements.define('plan-page', PlanPage);
 })();

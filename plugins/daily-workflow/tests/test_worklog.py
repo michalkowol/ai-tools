@@ -329,10 +329,13 @@ class PlanTest(WorklogTestCase):
         self.assertIn("&lt;script&gt;", page)
         self.assertNotIn("javascript:", page)
         self.assertIn('href="https://slack.com/x"', page)
-        # What the plan is stands under the headline as plain text; the acts are lines of text.
+        # What the plan is stands under the headline as plain text, then the calendar of the day. The acts of older
+        # plans (`timeline`) are not shown.
         self.assertIn('<header class="rail"><h1>&lt;script&gt;alert(1)&lt;/script&gt;</h1>'
                       '<p class="info">Mon 23 Nov, work plan, normal day</p>'
-                      '<div class="acts"><p class="act"><b>9 – 11</b>Daily</p></div></header>', page)
+                      '<plan-calendar date="2026-11-23" from="540" to="1080" style="--total:540">', page)
+        self.assertNotIn("9 – 11", page)
+        self.assertNotIn('class="act', page)
         # The labels that stay are plain words in the line under the title: deep and the states.
         self.assertIn('<span class="strong">proposed, created after the daily</span> · after daily', page)
         self.assertIn('<div class="ct"><span class="t">Task</span><span class="e">~4</span></div>'
@@ -350,7 +353,7 @@ class PlanTest(WorklogTestCase):
         self.assertEqual(page.count("🍅"), 1)
         self.assertIn('<span class="t">Report</span></div><div class="m"><span class="txt">weekly</span></div>', page)
         self.assertNotIn("briefing", page)
-        for old in ("eyebrow", 'class="k', 'class="hint"', 'class="act"><b>9 – 11</b>Daily</div>'):
+        for old in ("eyebrow", 'class="k', 'class="hint"'):
             self.assertNotIn(old, page)
         self.assertIn("Missing sources", page)
         self.assertNotIn("Resolved", page)
@@ -390,7 +393,11 @@ class PlanChecksTest(WorklogTestCase):
         self.assertIn('label="Task &quot;B&quot; &lt;x&gt;"', page)
         self.assertIn('<plan-page file="plans/2026-11-26.json">', page)
         self.assertIn('<plan-section name="deep_work"><h2>Deep Work</h2>', page)
-        self.assertIn('<plan-section name="meetings"><h2>Meetings</h2>', page)
+        # The meetings are on the calendar: the meeting takes a note for AI but no tick, an agenda point a tick only.
+        self.assertNotIn('<plan-section name="meetings"', page)
+        self.assertIn('<plan-item key="meetings|15:00 1:1 Alice" label="15:00 1:1 Alice" no-check>', page)
+        self.assertIn('<plan-item key="agenda|15:00 1:1 Alice|Promotion plan" label="Promotion plan" no-note>', page)
+        self.assertEqual((page.count(" no-check>"), page.count(" no-note>")), (1, 1))
         self.assertIn('<plan-section name="priorities" sortable><h2>', page)
         self.assertIn('<plan-section name="code_review" sortable><h2>', page)
         self.assertEqual(page.count(" sortable>"), 2)
@@ -453,7 +460,7 @@ class PlanChecksTest(WorklogTestCase):
         # Points of plain lists can be objects with the same key as the string form.
         self.assertIn('<plan-item key="daily_update.yesterday|Reviewed the import PRs" label="Reviewed the import PRs">'
                       '<div class="cbody"><div class="ct"><span class="t">Reviewed the import PRs' + two, page)
-        self.assertIn('<plan-item key="agenda|15:00 1:1 Alice|Import PRs" label="Import PRs">'
+        self.assertIn('<plan-item key="agenda|15:00 1:1 Alice|Import PRs" label="Import PRs" no-note>'
                       '<div class="cbody"><div class="ct"><span class="t">Import PRs' + two, page)
         self.assertIn('<plan-item key="agenda|15:00 1:1 Alice|Promotion plan"', page)
         self.assertEqual(page.count('<span class="links">'), 5)
@@ -508,7 +515,8 @@ class PlanChecksTest(WorklogTestCase):
         self.assertNotIn("ai_notes", data)
         page = path.with_suffix(".html").read_text()
         self.assertIn('key="priorities|https://www.notion.so/a" label="Task A" url="https://www.notion.so/a" done>', page)
-        self.assertIn('key="agenda|15:00 1:1 Alice|Promotion plan" label="Promotion plan" done>', page)
+        self.assertIn('key="agenda|15:00 1:1 Alice|Promotion plan" label="Promotion plan" no-note done>', page)
+        self.assertIn('<span class="et">1:1 Alice<span class="ec">1/1</span></span>', page)
 
     def test_review_card_links_the_pr_and_ticks_with_its_code_review_item(self):
         pr = "https://github.com/org/shop/pull/412"
@@ -672,6 +680,154 @@ class PlanChecksTest(WorklogTestCase):
         keys = [k for k, _ in plan.all_items(data)]
         self.assertIn("priorities|https://www.notion.so/a", keys)
         self.assertEqual(len(keys), len(set(keys)))
+
+
+class PlanCalendarTest(WorklogTestCase):
+    def calendar(self, data):
+        core.ensure_home()
+        page = plan.render({"date": "2026-11-23", **data}, "plans/2026-11-23.json")
+        return page[page.index("<plan-calendar"):page.index("</plan-calendar>")]
+
+    def blocks(self, cal):
+        """(classes, start, end, at, length, column, columns, title) of every block."""
+        found = re.findall(r'<div class="(ev [^"]*)" data-start="(\d+)" data-end="(\d+)" '
+                           r'style="--at:(\d+);--len:(\d+);--col:(\d+);--cols:(\d+)"[^>]*><span class="et">([^<]*)', cal)
+        return [(c, *map(int, n), t) for c, *n, t in found]
+
+    def test_the_grid_is_the_workday_widened_to_the_events_in_whole_hours(self):
+        empty = self.calendar({})
+        self.assertIn('<plan-calendar date="2026-11-23" from="540" to="1080" style="--total:540">', empty)
+        self.assertEqual(re.findall(r'<div class="hr" style="--at:(\d+)"><span>(\d+)</span>', empty),
+                         [(str(60 * i), str(9 + i)) for i in range(10)])
+        # An empty day has the same grid as a full one, with the whole workday free.
+        self.assertIn('<div class="free" style="--at:0;--len:510">8 h 30 min free</div>', empty)
+        self.assertEqual(self.blocks(empty), [])
+        wide = self.calendar({"meetings": [{"start": "07:30", "end": "08:00", "title": "Early"},
+                                           {"start": "18:00", "end": "18:20", "title": "Late"}]})
+        self.assertIn(' from="420" to="1140" style="--total:720">', wide)
+        self.assertEqual(self.blocks(wide), [("ev tall", 450, 480, 30, 30, 0, 1, "Early"),
+                                             ("ev short", 1080, 1100, 660, 20, 0, 1, "Late")])
+        (self.home / "config.toml").write_text('[workday]\nstart = "08:15"\nend = "16:00"\n')
+        core.reset_config_cache()
+        self.assertIn(' from="480" to="960" style="--total:480">', self.calendar({}))
+
+    def test_free_windows_are_the_gaps_of_the_workday_from_30_minutes(self):
+        cal = self.calendar({"meetings": [{"start": "09:10", "end": "09:25", "title": "Daily"},
+                                          {"start": "09:50", "end": "11:00", "title": "Review"},
+                                          {"start": "12:30", "end": "17:10", "title": "Workshop"},
+                                          {"start": "19:00", "end": "20:00", "title": "Dinner"}]})
+        # 09:00-09:10, 09:25-09:50 and 17:10-17:30 are shorter than 30 minutes; nothing is named after the workday.
+        self.assertEqual(re.findall(r'<div class="free" style="--at:(\d+);--len:(\d+)">([^<]*)</div>', cal),
+                         [("120", "90", "1 h 30 min free")])
+
+    def test_odd_hours_of_an_event(self):
+        cal = self.calendar({"meetings": [
+            {"start": "10:00", "end": "10:00", "title": "No length", "response": "needsAction"},
+            {"start": "12:00", "end": "25:00", "title": "Bad end"},
+            {"start": "23:00", "end": "00:30", "title": "Past midnight"},
+            {"start": "24:00", "end": "24:30", "title": "Tomorrow"}, {"start": "9", "title": "No minutes"},
+            {"start": "08:75", "title": "Bad start"}]})
+        # Without a usable end an event is 30 minutes long; one that runs past midnight is cut at the end of the day.
+        self.assertEqual([(c, start, end, t) for c, start, end, *_, t in self.blocks(cal)],
+                         [("ev maybe tall", 600, 630, "No length ?"), ("ev tall", 720, 750, "Bad end"),
+                          ("ev tall", 1380, 1440, "Past midnight")])
+        self.assertIn(' from="540" to="1440" style="--total:900">', cal)
+
+    def test_events_that_overlap_stand_side_by_side(self):
+        cal = self.calendar({"meetings": [{"start": "10:00", "end": "11:00", "title": "A"},
+                                          {"start": "10:30", "end": "11:30", "title": "B"},
+                                          {"start": "11:00", "end": "11:15", "title": "C"},
+                                          {"start": "11:30", "end": "12:00", "title": "D"}]})
+        self.assertEqual([(t, col, cols) for _, _, _, _, _, col, cols, t in self.blocks(cal)],
+                         [("A", 0, 2), ("B", 1, 2), ("C", 0, 2), ("D", 0, 1)])
+
+    def test_the_deep_work_block_is_drawn_once_from_deep_work(self):
+        url = "https://calendar.google.com/dw"
+        dw = {"status": "scheduled", "task": "PROJ-1 <x>", "start": "11:30", "end": "14:00", "event_url": url,
+              "note": "Tests left."}
+        for row in ({"start": "11:30", "end": "14:00", "title": "Deep Work: PROJ-1"},
+                    {"start": "11:00", "end": "14:00", "title": "Moved since", "event_url": url},
+                    {"start": "11:00", "end": "13:00", "title": "Marked", "deep_work": True}):
+            cal = self.calendar({"deep_work": dw, "meetings": [row, {"start": "15:00", "end": "15:30", "title": "Sync"}]})
+            self.assertEqual([(c, t) for c, *_, t in self.blocks(cal)],
+                             [("ev deep scheduled tall", "Deep Work: PROJ-1 &lt;x&gt;"), ("ev tall", "Sync")], row)
+        # Its popover holds text and the link to the event, nothing to tick or note.
+        self.assertIn('<div class="pop" role="dialog" aria-label="Deep Work: PROJ-1 &lt;x&gt;"><div class="cbody">'
+                      '<div class="ct"><span class="t">Deep Work: PROJ-1 &lt;x&gt;</span>'
+                      f'<a class="btn" href="{url}">Open in Calendar</a></div>'
+                      '<div class="m"><span class="txt">Mon 23 Nov · 11:30–14:00 · 2 h 30 min · '
+                      '<span class="strong">scheduled in the calendar</span></span></div>'
+                      '<p class="pn">Tests left.</p></div></div>', cal)
+        # A proposed block is not in the calendar yet: no link. Without a window there is no block.
+        proposed = self.calendar({"deep_work": {**dw, "status": "proposed", "event_url": ""}})
+        self.assertEqual([c for c, *_ in self.blocks(proposed)], ["ev deep proposed tall"])
+        self.assertNotIn("Open in Calendar", proposed)
+        self.assertIn("proposed, created after the daily", proposed)
+        self.assertEqual(self.blocks(self.calendar({"deep_work": {**dw, "status": "none"}})), [])
+        # A meeting at the hours of a block that is not drawn is a meeting.
+        cal = self.calendar({"deep_work": {**dw, "status": "none"}, "meetings": [{"start": "11:30", "end": "14:00", "title": "Offsite"}]})
+        self.assertEqual([(c, t) for c, *_, t in self.blocks(cal)], [("ev tall", "Offsite")])
+
+    def test_a_meeting_block_and_its_popover(self):
+        url = "https://calendar.google.com/m?a=1&b=2"
+        cal = self.calendar({
+            "meetings": [
+                {"start": "15:00", "end": "16:00", "title": "Sync <b>", "note": "Bring <notes>", "event_url": url,
+                 "agenda": ["Cursor format", "Retry policy", ""], "done": True},
+                {"start": "16:00", "end": "16:30", "title": "Demo", "response": "needs_action", "event_url": "javascript:x"},
+                {"start": "16:30", "title": "Prep", "response": "Tentative"},
+                {"start": "17:00", "end": "17:30", "title": "Declined", "response": "declined"},
+                {"end": "12:00", "title": "No start"}, {"start": "all day", "title": "All day"}, "junk",
+            ],
+            "done_items": ["agenda|15:00 Sync <b>|Cursor format"],
+            "ai_notes": [{"id": 1, "key": f"meetings|{url}", "text": "move it", "result": "applied: moved"},
+                         {"id": 2, "key": "agenda|15:00 Sync <b>|Retry policy", "text": "old note", "result": ""}],
+        })
+        # Not answered: "?" after the title; without an end the event is 30 minutes long; declined, without a start
+        # time or all day: not drawn.
+        self.assertEqual([(c, start, end, t) for c, start, end, *_, t in self.blocks(cal)],
+                         [("ev tall", 900, 960, "Sync &lt;b&gt;"), ("ev maybe tall", 960, 990, "Demo ?"),
+                          ("ev maybe tall", 990, 1020, "Prep ?")])
+        for gone in ("Declined", "No start", "All day", "junk", "javascript:"):
+            self.assertNotIn(gone, cal)
+        # The block: the counter of the agenda (ticked/all) after the title, the hours under it.
+        self.assertIn('title="Sync &lt;b&gt; 15:00–16:00"><span class="et">Sync &lt;b&gt;<span class="ec">1/2</span></span>'
+                      '<span class="eh">15:00–16:00</span></div>', cal)
+        # The popover: the meeting is an item with a note for AI and no checkbox (`done` on a meeting is not used),
+        # with the link to the event right of the title, its note, the notes already sent and the agenda.
+        href = "https://calendar.google.com/m?a=1&amp;b=2"
+        self.assertIn(
+            '<div class="pop" role="dialog" aria-label="Sync &lt;b&gt;">'
+            f'<plan-item key="meetings|{href}" label="15:00 Sync &lt;b&gt;" url="{href}" no-check><div class="cbody">'
+            f'<div class="ct"><span class="t">Sync &lt;b&gt;</span><a class="btn" href="{href}">Open in Calendar</a></div>'
+            '<div class="m"><span class="txt">Mon 23 Nov · 15:00–16:00 · 1 h</span></div>'
+            '<p class="pn">Bring &lt;notes&gt;</p></div>'
+            f'<div class="reqs" data-key="meetings|{href}"><div class="req" data-text="move it">Sent: move it · '
+            '<span class="strong">applied: moved</span></div></div>'
+            '<div class="sub"><h3>Agenda</h3><div class="items">'
+            '<plan-item key="agenda|15:00 Sync &lt;b&gt;|Cursor format" label="Cursor format" no-note done>', cal)
+        # A note an older page stored for an agenda point still stands under the point.
+        self.assertIn('label="Retry policy" no-note><div class="cbody"><div class="ct"><span class="t">Retry policy</span>'
+                      '</div></div><div class="reqs" data-key="agenda|15:00 Sync &lt;b&gt;|Retry policy">', cal)
+        self.assertIn('<span class="txt">Mon 23 Nov · 16:00–16:30 · 30 min · <span class="strong">not answered</span></span>', cal)
+        self.assertIn('<span class="txt">Mon 23 Nov · 16:30–17:00 · 30 min · <span class="strong">answered maybe</span></span>', cal)
+        self.assertEqual((cal.count("Open in Calendar"), cal.count('class="pop"'), cal.count("<h3>Agenda</h3>")), (1, 3, 1))
+
+    def test_home_mode_draws_work_events_as_busy_time(self):
+        cal = self.calendar({"mode": "home", "meetings": [
+            {"start": "07:30", "end": "08:00", "title": "School run"},
+            {"start": "09:10", "end": "09:25", "busy": True},
+            {"start": "09:30", "end": "17:00", "busy": True, "title": "Work title", "agenda": ["Work point"]},
+            {"start": "20:00", "end": "20:30", "title": "Call", "agenda": ["Leak"]}]})
+        self.assertEqual([(c, t) for c, *_, t in self.blocks(cal)],
+                         [("ev tall", "School run"), ("ev busy short", "Busy"), ("ev busy tall", "Busy"), ("ev tall", "Call")])
+        # A busy block has no title of its own and no popover.
+        for gone in ("Work title", "Work point"):
+            self.assertNotIn(gone, cal)
+        self.assertEqual(cal.count('class="pop"'), 2)
+        # Free windows are named in all the shown hours, not only in the workday.
+        self.assertEqual(re.findall(r'<div class="free"[^>]*>([^<]*)</div>', cal),
+                         ["30 min free", "1 h 10 min free", "3 h free", "30 min free"])
 
 
 class Plan3Test(WorklogTestCase):

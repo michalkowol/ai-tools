@@ -33,6 +33,12 @@ same command. Run independent sources in parallel. A source that fails or is not
 
 - One fetch for today 00:00 → tomorrow 24:00 in the user's time zone. Only today's events are drawn and classified,
   tomorrow's are for prep items.
+- `meetings`: one row per timed event of today, with `start` and `end` as `HH:MM`, the title, `event_url` (the
+  link to the event, `htmlLink`) and `response` (the user's own answer to the invitation: `accepted`,
+  `needs_action` or `tentative`). Leave out all-day events, events the user declined and the Deep Work block, which
+  is `deep_work`. The page draws the rows as the calendar of the day (`plan-schema.md`).
+- Home mode: a work event goes to `meetings` only as `{"start", "end", "busy": true}`. Never write its title, note,
+  agenda or URL into the home plan.
 - Free windows: between `[workday].start` and `[workday].end`, outside meetings, leaving 10 min buffers around them.
 - The daily: an event today whose title contains `[workday].daily_event_title`.
 - Changes: cancelled events, conflicts that went away → Resolved. New overlapping events → Needs attention.

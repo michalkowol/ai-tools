@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="html-spec" content="1">
+  <title>daily-workflow: a rendered day calendar on the day plan page</title>
+  <link rel="stylesheet" href="assets/style.css">
+  <script defer src="assets/global-components.js"></script>
+  <script defer src="assets/local-components.js"></script>
+</head>
+<body>
+<main>
+
+  <spec-header date="2026-12-15" status="implemented">
+    <h1>daily-workflow: a rendered day calendar on the day plan page</h1>
+    <p>The day plan page draws today's calendar: the meetings and the Deep Work block as blocks on an hour grid, as in a calendar app. A click on a block opens a popover with the details of the event. The Meetings section and the three acts of the day go away.</p>
+  </spec-header>
+
+  <section id="context">
+    <h2>Context</h2>
+    <p>The day plan shows the day as text: three acts in the left column and the list of meetings in the Meetings section. To see how long a meeting is and where the free time is, the calendar has to be open next to the plan. The user asked for a rendered calendar on the day plan and for a few mockups. The model is the day column of a calendar app and its event popover.</p>
+    <p>The decisions in short: the calendar stands in the left column in place of the three acts (<a href="#D1">D1</a>, <a href="#D2">D2</a>). The Meetings section goes away and its content moves into a popover that a click on an event opens (<a href="#D3">D3</a>, <a href="#D11">D11</a>). The board view holds the day column and the board only (<a href="#D4">D4</a>).</p>
+    <p>What follows from the current rules of the page and from the decisions, without a question:</p>
+    <ul>
+      <li>The renderer (<code>plan.py</code>) draws the calendar from the plan JSON: from <code>meetings</code> and <code>deep_work</code>. The drawing is readable without JS. JS adds what depends on the current time (<a href="#D9">D9</a>) and opens the popover (<a href="#D11">D11</a>); the renderer writes the content of the popover into the HTML next to the block.</li>
+      <li>The page does not connect to Google Calendar and changes nothing in it. It shows the state of the last run of the plan; <code>update</code> refreshes the calendar, so the drawing changes after the daily.</li>
+      <li>The Deep Work block is drawn once, from <code>deep_work</code>: <code>scheduled</code> as a block, <code>proposed</code> on the Deep Work tint with a dashed border (it is not in the calendar yet), <code>none</code> not at all. A <code>meetings</code> row that is the same block is not drawn a second time.</li>
+      <li>Events that overlap stand side by side.</li>
+      <li>Declined events are not drawn.</li>
+      <li>One popover is open at a time. It opens beside the block with an arrow pointing at it, and below the block when there is no room beside it. A click outside it, Esc or a second click on the block closes it. A block can be opened from the keyboard.</li>
+      <li>The popover of a meeting shows the title, the day, the hours and the length, in words the state of an invitation that waits for an answer, the meeting's note (<code>note</code>), the agenda points with checkboxes, one "add note" link for the meeting (<a href="#D14">D14</a>) and the "Open in Calendar" button in the header (<a href="#D16">D16</a>). Sent notes for AI and their results stand in the popover, as they stood under the row in the Meetings section.</li>
+      <li>The popover of the Deep Work block (<a href="#D17">D17</a>) shows the task with its links, the hours, the state of the block, its note and the button. A <code>proposed</code> block has no event yet, so its popover has no button.</li>
+      <li>An agenda point in the popover has the same key as it has in the Meetings section today, and the meeting keeps its key for the note for AI. Stored ticks and notes keep working, and the "Copy prompt" bar counts the changes made in the popover like the changes made in the lists. A note already stored for an agenda point is still shown under that point.</li>
+      <li>The counter on a block (<a href="#D15">D15</a>) counts the points ticked on the page or marked done in the plan, and changes when a point is ticked.</li>
+      <li>The calendar and the popover are the same in the list view and in the board view. In the board view the "Copy prompt" bar stays, because it sends the moves of the cards.</li>
+      <li>In home mode the plan stores work events as busy time: the hours without the title, so no title of a work event gets into the home plan. A "Busy" block has no popover.</li>
+      <li>The new fields in <code>meetings</code> (the event URL, the response state, the busy marker) are optional; the implementation names them. <code>deep_work</code> already holds the URL of its event as <code>event_url</code>. Older plans, rendered again on every <code>render-plan</code>, get a calendar from the fields they have: without the URL the popover has no button, without the response state the event is drawn as accepted. The <code>timeline</code> field of older plans is skipped.</li>
+      <li>The day plan skill and its references (<code>plan-schema.md</code>, <code>sources.md</code>) write the new fields and stop filling <code>timeline</code>.</li>
+      <li>Below 1100 px the left column moves to the top of the page, and the calendar with it.</li>
+      <li>Event titles, notes and agenda points are data: they are escaped like the rest of the plan.</li>
+      <li>The plan page format goes from 9 to 10, and the plugin version goes up.</li>
+    </ul>
+    <p>Mockups (made-up data, outside the repo): round 1 with a switch for every question from Q1 to Q12 in <code>~/.ai/worklog/mockups/day-plan-calendar-2026-12-15.html</code>, round 2 with the popover in <code>~/.ai/worklog/mockups/day-plan-calendar-popover-2026-12-15.html</code>. The second one opens with the decided options.</p>
+  </section>
+
+  <section id="facts">
+    <h2>Facts</h2>
+    <h3>The day plan page</h3>
+    <ul>
+      <li>The list view is two columns: a sticky left one (300 px) and the sections in white frames on the right (up to 760 px), with a 40 px gap. Below 1100 px the left column moves to the top. <cite><code>plugins/daily-workflow/scripts/wl/assets/plan.css</code>: <code>plan-page</code>, <code>.rail</code></cite></li>
+      <li>The left column holds the List / Board switch, the headline of the day, the line with the date and the mode, and at most three acts from <code>timeline</code>. It has the height of the window and its own scrolling. <cite><code>scripts/wl/plan.py</code> <code>render()</code>; <code>plan.css</code>: <code>.rail</code>, <code>.acts</code></cite></li>
+      <li>The Meetings section is a list of items "start–end title" with the note and the agenda points under it; an item and an agenda point can be ticked and can get a note for AI. <cite><code>plan.py</code> <code>render()</code>, function <code>meeting</code>; <code>skills/plan-day/references/plan-schema.md</code></cite></li>
+      <li>JS gives every meeting and every agenda point a checkbox and an "add note" link (a note for AI). A ticked meeting or agenda point stays ticked in the plan only; nothing changes outside it. The key of an agenda point is made of the start time and the title of the meeting and the text of the point. <cite><code>plan.py</code>: <code>Checks</code>, <code>item_key</code>, <code>render()</code>; <code>plan.js</code>, the comment at the top; <code>skills/plan-day/SKILL.md</code>, Apply, step 2</cite></li>
+      <li>In the board view the meetings are one line of text "Meetings: …" above three columns <code>minmax(300px, 1.3fr) minmax(280px, 1fr) minmax(260px, .9fr)</code>; the board uses the full width of the window. <cite><code>scripts/wl/assets/plan.js</code>, the board construction; <code>plan.css</code>: <code>.meetline</code>, <code>.bcols</code></cite></li>
+      <li>In the board view the sections that are not on the board stand below it: Meetings, For the daily, After the daily, Prep for tomorrow, Resolved, Notion changes and Notes for AI. <cite><code>plan.js</code>: <code>BOARD_LEFT</code>, <code>buildBoard()</code></cite></li>
+      <li>The page is static HTML from <code>worklog render-plan</code>, page format 9. Every render also re-renders all the other <code>plans/*.json</code>. <cite><code>plan.py</code>: <code>PAGE_FORMAT</code>; <code>plan-schema.md</code>, introduction</cite></li>
+    </ul>
+    <h3>Data</h3>
+    <ul>
+      <li><code>meetings[]</code> has the fields <code>start</code>, <code>end</code> (HH:MM), <code>title</code>, <code>note</code>, <code>agenda</code>. It has no event URL, no response state and no all-day marker. <cite><code>plan-schema.md</code>, the JSON example</cite></li>
+      <li><code>deep_work</code> has <code>status</code> (<code>proposed</code>, <code>scheduled</code>, <code>none</code>), <code>task</code>, <code>start</code>, <code>end</code> and <code>event_url</code>. <cite><code>plan-schema.md</code>, Field notes</cite></li>
+      <li>The stored plans are not consistent: in some the Deep Work block is also in <code>meetings</code>, in some only in <code>deep_work</code>. Meetings that overlap do occur. <cite>stored plans in <code>~/.ai/worklog/plans/</code>; only the structure was checked, no content is copied to the repo</cite></li>
+      <li>The shortest meeting in the schema example is 15 minutes long (Daily 09:10–09:25). <cite><code>plan-schema.md</code>, the JSON example</cite></li>
+      <li>The plan fetches the calendar once, from today 00:00 to tomorrow 24:00. Only today's events are classified, tomorrow's serve "Prep for tomorrow". <cite><code>skills/plan-day/references/sources.md</code>, Google Calendar</cite></li>
+      <li>Free time is counted between <code>[workday].start</code> and <code>[workday].end</code> (09:00 and 17:30 in the example), outside the meetings. The Deep Work block is at least <code>[deep_work].min_minutes</code> (90) long. <cite><code>plugins/daily-workflow/config.example.toml</code>; <code>sources.md</code></cite></li>
+      <li>By default the calendar connector returns regular events, "out of office", "focus time" and events from Gmail. Working location and birthdays come only on request. <cite>the definition of the <code>list_events</code> tool of the Google Calendar connector, the <code>eventType</code> parameter</cite></li>
+      <li>In home mode the single calendar also holds work events; the plan uses them as busy time only. <cite><code>skills/plan-day/SKILL.md</code>, Home mode</cite></li>
+      <li>Home mode is started with the <code>home</code> argument of the day plan skill (<code>/daily-workflow:plan-day home</code>). The result is a separate file <code>plans/&lt;today&gt;-home.json</code> with <code>mode: "home"</code>, rendered the same way. <cite><code>skills/plan-day/SKILL.md</code>, Modes and Home mode</cite></li>
+    </ul>
+    <h3>Look</h3>
+    <ul>
+      <li>The shared look of the pages: one sans-serif typeface, text from 12.5 px, gray text with a 4.5:1 contrast, red and amber only as the colour of text that needs attention. <cite><code>scripts/wl/assets/base.css</code>, the comment at the top</cite></li>
+      <li>The left column with the acts as lines of text and the coloured tints of the board lanes (<code>#F0EEE6</code>, <code>#F6E6DE</code>, <code>#ECE7DA</code>, <code>#E9EDE3</code>) are decisions of 14 December; the Deep Work section lost its coloured frame then. <cite>spec <a href="2026-12-14-inbox-and-day-plan-plain-pages.html">2026-12-14-inbox-and-day-plan-plain-pages</a>, Context, D2 and D5; <code>plan.css</code>: <code>.lane</code></cite></li>
+      <li>The 3-day board shows the meetings as text under the day and free time as a bar 4 px high. It does not draw an hour axis. <cite><code>skills/plan-3-days/references/board.md</code>; <code>scripts/wl/assets/plan3.css</code>: <code>.bar</code></cite></li>
+    </ul>
+    <h3>Model and mockups</h3>
+    <ul>
+      <li>The model: the day column of a calendar app. An hour grid, blocks as high as the event is long with the title and the hours, a light tint with a darker bar on the left, a red line at the current time, icons for recurring events and for a missing answer, a Deep Work block several hours long. <cite>a screenshot given in the session; untracked, with real data, not copied to the repo</cite></li>
+      <li>The model of the popover: a window beside the event block with an arrow pointing at the block. Inside it the title, the date and the hours, and the description of the event. <cite>the second screenshot given in the session (<code>dymek.jpg</code>); untracked, with real data, not copied to the repo</cite></li>
+      <li>The mockup of four layouts (A column on the left, B column on the right, C strip, D list with free windows) and of the other questions of round 1, checked in Chromium at 1440 px. With the scale fitted to a window 1000 px high a 7–21 day gets about 39 px per hour and short events lose their hours. <cite><code>~/.ai/worklog/mockups/day-plan-calendar-2026-12-15.html</code>, outside the repo</cite></li>
+      <li>The mockup of the popover with the decisions of round 1 applied, a switch for every question from Q13 to Q17 and the views List, Board and Home, checked in Chromium at 1440 px. The popover opens beside the block in the board view too; with two overlapping events it covers the neighbouring block. <cite><code>~/.ai/worklog/mockups/day-plan-calendar-popover-2026-12-15.html</code>, outside the repo</cite></li>
+    </ul>
+  </section>
+
+  <section id="out-of-scope">
+    <h2>Out of scope</h2>
+    <ul>
+      <li>Changing the calendar from the page: dragging, creating and moving events, answering invitations from the popover. Only the skill creates and moves the Deep Work block, as before.</li>
+      <li>All-day events: the calendar does not show them (<a href="#D9">D9</a>).</li>
+      <li>Placing the tasks of "Today's tasks" into hours. Tasks have no hours.</li>
+      <li>A live connection between the page and Google Calendar.</li>
+      <li>The 3-day board: it stays with the list of meetings and the time bar.</li>
+      <li>A week view.</li>
+      <li>Links to video calls on events.</li>
+      <li>The Inbox page.</li>
+    </ul>
+  </section>
+
+  <section id="decisions">
+    <h2>Decision log</h2>
+
+    <spec-decision did="D1" round="1" from="Q1" topic="Layout">
+      <p class="q">Where does the calendar stand in the list view, and in what form?</p>
+      <spec-option value="A" label="Day column in the left column" recommended chosen>An hour grid under the headline of the day, in the sticky left column (300 px). The shape of the day stays in view while the sections scroll. The column gets tall: a 9–18 day is 540 px.</spec-option>
+      <spec-option value="B" label="Day column on the right">A separate sticky column (250 px) to the right of the sections; the left column stays as it is. Three columns need a window of about 1350 px; in a narrower one the calendar moves to the top of the page.</spec-option>
+      <spec-option value="C" label="Horizontal strip above the sections">The hours from left to right in the first frame on the right. Low (about 80 px), but the titles of short meetings do not fit (the beginning stays, the full title is in the tooltip) and the strip scrolls out of view.</spec-option>
+      <spec-option value="D" label="List with free windows, no drawing">The Meetings section becomes a Calendar section: rows in time order with rows of free time between them. No time scale and the least work, but it is not a drawing of the calendar.</spec-option>
+      <p class="why">The shape of the day stays in view the whole time the sections scroll, and the right column is left for the lists.</p>
+    </spec-decision>
+
+    <spec-decision did="D2" round="1" from="Q2" topic="Layout">
+      <p class="q">What happens to the three acts of the day in the left column?</p>
+      <spec-option value="A" label="They go away, the calendar replaces them" recommended chosen>The acts say in words what the calendar draws. Without them the left column with a 9–18 day fits a window about 750 px high. The <code>timeline</code> field leaves the plan, the headline of the day stays.</spec-option>
+      <spec-option value="B" label="They stay above the calendar">The sentences say what each part of the day is for, which the drawing does not. The column grows by about 150 px and has to be scrolled on a laptop.</spec-option>
+      <spec-option value="C" label="They stay below the calendar">The calendar comes first, the acts are read after scrolling the column.</spec-option>
+      <p class="why">The acts say in words what the calendar draws, and without them the column with a 9–18 day fits the window. The <code>timeline</code> field leaves the plan: the skill does not fill it and the renderer does not show it.</p>
+    </spec-decision>
+
+    <spec-decision did="D3" round="1" from="Q3" topic="Layout">
+      <p class="q">What happens to the Meetings section?</p>
+      <spec-option value="A" label="Stays as it is" recommended>The calendar is the drawing, the list stays the place for the agenda, ticking and notes for AI. The meetings are then on the page twice.</spec-option>
+      <spec-option value="B" label="Only meetings with an agenda or a note stay">A shorter list. A meeting without an agenda and without a note is on the calendar only, so it cannot be ticked and no note for AI can be added to it.</spec-option>
+      <spec-option value="other" label="Other" chosen></spec-option>
+      <p class="note">Remove the Meetings section altogether. <br>A click on an event shows its details in a popover (see dymek.jpg): the agenda and checkboxes, and a button on the right to open it in the calendar.</p>
+      <p class="why">The Meetings section goes away in both views. What it held (the hours, the title, the meeting's note, the agenda points with checkboxes) moves into the popover of the event, so the meetings are on the page once. <a href="#D11">D11</a> describes the popover, <a href="#D13">D13</a> to <a href="#D17">D17</a> settle its details.</p>
+    </spec-decision>
+
+    <spec-decision did="D4" round="1" from="Q4" topic="Layout">
+      <p class="q">The calendar in the board view?</p>
+      <spec-option value="A" label="Day column to the left of the board" recommended chosen>A fourth column (240 px) before the lists; the "Meetings: …" line goes away. The board has the full width of the window, so there is room.</spec-option>
+      <spec-option value="B" label="Horizontal strip above the board">In place of the "Meetings: …" line. It takes no width from the columns, but the titles of short meetings do not fit.</spec-option>
+      <spec-option value="C" label="No calendar">The board stays as it is, with the "Meetings: …" line. The calendar is in the list view only.</spec-option>
+      <p class="note">On the board keep only the calendar and the kanban. Remove Meetings, For the daily and the other sections; the details are in "List".</p>
+      <p class="why">The board has the full width of the window, so the day column fits. The board view shows the day column and the board columns only. Everything that stands below the board today (For the daily, After the daily, Prep for tomorrow, Resolved, Notion changes, Notes for AI, the "Missing sources" and "Generated" lines) is in the list view only.</p>
+    </spec-decision>
+
+    <spec-decision did="D5" round="1" from="Q5" topic="Range">
+      <p class="q">Which days does the calendar show?</p>
+      <spec-option value="A" label="Today only" recommended chosen>The day plan is about today. Tomorrow is in "Prep for tomorrow" and on the 3-day board.</spec-option>
+      <spec-option value="B" label="Today and tomorrow">A second, narrower column (or a second strip) with tomorrow's events. The plan already fetches tomorrow's calendar, but in the left column the titles then get about 120 px each.</spec-option>
+      <p class="why">The day plan is about today, and one column leaves the titles the full width.</p>
+    </spec-decision>
+
+    <spec-decision did="D6" round="1" from="Q6" topic="Range">
+      <p class="q">Which hours does the calendar show?</p>
+      <spec-option value="A" label="The workday, widened to the events" recommended chosen>From <code>[workday].start</code> to <code>[workday].end</code>, rounded to whole hours. An earlier or later event widens the range. An empty day has the same grid as a full one.</spec-option>
+      <spec-option value="B" label="From the first event to the last">The shortest drawing, but its height changes every day, and a free morning or afternoon does not show.</spec-option>
+      <spec-option value="C" label="Fixed 7–20">Always the same grid, usually with empty hours at both ends (780 px at 60 px per hour).</spec-option>
+      <p class="why">The grid shows the whole workday, so a free morning and afternoon show too, and no event falls outside the drawing.</p>
+    </spec-decision>
+
+    <spec-decision did="D7" round="1" from="Q7" topic="Range">
+      <p class="q">What scale does the hour grid have?</p>
+      <spec-option value="A" label="Fixed: 60 px per hour" recommended chosen>15 minutes is one line of text (15 px), so the shortest meeting has a readable title. When the window is too low, the column scrolls.</spec-option>
+      <spec-option value="B" label="Fitted to the height of the window">The whole day always fits the window. In a low window an hour has less than 60 px, and short meetings overlap the next one or lose their hours.</spec-option>
+      <p class="why">At 60 px per hour a 15-minute meeting holds one line of text and does not overlap the next one.</p>
+    </spec-decision>
+
+    <spec-decision did="D8" round="1" from="Q8" topic="Look">
+      <p class="q">What do the event blocks look like?</p>
+      <spec-option value="A" label="A tint without a border, like the board lanes" recommended>A meeting on a gray tint (<code>#E8E6DE</code>), the Deep Work block on the tint of the "In progress" lane (<code>#F6E6DE</code>). The colour only says what is time for work.</spec-option>
+      <spec-option value="B" label="White with a gray border">Like the cards and the section frames. Deep Work has a dark border and a bold title. No colour, but many lines when there are many meetings.</spec-option>
+      <spec-option value="C" label="A tint and a bar on the left, as in calendar apps" chosen>As on the screenshot from the session: a gray bar on a meeting, a bar in the accent colour on Deep Work. The coloured edge that Deep Work lost with the plain look comes back.</spec-option>
+      <p class="why">The block looks as it does in the calendar app the model comes from. Only the bar of the Deep Work block has the accent colour, so the colour still means one thing: time for work.</p>
+    </spec-decision>
+
+    <spec-decision did="D9" round="1" from="Q9" topic="Look" amended-by="D20">
+      <p class="q">What else does the calendar show?</p>
+      <spec-option value="A" label="A line at the current time" recommended chosen>A line in the accent colour, moved by JS, only on the page of today's plan.</spec-option>
+      <spec-option value="B" label="Past events grayed out" recommended chosen>The title in gray text and a lighter tint. Also today only and only with JS.</spec-option>
+      <spec-option value="C" label="Free windows with their length" recommended chosen>A gap of 30 minutes or more within the workday holds a text, e.g. "1 h free". It shows at once where a task fits.</spec-option>
+      <spec-option value="D" label="All-day events" recommended>One line of text above the grid ("All day: …"). Without this option all-day events are not shown.</spec-option>
+      <p class="why">The "now" line, the graying of past events and the free windows show what the list of meetings did not say. All-day events are not shown, so the plan stores no marker for them.</p>
+    </spec-decision>
+
+    <spec-decision did="D10" round="1" from="Q10" topic="Data">
+      <p class="q">What about an event I have not answered (no answer, or "maybe")?</p>
+      <spec-option value="A" label="Drawn with a dashed border" recommended chosen>No tint, with a "?" after the title: it shows that the time may be taken and that the invitation waits for an answer. The plan stores a new field with the response state on the meeting.</spec-option>
+      <spec-option value="B" label="Drawn like the others">No new field. It does not show which invitations are waiting.</spec-option>
+      <spec-option value="C" label="Not drawn">The calendar shows only what is accepted. A free window may turn out to be taken.</spec-option>
+      <p class="why">It shows that the time may be taken and that the invitation waits for an answer. The plan stores the response state on the meeting in a new, optional field.</p>
+    </spec-decision>
+
+    <spec-decision did="D11" round="1" from="Q11" topic="Data">
+      <p class="q">What does a click on an event do?</p>
+      <spec-option value="A" label="Opens the event in Google Calendar" recommended>The title is a link, as on the other items of the plan. The plan stores a new field with the event URL on the meeting; without the URL the block is not clickable.</spec-option>
+      <spec-option value="B" label="Scrolls to the row in the Meetings section">It links the drawing with the list (agenda, note). It works only for meetings that have a row in the list, and only with JS.</spec-option>
+      <spec-option value="C" label="Nothing">The calendar is a drawing only. The full title and the hours are in the tooltip.</spec-option>
+      <spec-option value="other" label="Other" chosen></spec-option>
+      <p class="note">A click on an event shows its details in a popover (see dymek.jpg): the agenda and checkboxes, and a button on the right to open it in the calendar.</p>
+      <p class="why">A click opens a popover beside the block with the details of the event: the agenda with checkboxes and a button that opens the event in Google Calendar. The title of the block is not a link. The button needs the event URL, so the plan stores it on the meeting in a new, optional field; without the URL the popover has no button. It is the same note as in <a href="#D3">D3</a>.</p>
+    </spec-decision>
+
+    <spec-decision did="D12" round="1" from="Q12" topic="Data">
+      <p class="q">The calendar in home mode?</p>
+      <spec-option value="A" label="Yes, work as &quot;Busy&quot; without titles" recommended chosen>Home events with titles, work events as "Busy" blocks with a border only. In line with the rule of home mode.</spec-option>
+      <spec-option value="B" label="Yes, everything with titles">The same drawing as in work mode.</spec-option>
+      <spec-option value="C" label="No calendar in home mode">The home plan page stays as it is.</spec-option>
+      <p class="note">How do I turn on Home mode?</p>
+      <p class="why">In line with the rule of home mode: work events are busy time only. The note is a question and does not change the choice: home mode is the <code>home</code> argument of the day plan skill, which writes a separate plan and a separate page.</p>
+    </spec-decision>
+
+    <spec-decision did="D13" round="2" from="Q13" topic="Popover">
+      <p class="q">Does the meeting itself have a checkbox?</p>
+      <spec-option value="A" label="No, only the agenda points" recommended chosen>The calendar grays out a meeting that is over by itself (D9), so a checkbox on the meeting adds nothing. The <code>done</code> field stored on meetings is no longer used.</spec-option>
+      <spec-option value="B" label="Yes, next to the title in the popover">As today. A ticked meeting is grayed out on the calendar also before its time, e.g. when it was cancelled.</spec-option>
+      <p class="why">The calendar already grays out a meeting that is over, and a tick on a meeting changed nothing outside the plan.</p>
+    </spec-decision>
+
+    <spec-decision did="D14" round="2" from="Q14" topic="Popover">
+      <p class="q">Where in the popover can a note for AI be written?</p>
+      <spec-option value="A" label="On the meeting and on every agenda point" recommended>As today. The note knows which point it is about, and a sent note with its result stands under its row. A popover with a long agenda has many links.</spec-option>
+      <spec-option value="B" label="On the meeting only" chosen>One note per popover. A remark about an agenda point has to be described in words.</spec-option>
+      <spec-option value="C" label="No notes in the popover">The simplest popover. A remark about a meeting goes into the note for the whole plan and has to name the meeting.</spec-option>
+      <p class="why">One note per popover keeps the popover simple, and a remark about an agenda point fits into the note of its meeting. Agenda points lose the "add note" link.</p>
+    </spec-decision>
+
+    <spec-decision did="D15" round="2" from="Q15" topic="Popover">
+      <p class="q">How does a block on the calendar show that the meeting has an agenda?</p>
+      <spec-option value="A" label="A counter after the title, e.g. &quot;1/3&quot;" recommended chosen>The ticked points and all points. It shows which meetings are worth opening and how many points are left. In a narrow block the counter takes room from the title.</spec-option>
+      <spec-option value="B" label="Nothing">The block has the title and the hours only. To check whether a meeting has an agenda, it has to be clicked.</spec-option>
+      <p class="why">Without the Meetings section the agenda shows only in the popover. The counter says which meetings have one and how many points are left.</p>
+    </spec-decision>
+
+    <spec-decision did="D16" round="2" from="Q16" topic="Popover">
+      <p class="q">Where in the popover does the "Open in Calendar" button stand?</p>
+      <spec-option value="A" label="In the header, to the right of the title" recommended chosen>Always in the same place, also with a long agenda. The title has less width and wraps more often.</spec-option>
+      <spec-option value="B" label="At the bottom of the popover, on the right">The title has the full width. With a long agenda the button is lower.</spec-option>
+      <p class="why">The button is in the same place whatever the length of the agenda, and it is on the right, as the note in <a href="#D11">D11</a> asks.</p>
+    </spec-decision>
+
+    <spec-decision did="D17" round="2" from="Q17" topic="Popover">
+      <p class="q">What does a click on the Deep Work block show?</p>
+      <spec-option value="A" label="A popover with the details and the button" recommended chosen>The task, the hours, the state of the block and the note, plus the "Open in Calendar" button. Ticking and the note for AI stay in the Deep Work section only.</spec-option>
+      <spec-option value="B" label="A popover with a checkbox and a note for AI">The same as in the Deep Work section, in a second place. Both checkboxes tick together, like two cards of one PR.</spec-option>
+      <spec-option value="C" label="No popover, the click opens the event">The Deep Work block is a link to the calendar. It behaves differently from the other blocks.</spec-option>
+      <p class="why">The Deep Work block behaves like every other block, and ticking and the note for AI stay in one place, the Deep Work section.</p>
+    </spec-decision>
+
+    <spec-decision did="D18" after-implementation="2026-12-15" topic="Data">
+      <p class="q">What are the new fields of <code>meetings</code> called, and which values do they take?</p>
+      <p class="choice"><code>event_url</code> is the address of the event, for the "Open in Calendar" button. <code>response</code> is the user's answer to the invitation: <code>needs_action</code> and <code>tentative</code> are drawn with the dashed border and the "?" (the popover says "not answered" or "answered maybe"), <code>declined</code> is not drawn, any other value or no field is an accepted event. The spelling of the Calendar API (<code>needsAction</code>) is read the same way. <code>busy: true</code> marks a work event in home mode, written with its hours only.</p>
+      <p class="why">The context left the names to the implementation. <code>event_url</code> already names the same thing on <code>deep_work</code>. Both spellings of the answer are read, so an invitation without an answer is not drawn as accepted when the plan copies the value as the calendar gives it.</p>
+    </spec-decision>
+
+    <spec-decision did="D19" after-implementation="2026-12-15" topic="Data">
+      <p class="q">What is the key of a meeting that has an event URL?</p>
+      <p class="choice">The section and the event URL (<code>meetings|&lt;event_url&gt;</code>), by the rule every item of the page follows. A meeting without the URL keeps the key made of its start time and its title. The key of an agenda point does not change.</p>
+      <p class="why">No decision covered it. The key rule of the page already reads <code>event_url</code>, and with the URL a note for AI stays with its meeting when <code>update</code> moves or renames it. A note sent before the plan had the URL is still shown, in the Notes for AI section.</p>
+    </spec-decision>
+
+    <spec-decision did="D20" after-implementation="2026-12-15" topic="Look" amends="D9">
+      <p class="q">Where are the free windows named in home mode?</p>
+      <p class="choice">In all the hours the calendar shows, not only within the workday. In work mode the rule of <a href="#D9">D9</a> stays: within the workday.</p>
+      <p class="why">The workday in the config is the time of work. A home plan is about the hours around it, so with the rule of <a href="#D9">D9</a> a free evening would never be named.</p>
+    </spec-decision>
+
+    <spec-decision did="D21" after-implementation="2026-12-15" topic="Data">
+      <p class="q">How is an event with incomplete hours drawn?</p>
+      <p class="choice">An event without an end, or with an end equal to its start, is drawn 30 minutes long. An event whose end is earlier than its start runs past midnight and is cut at the end of the day. An event without a start time in the form <code>HH:MM</code> is not drawn.</p>
+      <p class="why">No decision covered it. A plan written by an older version of the skill still gets a drawing, and the calendar stays within today (<a href="#D5">D5</a>).</p>
+    </spec-decision>
+
+    <spec-decision did="D22" after-implementation="2026-12-15" topic="Data">
+      <p class="q">Which <code>meetings</code> row is the Deep Work block, so that it is not drawn a second time?</p>
+      <p class="choice">A row that carries <code>deep_work: true</code>, has the same <code>event_url</code> as <code>deep_work</code>, or has the same hours as the block. It is left out only when the block itself is drawn (<code>scheduled</code> or <code>proposed</code>).</p>
+      <p class="why">The context says the row is not drawn twice, but not how it is recognised, and the stored plans mark it in no single way. The three signs cover the marker the 3-day board uses for the block, a block whose hours changed since, and a row that has only the title and the hours.</p>
+    </spec-decision>
+
+    <spec-decision did="D23" after-implementation="2026-12-15" topic="Look">
+      <p class="q">What title does the Deep Work block have on the calendar?</p>
+      <p class="choice">The event title from <code>[deep_work].event_title</code> and the task, e.g. "Deep Work: PROJ-1234 event validation". Without a task it is the event title alone.</p>
+      <p class="why">No decision covered it. It is the title the skill gives the event in the calendar, so the block reads the same on the page and in the calendar app.</p>
+    </spec-decision>
+  </section>
+
+  <section id="prompt">
+    <h2>Prompt</h2>
+    <spec-prompt file=".agents/docs/specs/2026-12-15-day-plan-rendered-calendar.html"></spec-prompt>
+  </section>
+
+</main>
+</body>
+</html>
