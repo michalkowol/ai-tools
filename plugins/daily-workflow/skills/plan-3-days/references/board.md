@@ -70,6 +70,11 @@ keeps only `http(s)` links.
   notes on cards, `{"id": 1, "card": "<id>", "text": "…", "result": "", "at": "…"}`, oldest first.
   `worklog plan-3-days-result` fills in `result` (`applied: …`, `skipped: …` or `failed: …`). Never write `notes`
   by hand.
+- Cards added on the page: `worklog plan-3-days-apply` keeps the ones that are not in Notion yet in `new_cards`
+  (`{"new": "new-…", "title": "…", "category": ["Work"], "estimate": "None", "priority": "", "at": "backlog",
+  "zone": "light", "status": "Next Actions", "reminder": "", "result": ""}`). `worklog plan-3-days-result` moves a
+  created card into `cards` with its Notion `id` and `url`, the title it got and `new` (the id the page gave it),
+  and stores `result` (`failed: …`) on one that could not be created. Never write `new_cards` by hand.
 
 ## The page
 
@@ -93,10 +98,17 @@ The page is flat: the card is the only box, the days are columns without one, an
   project and the Status are not shown.
 - A note for AI on a card: "add note" opens a field on the card; the note stays on it as `Note: …` until the
   prompt is pasted. After `apply` it is shown as `Sent: …` with its result.
+- "Add card" next to the name of the Backlog opens a form: the title, and lists for the estimate (no estimate by
+  default), the category (Work) and the priority (none). "Add" puts the card into the Backlog and leaves the form
+  open for the next one; Escape or "Close" closes it. Such a card shows `new`, counts like any other card (the time
+  of its day, the zone, the Home counter, the filters) and has "edit" and "delete" until `apply` creates it in
+  Notion. After that the page shows the card from Notion, with the title it got and its link. A card that could
+  not be created stays, with `not created: …`.
 - Done is under the days. A resolved card starts there with its reason and can be moved out like any other.
-- A card is dragged, or clicked (Enter) and then a zone, the Backlog or Done is clicked. The moves, the notes and
-  the answers stay in the browser until "Copy prompt" at the bottom is pasted into the session. "Reset" puts every
-  card back where the page had it and keeps the notes.
+- A card is dragged, or clicked (Enter) and then a zone, the Backlog or Done is clicked. The moves, the cards
+  added on the page, the notes and the answers stay in the browser until "Copy prompt" at the bottom is pasted into
+  the session. "Reset" puts every card back where the page had it (a card added on the page into the Backlog) and
+  keeps the notes and the added cards.
 - Under the board: what happens to the cards left in the Backlog (no Reminder and Next Actions, the default; a
   Reminder on `next_day`; no change), which Deep Work windows to use (several can be ticked; none means no
   block), and a field for a note for AI about the whole plan.
@@ -109,12 +121,16 @@ The page is flat: the card is the only box, the days are columns without one, an
 {"id": "<page id>", "title": "…", "at": "2026-12-16", "zone": "light", "note": "change the estimate to 2"}
 {"id": "<page id>", "title": "…", "at": "backlog"}
 {"id": "<page id>", "title": "…", "at": "done"}
+{"new": "new-…", "title": "…", "estimate": "None", "category": "Work", "at": "2026-12-16", "zone": "light"}
+{"new": "new-…", "title": "…", "estimate": "2 x 🍅", "category": "Home", "at": "backlog", "priority": "P2", "note": "…"}
 {"backlog": "clear"}
 {"deep_work": ["w1"]}
 {"note": "keep Thursday afternoon free"}
 ```
 
-One line for every card of the board; `note` on a card line is the note for AI about that card. `deep_work` is
+One line for every card of the board; `note` on a card line is the note for AI about that card. A card added on
+the page has `new` (the id the page gave it) instead of `id`, the `estimate` as the Notion value, the `category`
+(`Work` or `Home`) and the `priority` when it has one. `deep_work` is
 there only when the page asked; an empty list means no block. The last line is the note for the whole plan, only
 when the user wrote one that the JSON does not store yet. A page of the old format names the Backlog `later`:
 `worklog plan-3-days-apply` reports such cards in `unknown`, so make the plan again.

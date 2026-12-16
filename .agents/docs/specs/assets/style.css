@@ -1,12 +1,12 @@
 /*
  * html-spec global style
- * html-spec format 1
+ * html-spec format 2
  *
  * Copied into .agents/docs/specs/assets/ by /html-spec:init from michalkowol/ai-tools.
  * Do not edit in the project: changes are made in the plugin and installed by re-running the init.
  *
  * Tokens, base typography, primitives and styles for the spec components
- * from global-components.js. Spec files must not carry their own styling.
+ * from global-components.js. Draft files must not carry their own styling.
  */
 
 :root {

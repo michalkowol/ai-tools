@@ -8,7 +8,8 @@
  *   <plan3-board file date generated-at [next-day next-day-label] [backlog] [applied-at] [note]>
  *     <plan3-day date name label free>meetings and the note of the day</plan3-day>
  *     <plan3-card card-id [href] [est] [assumed] category [priority] [deep] [due due-label] [pr] [highlight]
- *                 [resolved] at zone>title</plan3-card>
+ *                 [resolved] [new-id] at zone>title</plan3-card>   new-id: the page id it had as a card added here
+ *     <plan3-new new-id>why the last apply could not create this card added on the page</plan3-new>
  *     <plan3-note card-id [result]>a note for AI that was already pasted</plan3-note>
  *     <plan3-window window-id label [chosen]>note</plan3-window>     a free window for a Deep Work block
  *     <plan3-deep-note>…</plan3-deep-note>
@@ -19,8 +20,11 @@
  * between the meetings, as a number and a bar), then its Home cards and its deadlines. A card is dragged to a zone,
  * or clicked (Enter on the keyboard) and then the zone is clicked. The filters dim the cards that do not match,
  * wherever they stand. Every card can get a note for AI.
- * Where the cards stand, the notes and the answers live in localStorage until the prompt of the bottom bar is
- * pasted into the session; a plan made again (another generated-at) starts from the page.
+ * "Add card" next to the Backlog opens a form (title, estimate, category, priority) for a card that is not in Notion
+ * yet. Such a card starts in the Backlog, is planned like any other and can be edited and deleted; apply creates it
+ * in Notion, and the page drops its own copy once the renderer writes the card with that `new-id`.
+ * Where the cards stand, the cards added here, the notes and the answers live in localStorage until the prompt of
+ * the bottom bar is pasted into the session; a plan made again (another generated-at) starts from the page.
  * Load with <script defer src="..."> after plan3-logic.js, so all markup is parsed before upgrade.
  */
 (() => {
@@ -72,8 +76,13 @@
         category: n.getAttribute('category') || 'Work', priority: n.getAttribute('priority') || '',
         deep: n.hasAttribute('deep'), due: n.getAttribute('due') || '', dueLabel: n.getAttribute('due-label') || '',
         pr: n.hasAttribute('pr'), highlight: n.getAttribute('highlight') || '', resolved: n.getAttribute('resolved') || '',
-        at: n.getAttribute('at'), zone: n.getAttribute('zone'),
+        at: n.getAttribute('at'), zone: n.getAttribute('zone'), created: n.getAttribute('new-id') || '',
       }));
+      // The cards added on the page that apply has created since (by the id the page gave them), and why it could
+      // not create the others.
+      this.created = new Set(this.cards.map((c) => c.created).filter(Boolean));
+      this.failed = {};
+      kids('plan3-new').forEach((n) => { this.failed[n.getAttribute('new-id')] = n.textContent.trim(); });
       // The notes that were already pasted, per card, oldest first.
       this.sent = {};
       kids('plan3-note').forEach((n) => {
@@ -93,6 +102,7 @@
       this.filter = { ...L.NO_FILTER };
       this.selected = null;
       this.editing = null;
+      this.form = null;
       this.load();
       this.build();
       this.refresh();
@@ -112,6 +122,13 @@
       try { saved = JSON.parse(localStorage.getItem(this.key) || 'null'); } catch (err) { saved = null; }
       // A plan made again starts from the page, not from the moves of the plan it replaced.
       if (!saved || saved.gen !== this.gen) saved = {};
+      // The cards added on the page live in the browser until apply creates them; then the page has them from
+      // Notion and the copy kept here goes.
+      (Array.isArray(saved.added) ? saved.added : []).forEach((a) => {
+        if (!a || typeof a.id !== 'string' || this.created.has(a.id) || this.cards.some((c) => c.id === a.id)) return;
+        const card = L.newCard(a.id, { ...a, failed: this.failed[a.id] });
+        if (card.title) this.cards.push(card);
+      });
       const base = this.defaults();
       this.place = L.places(this.cards, this.days, saved.place);
       this.backlog = L.BACKLOG_RULES.includes(saved.backlog) && (saved.backlog !== 'next_day' || this.nextDay)
@@ -129,7 +146,9 @@
     }
 
     save() {
-      const state = { gen: this.gen, place: this.place, backlog: this.backlog, deep: this.deep, note: this.note,
+      const added = this.cards.filter((c) => c.added)
+        .map((c) => ({ id: c.id, title: c.title, est: c.est, category: c.category, priority: c.priority }));
+      const state = { gen: this.gen, place: this.place, added, backlog: this.backlog, deep: this.deep, note: this.note,
         notes: this.notes };
       try { localStorage.setItem(this.key, JSON.stringify(state)); } catch (err) { /* storage unavailable: lasts until reload */ }
     }
@@ -141,7 +160,16 @@
       const head = add(el('header', 'top'), el('h1', null, L.title(this.days)), info ? el('p', 'info', info) : null);
 
       this.backlogEl = this.section(L.BACKLOG, 'backlog', 'Backlog');
-      this.backlogEl.head.append(this.filters());
+      this.addBtn = el('button', 'btn add', 'Add card');
+      this.addBtn.type = 'button';
+      this.addBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.openForm(this.form && !this.form.id ? null : {});
+      });
+      this.formEl = el('form', 'addform');
+      this.formEl.hidden = true;
+      this.backlogEl.head.append(this.addBtn, this.filters());
+      this.backlogEl.insertBefore(this.formEl, this.backlogEl.cards);
       this.doneEl = this.section(L.DONE, 'done', 'Done');
 
       this.daysEl = el('div', 'days');
@@ -196,7 +224,7 @@
         if (id) this.move(id, at, zone);
       });
       const drop = (e) => {
-        if (!this.selected || e.target.closest('.card, .filters')) return;
+        if (!this.selected || e.target.closest('.card, .filters, .add, .addform')) return;
         e.stopPropagation();
         this.move(this.selected, at, zone);
       };
@@ -256,6 +284,75 @@
       return add(bar, ...controls, this.shownEl, this.clearBtn);
     }
 
+    // The form under the name of the Backlog: a new card ({}), or a card added on the page that is edited ({id}).
+    // Only the title is required; the estimate, the category and the priority start at their defaults (no
+    // estimate, Work, no priority). After "Add" the form stays open, empty, for the next card.
+    openForm(form) {
+      this.form = form;
+      const f = this.formEl;
+      f.hidden = !form;
+      f.replaceChildren();
+      if (!form) return;
+      const card = form.id ? this.cards.find((c) => c.id === form.id) : null;
+      const title = Object.assign(el('input', 'field title'), { type: 'text', value: card ? card.title : '',
+        placeholder: 'Title of the new card', maxLength: 200 });
+      title.setAttribute('aria-label', 'Title');
+      const select = (label, options, value) => {
+        const s = el('select', 'field');
+        s.setAttribute('aria-label', label);
+        options.forEach(([v, text]) => s.append(Object.assign(el('option', null, text), { value: v })));
+        s.value = value;
+        return s;
+      };
+      const est = select('Estimate', L.ESTIMATES.map((n) => [String(n), n ? L.estimateName(n) : 'No estimate']),
+        String(card ? card.est : 0));
+      const cat = select('Category', [['Work', 'Work'], ['Home', 'Home']], card ? card.category : 'Work');
+      const prio = select('Priority', [['', 'No priority']].concat(L.PRIORITIES.map((x) => [x, x])), card ? card.priority : '');
+      const ok = el('button', 'btn primary', card ? 'Save' : 'Add');
+      ok.type = 'submit';
+      const close = el('button', 'btn', card ? 'Cancel' : 'Close');
+      close.type = 'button';
+      close.addEventListener('click', () => this.openForm(null));
+      f.onsubmit = (e) => {
+        e.preventDefault();
+        const fields = { title: title.value, est: est.value, category: cat.value, priority: prio.value };
+        if (!fields.title.trim()) { title.focus(); return; }
+        if (card) this.change(card, fields); else this.addCard(fields);
+        this.openForm(card ? null : {});
+      };
+      f.onkeydown = (e) => { if (e.key === 'Escape') this.openForm(null); };
+      add(f, title, est, cat, prio, ok, close);
+      window.setTimeout(() => title.focus());
+    }
+
+    // A card added on the page has no Notion page yet: the page gives it an id, apply sends it back with the
+    // Notion page.
+    addCard(fields) {
+      const id = 'new-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+      const card = L.newCard(id, fields);
+      this.cards.push(card);
+      this.nodes.set(id, this.cardNode(card));
+      this.place[id] = { at: card.at, zone: card.zone };
+      this.refresh();
+    }
+
+    change(card, fields) {
+      Object.assign(card, L.newCard(card.id, { ...fields, failed: card.failed }));
+      this.refresh();
+    }
+
+    remove(card) {
+      if (!window.confirm(`Delete "${card.title}"? It is not in Notion yet.`)) return;
+      this.cards = this.cards.filter((c) => c !== card);
+      this.nodes.delete(card.id);
+      delete this.place[card.id];
+      delete this.notes[card.id];
+      if (this.selected === card.id) this.select(null);
+      if (this.editing === card.id) this.editing = null;
+      if (this.form && this.form.id === card.id) this.openForm(null);
+      this.refresh();
+    }
+
     cardNode(c) {
       const node = el('article', 'card');
       node.draggable = true;
@@ -286,7 +383,7 @@
       const node = this.nodes.get(c.id);
       const editing = this.editing === c.id;
       const note = (this.notes[c.id] || '').trim();
-      node.className = ['card', c.highlight ? 'hl' : '', this.selected === c.id ? 'selected' : '',
+      node.className = ['card', c.highlight ? 'hl' : '', c.added ? 'added' : '', this.selected === c.id ? 'selected' : '',
         note || editing ? 'noted' : ''].filter(Boolean).join(' ');
       // Text cannot be selected inside a draggable element, so the card does not drag while its note is written.
       node.draggable = !editing;
@@ -294,9 +391,18 @@
       noteBtn.type = 'button';
       noteBtn.addEventListener('click', (e) => { e.stopPropagation(); this.edit(editing ? null : c.id); });
       const open = c.href ? Object.assign(el('a', 'link', 'Notion'), { href: c.href, target: '_blank', rel: 'noopener' }) : null;
+      // A card added on the page is not in Notion yet, so it can still be edited and deleted here.
+      const own = (text, act) => {
+        const b = el('button', 'link', text);
+        b.type = 'button';
+        b.addEventListener('click', (e) => { e.stopPropagation(); act(); });
+        return b;
+      };
       const out = [
         add(el('div', 'ct'), el('span', 't', c.title), el('span', 'e', L.estimate(c))),
-        add(el('div', 'm'), parts(el('span', 'txt'), L.meta(c, this.place, this.days)), noteBtn, open),
+        add(el('div', 'm'), parts(el('span', 'txt'), L.meta(c, this.place, this.days)), noteBtn,
+          c.added ? own('edit', () => this.openForm({ id: c.id })) : null,
+          c.added ? own('delete', () => this.remove(c)) : null, open),
       ];
       (this.sent[c.id] || []).forEach((s) => {
         out.push(parts(el('p', 'n sent'), [['Sent: ' + s.text, ''], s.result ? [s.result, 'strong'] : null].filter(Boolean)));

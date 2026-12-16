@@ -31,6 +31,10 @@ h3 { margin-bottom: 6px; }
 .filters { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
 .filters input.field { width: 170px; }
 .shown { font-size: 13px; color: var(--muted); margin: 0 6px; }
+/* the form of a card added on the page, under the name of the Backlog */
+.addform { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-top: 10px; }
+.addform[hidden] { display: none; }
+.addform input.title { flex: 1; min-width: 240px; }
 
 /* card */
 .card { background: var(--white); border: 1px solid var(--line); border-radius: 6px; padding: 7px 10px; cursor: grab; }
@@ -45,7 +49,7 @@ h3 { margin-bottom: 6px; }
 .m { display: flex; gap: 10px; align-items: baseline; font-size: 12.5px; color: var(--muted); margin-top: 2px; }
 .m .txt { flex: 1; }
 .card button.link { opacity: 0; }
-.card:hover button.link, .card:focus-within button.link, .card.noted button.link { opacity: 1; }
+.card:hover button.link, .card:focus-within button.link, .card.noted button.link, .card.added button.link { opacity: 1; }
 .n { font-size: 13px; margin-top: 4px; }
 .n.sent { color: var(--muted); }
 .card textarea.field { width: 100%; margin-top: 6px; resize: vertical; }

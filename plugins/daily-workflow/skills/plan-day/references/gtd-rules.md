@@ -73,6 +73,9 @@ working days, into the Backlog or into Done.
   the Reminder and stay in Next Actions. The zone is not stored in Notion.
 - A note for AI written on a card of the board may change that card: any field and the Status, the body is only
   appended. It is carried out after the Status and Reminder of the board.
+- A card added on the board ("Add card") is created by the pasted prompt: an action title made from the typed one,
+  Category and Estimate from the form (Work and None when not changed), the priority tag when one was chosen, and
+  the Status and Reminder of its place like every card of the board. Left in the Backlog it is Next Actions.
 
 ## Reminder horizon
 
@@ -101,7 +104,7 @@ working days, into the Backlog or into Done.
 
 - Never change Notion without the user's consent. Show the change plan first, apply after an explicit yes.
 - One exception: the inbox skill's capture creates new cards with Status Inbox without asking. It never changes existing cards; processing applies only what the user filled in on the inbox page.
-- The `apply` prompt pasted from the 3-day board is the consent for the Statuses and Reminders listed under "3-day board", for the Deep Work blocks chosen on the page and for the clear notes for AI written on cards, each for its own card; an unclear note, or one that cannot be undone, is asked about first. On a card without a note it changes nothing else: Estimate, tags, Project and Due Date stay.
+- The `apply` prompt pasted from the 3-day board is the consent for the Statuses and Reminders listed under "3-day board", for creating the cards added on the page, for the Deep Work blocks chosen on the page and for the clear notes for AI written on cards, each for its own card; an unclear note, or one that cannot be undone, is asked about first. On a card without a note it changes nothing else: Estimate, tags, Project and Due Date stay.
 - The `apply` prompt pasted from the day plan page sets Status `Done (today)` on the ticked Notion cards and carries out the clear notes for AI written on the page without asking again; an unclear note, or one that cannot be undone, is asked about first. It changes nothing else.
 - Every card must have Status, Category and Estimate, otherwise it lands in the Inbox view.
 - Tags and projects only from existing options. Never create a new project; the one exception is a project name the user typed on the inbox page, which the inbox `apply` creates.

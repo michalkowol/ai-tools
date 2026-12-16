@@ -1046,6 +1046,95 @@ class Plan3Test(WorklogTestCase):
         self.assertEqual([n["id"] for n in self.apply(c1)["notes"]], [3])
         self.assertEqual(len(json.loads(path.read_text())["notes"]), 3)
 
+    def test_a_card_added_on_the_page_is_returned_to_create_and_becomes_a_card_once_created(self):
+        path = self.write(self.data())
+        first = {"new": "new-a", "title": "  call   the dentist ", "estimate": "2 x 🍅", "category": "Home",
+                 "priority": "P2", "at": "2026-12-15", "zone": "light", "note": " project Health "}
+        later = {"new": "new-b", "title": "Write <the> report", "estimate": "7 x 🍅", "category": "Other",
+                 "priority": "P9", "at": "2026-12-16"}
+        left = {"new": "new-c", "title": "Read the guide", "at": "backlog"}
+        ready = {"new": "new-d", "title": "Already done", "at": "done"}
+        result = self.apply(first, later, left, ready, {"new": "new-e", "title": "  ", "at": "backlog"},
+                            {"new": "new-f", "title": "x", "at": "2099-01-01"}, {"backlog": "keep"})
+        # The Status and Reminder of the place, like every card; a card left in the Backlog has nothing to keep, so
+        # it is Next Actions. Anything the form does not offer falls back to its default.
+        self.assertEqual(result["create"], [
+            {"new": "new-a", "title": "call the dentist", "category": ["Home"], "estimate": "2 x 🍅", "priority": "P2",
+             "status": "Today", "reminder": "2026-12-15"},
+            {"new": "new-b", "title": "Write <the> report", "category": ["Work"], "estimate": "None", "priority": "",
+             "status": "Next Actions", "reminder": "2026-12-16"},
+            {"new": "new-c", "title": "Read the guide", "category": ["Work"], "estimate": "None", "priority": "",
+             "status": "Next Actions", "reminder": ""},
+            {"new": "new-d", "title": "Already done", "category": ["Work"], "estimate": "None", "priority": "",
+             "status": "Done", "reminder": ""},
+        ])
+        self.assertEqual(result["unknown"], ["new-e", "new-f"])
+        self.assertEqual([c["id"] for c in result["changes"]], ["c2", "c3", "c7"])   # only cards that are in Notion
+        self.assertEqual(result["notes"], [{"id": 1, "card": "new-a", "title": "call the dentist", "url": "",
+                                            "text": "project Health"}])
+        # The cards not created yet are counted where they stand: the zone of the line, or the one of the estimate.
+        self.assertEqual(result["days"][0], {"date": "2026-12-15", "heavy": 1, "light": 2})
+        self.assertEqual(result["days"][1], {"date": "2026-12-16", "heavy": 1, "light": 1})
+        self.assertEqual((result["backlog"], result["done"]), (3, 2))
+        data = json.loads(path.read_text())
+        self.assertEqual([n["new"] for n in data["new_cards"]], ["new-a", "new-b", "new-c", "new-d"])
+        self.assertEqual(len(data["cards"]), 7)
+        page = path.with_suffix(".html").read_text()
+        self.assertNotIn("new-a", page)   # the page keeps its own copy until the card is created
+
+        # Pasted again before the cards are created: they are returned again, and so is the note, which could not
+        # be carried out on a card that is not in Notion.
+        again = self.apply(first, later, left, ready)
+        self.assertEqual([c["new"] for c in again["create"]], ["new-a", "new-b", "new-c", "new-d"])
+        self.assertEqual([(n["id"], n["card"], n["text"]) for n in again["notes"]], [(2, "new-a", "project Health")])
+        self.assertEqual(len(json.loads(path.read_text())["notes"]), 1)
+
+        out = self.run_cli("plan-3-days-result", "plan-3-days/2026-12-15.json", stdin="\n".join(json.dumps(r) for r in [
+            {"new": "new-a", "id": "n1", "url": "https://www.notion.so/n1", "title": "Call the dentist about <Friday>"},
+            {"new": "new-b", "result": "failed: Notion said no"},
+            {"new": "new-c", "id": "c1"},            # the page of a card the board already has
+            {"new": "new-d", "id": "n4", "url": "javascript:alert(1)"},
+            {"new": "gone", "id": "n9"},
+            {"id": 2, "result": "applied: Project Health"},
+        ]))
+        self.assertEqual(out.returncode, 0, out.stderr)
+        stored = json.loads(out.stdout)
+        self.assertEqual((stored["created"], stored["failed"], stored["updated"], stored["unknown"]),
+                         (["n1", "n4"], ["new-b"], [2], ["new-c", "gone"]))
+        data = json.loads(path.read_text())
+        self.assertEqual(data["cards"][-2], {
+            "id": "n1", "url": "https://www.notion.so/n1", "title": "Call the dentist about <Friday>", "category": ["Home"],
+            "estimate": "2 x 🍅", "priority": "P2", "status": "Today", "reminder": "2026-12-15", "new": "new-a"})
+        self.assertEqual((data["cards"][-1]["title"], data["cards"][-1]["url"]), ("Already done", ""))
+        self.assertEqual(data["placed"]["n1"], {"at": "2026-12-15", "zone": "light"})
+        self.assertEqual(data["placed"]["n4"]["at"], "done")
+        self.assertEqual([(n["new"], n["result"]) for n in data["new_cards"]],
+                         [("new-b", "failed: Notion said no"), ("new-c", "")])
+        self.assertEqual([(n["card"], n["result"]) for n in data["notes"]], [("n1", "applied: Project Health")])
+        page = path.with_suffix(".html").read_text()
+        self.assertIn('<plan3-card card-id="n1" href="https://www.notion.so/n1" est="2" category="Home" priority="P2" '
+                      'new-id="new-a" at="2026-12-15" zone="light">Call the dentist about &lt;Friday&gt;</plan3-card>', page)
+        self.assertIn('<plan3-note card-id="n1" result="applied: Project Health">project Health</plan3-note>', page)
+        self.assertIn('<plan3-new new-id="new-b">failed: Notion said no</plan3-new>', page)
+        self.assertNotIn('new-id="new-c"', page)
+
+        # The same prompt once more: a created card is a card like any other (its line moves it, nothing is created
+        # and its note is not carried out twice), the failed one is returned again and the one the page no longer
+        # has is dropped.
+        last = self.apply({**first, "at": "2026-12-17", "zone": "heavy"}, later, ready)
+        self.assertEqual(last["create"], [{"new": "new-b", "title": "Write <the> report", "category": ["Work"],
+                                           "estimate": "None", "priority": "", "status": "Next Actions",
+                                           "reminder": "2026-12-16"}])
+        self.assertEqual(last["notes"], [])
+        self.assertEqual(last["changes"], [{"id": "n1", "title": "Call the dentist about <Friday>",
+                                            "url": "https://www.notion.so/n1", "status": "Next Actions",
+                                            "reminder": "2026-12-17"}])
+        data = json.loads(path.read_text())
+        self.assertEqual([n["new"] for n in data["new_cards"]], ["new-b"])
+        self.assertEqual(data["new_cards"][0]["result"], "failed: Notion said no")
+        self.assertEqual(data["placed"]["n1"], {"at": "2026-12-17", "zone": "heavy"})
+        self.assertEqual(len(data["cards"]), 9)
+
     def test_backlog_rules_and_in_progress_cards_left_in_the_backlog(self):
         path = self.write(self.data())
         lines = [{"id": f"c{i}", "title": "x", "at": "backlog"} for i in range(1, 8)]

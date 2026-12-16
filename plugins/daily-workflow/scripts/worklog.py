@@ -15,7 +15,7 @@ Usage (the most common ones):
   worklog.py render-inbox inbox/2026-11-23-0930.json
   worklog.py render-plan-3-days plan-3-days/2026-11-23.json
   worklog.py plan-3-days-apply plan-3-days/2026-11-23.json < pasted-lines  # the cards with their notes, the Backlog rule and the Deep Work windows from the board
-  worklog.py plan-3-days-result plan-3-days/2026-11-23.json < result-lines # what became of the notes on cards
+  worklog.py plan-3-days-result plan-3-days/2026-11-23.json < result-lines # what became of the notes on cards and of the cards added on the page
   worklog.py knowledge start|files|check|add|record  # local knowledge base (md files) from Slack to-dos and channels
 """
 from __future__ import annotations
@@ -194,11 +194,12 @@ def read_json_lines() -> list[dict]:
 
 
 def cmd_plan3_result(args) -> int:
-    """What became of the notes on cards, one {"id": 1, "result": "applied: …"} line each on stdin: store the
-    results in the JSON and re-render."""
+    """What became of the notes on cards, one {"id": 1, "result": "applied: …"} line each on stdin, and of the cards
+    added on the page, {"new": "…", "id": "<Notion page id>", "url": "…", "title": "…"} or {"new": "…", "result":
+    "failed: …"}: store the results in the JSON and re-render."""
     path, label = plan_path(args.path)
     data = json.loads(path.read_text(encoding="utf-8"))
-    result = plan3.set_results(data, [line for line in read_json_lines() if "id" in line])
+    result = plan3.set_results(data, [line for line in read_json_lines() if "id" in line or "new" in line])
     core.write_json_atomic(path, data)
     result["open"] = f"open {host_path(plan3.render_file(path, label))}"
     dump(result)
@@ -308,9 +309,10 @@ def cmd_render_plan3(args) -> int:
 
 
 def cmd_plan3_apply(args) -> int:
-    """Lines pasted from the 3-day board ("Copy prompt") on stdin: store where every card stands, the notes written
-    on cards, the rule for the cards left in the Backlog, the chosen Deep Work windows and the note for the whole
-    plan, print the Notion changes and the new notes, and re-render."""
+    """Lines pasted from the 3-day board ("Copy prompt") on stdin: store where every card stands, the cards added
+    on the page, the notes written on cards, the rule for the cards left in the Backlog, the chosen Deep Work windows
+    and the note for the whole plan, print the Notion changes, the cards to create and the new notes, and
+    re-render."""
     path, label = plan_path(args.path)
     data = json.loads(path.read_text(encoding="utf-8"))
     try:
@@ -426,12 +428,12 @@ def main(argv: list[str] | None = None) -> int:
     p.set_defaults(func=cmd_render_plan3)
 
     p = sub.add_parser("plan-3-days-apply", help="store the board from the 3-day plan page and print the Notion "
-                                                 "changes (prompt lines on stdin)")
+                                                 "changes and the cards to create (prompt lines on stdin)")
     p.add_argument("path")
     p.set_defaults(func=cmd_plan3_apply)
 
-    p = sub.add_parser("plan-3-days-result", help="store the results of the notes on cards of the 3-day plan "
-                                                  "(id and result lines on stdin)")
+    p = sub.add_parser("plan-3-days-result", help="store the results of the notes on cards of the 3-day plan and "
+                                                  "the Notion pages of the cards added on its page (lines on stdin)")
     p.add_argument("path")
     p.set_defaults(func=cmd_plan3_result)
 

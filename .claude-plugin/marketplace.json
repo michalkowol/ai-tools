@@ -15,7 +15,7 @@
     },
     {
       "name": "html-spec",
-      "description": "Sets up a project for planning in HTML specs: skills, shared style and components, docs index",
+      "description": "Sets up a project for planning in specs: an HTML draft for the question rounds, a Markdown spec once it is finalized, the skill, the draft page style and components, docs index",
       "source": "./plugins/html-spec",
       "category": "productivity"
     },

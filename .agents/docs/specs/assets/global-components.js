@@ -1,9 +1,12 @@
 /*
  * html-spec global components
- * html-spec format 1
+ * html-spec format 2
  *
  * Copied into .agents/docs/specs/assets/ by /html-spec:init from michalkowol/ai-tools.
  * Do not edit in the project: changes are made in the plugin and installed by re-running the init.
+ *
+ * The page of a spec draft. A finalized spec is a Markdown file (format 2), so the page
+ * serves the question rounds; it also keeps showing specs finalized in HTML (format 1).
  *
  * Light DOM custom elements (no shadow DOM), styled by style.css:
  *   <spec-header date status>                     title, date, status
@@ -11,7 +14,7 @@
  *     <spec-option value label [recommended]>     one answer option
  *   <spec-decision did round [from] [topic] [ticket] [superseded-by] [amended-by] [amends] [outcome]>
  *     <spec-option value label [recommended] [chosen]>  all options, chosen marked
- *   <spec-decision did after-implementation="YYYY-MM-DD" …>  added after the implementation, <p class="choice"> instead of options
+ *   <spec-decision did after-implementation="YYYY-MM-DD" …>  format 1 only: added after the implementation, <p class="choice"> instead of options
  *   <spec-prompt file>                            prompt to paste back into the session
  *
  * Load with <script defer src="..."> so all markup is parsed before upgrade.
@@ -277,14 +280,16 @@
         this._text.value = [
           `/html-spec Finalize ${file}`,
           '',
-          'No open questions are left. Translate the spec to English if needed, set the status to decided and update .agents/docs/INDEX.md.',
+          'No open questions are left. Write the spec as Markdown in English with the status decided, delete this draft and update .agents/docs/INDEX.md.',
         ].join('\n');
         return;
       }
 
+      // Only a spec finalized in HTML (format 1) gets here: a draft becomes Markdown when it is finalized.
       const all = [...document.querySelectorAll('spec-decision')];
       const decisions = all.filter((d) => d.active);
       const undecided = all.filter((d) => d.outcome && !d.hasAttribute('superseded-by'));
+      const markdown = file.replace(/\.html$/, '.md');
       this._mode.textContent = 'Implementation prompt';
       this._text.value = [
         `Implement the spec ${file}.`,
@@ -294,9 +299,9 @@
         ...decisions.map((d) => `- ${d.summary}`),
         ...(undecided.length ? ['', 'Not decided (do not implement):', ...undecided.map((d) => `- ${d.summary}`)] : []),
         '',
-        'When done, set the spec status to implemented in the file and in .agents/docs/INDEX.md.',
-        'For every deviation from a decision (set superseded-by="Dn" on the old one, or amended-by="Dn" on the old one and amends="Dm" on the new one when only a part changes) and every choice you had to make that no decision covers, add <spec-decision did="Dn" after-implementation="YYYY-MM-DD"> (today\'s date) with <p class="q">, <p class="choice"> and <p class="why"> to the Decision log, and list these decisions in your answer. Bug fixes and refactorings get no decision.',
-        `After that, when a change in this session no longer matches the spec, do not edit the spec until asked (/html-spec Update ${file}): end your answer with one sentence saying the spec needs an update.`,
+        `When done, follow "After implementation" in the html-spec skill. This spec is still an HTML file, so convert it to Markdown first (${markdown}), then set its status to implemented in the file and in .agents/docs/INDEX.md.`,
+        'For every deviation from a decision and every choice you had to make that no decision covers, add a decision marked "After implementation" with today\'s date to the Decision log, and list these decisions in your answer. Bug fixes and refactorings get no decision.',
+        `After that, when a change in this session no longer matches the spec, do not edit the spec until asked (/html-spec Update ${markdown}): end your answer with one sentence saying the spec needs an update.`,
       ].join('\n');
     }
 

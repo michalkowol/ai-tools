@@ -7,7 +7,7 @@ Personal slash commands, skills and hooks for Claude Code, packaged as a plugin 
 ```bash
 /plugin marketplace add michalkowol/ai-tools   # or a local path to this checkout
 /plugin install mk@michalkowol
-/plugin install html-spec@michalkowol       # HTML specs, see below
+/plugin install html-spec@michalkowol       # specs, see below
 /plugin install daily-workflow@michalkowol   # optional, see plugins/daily-workflow/README.md
 /plugin install html-review@michalkowol      # optional, see plugins/html-review/README.md
 /plugin install risk-review@michalkowol      # optional, see plugins/risk-review/README.md
@@ -36,11 +36,13 @@ Plugin commands are namespaced, e.g. `/mk:commit`.
 
 ## Plugin `html-spec`
 
-`/html-spec:init` sets up a project for planning in HTML files. It copies the `html-spec` and `html-spec-extract` skills into the project's `.claude/skills/`, so every engineer can use them without this plugin, and creates `.agents/docs/specs/` with `.agents/docs/INDEX.md`.
+`/html-spec:init` sets up a project for planning in specs. It copies the `html-spec` skill into the project's `.claude/skills/`, so every engineer can use it without this plugin, and creates `.agents/docs/specs/` with `.agents/docs/INDEX.md`.
 
-The init also copies the global `style.css` and `global-components.js` to `.agents/docs/specs/assets/`, so specs open from the repo without a server or internet access. Re-running the init upgrades the skills and the assets and migrates existing specs to the current spec format (see `plugins/html-spec/skills/init/MIGRATIONS.md`).
+A spec starts as an HTML draft: the user answers the questions in the browser and pastes a generated prompt back into the session. When no questions are left, the draft is finalized into a Markdown file that replaces it, so the spec is easy to review and GitHub renders it. The Markdown holds the context, the facts and every decision, with the options that were not chosen collapsed.
 
-A spec follows the code after the implementation too. The implementer adds its own choices to the Decision log as decisions marked "after implementation", and `/html-spec Update <file>` records what changed later in the session, so the active decisions keep describing the code.
+The init also copies `style.css` and `global-components.js` of the draft page to `.agents/docs/specs/assets/`, so drafts open from the repo without a server or internet access. Re-running the init upgrades the skill and the assets and migrates existing specs to the current spec format (see `plugins/html-spec/skills/init/MIGRATIONS.md`). Specs finalized in HTML by an earlier version stay as they are; each becomes Markdown when it next changes, or on request with `/html-spec Convert <file>` or `/html-spec Convert all`.
+
+A spec follows the code after the implementation too. The implementer adds its own choices to the Decision log as decisions marked "After implementation", and `/html-spec Update <file>` records what changed later in the session, so the active decisions keep describing the code.
 
 ## Plugin `daily-workflow`
 

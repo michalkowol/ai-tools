@@ -179,3 +179,37 @@ test('the prompt has one line per card with its note, the Backlog rule, the wind
   assert.equal(L.summary(cards, place, { [a.id]: 'x', [b.id]: 'y' }), '2 moved, 2 card notes');
   assert.equal(L.summary(cards, L.places(cards, days), {}), '');
 });
+
+test('a card added on the page: the fields of the form, its line with `new`, and the summary', () => {
+  const a = L.newCard('new-1', { title: '  Call   the dentist ', est: '2', category: 'Home', priority: 'P2' });
+  assert.deepEqual([a.id, a.title, a.est, a.category, a.priority, a.added, a.at, a.zone, a.href],
+    ['new-1', 'Call the dentist', 2, 'Home', 'P2', true, 'backlog', 'heavy', '']);
+  // Without the other fields: no estimate, Work, no priority. A value the form does not offer is the default.
+  const b = L.newCard('new-2', { title: 'Write the report', est: '7', category: 'Other', priority: 'P9' });
+  assert.deepEqual([b.est, b.category, b.priority, b.zone], [0, 'Work', '', 'light']);
+  assert.equal(L.newCard('new-3').title, '');
+  assert.deepEqual([L.estimateName(0), L.estimateName(0.5), L.estimateName(10)], ['None', '0.5 x 🍅', '10 x 🍅']);
+  assert.equal(L.ESTIMATES[0], 0);
+
+  const old = card({ title: 'Old', at: 'backlog' });
+  const cards = [old, a, b];
+  const place = L.places(cards, days, { [a.id]: { at: D2, zone: 'light' } });
+  assert.deepEqual(place[b.id], { at: 'backlog', zone: 'light' });
+  assert.deepEqual(L.lines(cards, place, { [a.id]: ' project Health ' }), [
+    { id: old.id, title: 'Old', at: 'backlog' },
+    { new: 'new-1', title: 'Call the dentist', estimate: '2 x 🍅', category: 'Home', at: D2, priority: 'P2', zone: 'light',
+      note: 'project Health' },
+    { new: 'new-2', title: 'Write the report', estimate: 'None', category: 'Work', at: 'backlog' },
+  ]);
+  // A new card is counted like any other: no estimate puts no time on its day, a Home card is on the Home counter.
+  assert.equal(L.timeBar(cards, place, days[1]).planned, 0);
+  assert.equal(L.homeLine(cards, place, D2).text, 'Home 1 of 2');
+  assert.equal(L.matches(a, Object.assign({}, L.NO_FILTER, { text: 'dentist', cat: 'H', prio: 'P2', weight: 'heavy' })), true);
+  // It is not "moved": the prompt carries it wherever it stands.
+  assert.equal(L.moved(cards, place), 0);
+  assert.equal(L.summary(cards, place, { [a.id]: 'x' }), '2 new, 1 card note');
+  assert.deepEqual(L.meta(a, place, days), [['P2', ''], ['Home', ''], ['new', 'strong']]);
+  const failed = L.newCard('new-4', { title: 'x', failed: 'failed: Notion said no' });
+  assert.deepEqual(L.meta(failed, L.places([failed], days), days),
+    [['new', 'strong'], ['not created: Notion said no', 'over']]);
+});

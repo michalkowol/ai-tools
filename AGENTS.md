@@ -4,6 +4,6 @@ This repo is public. Never write real data from the user's work into any file he
 
 ## Specs
 
-Plans and design decisions are kept as HTML specs in `.agents/docs/specs/`, listed in `.agents/docs/INDEX.md`. Before working on a feature, check the index for a related spec and follow its decisions. Create new specs with `/html-spec`, extract repeated markup with `/html-spec-extract`.
+Plans and design decisions are kept as specs in `.agents/docs/specs/`, listed in `.agents/docs/INDEX.md`: a Markdown file per spec, or an HTML draft while the spec is still being planned. Before working on a feature, check the index for a related spec and follow its decisions. Create new specs with `/html-spec`.
 
-After implementing a spec, set its status to `implemented` in the file and in the index. For every deviation from a decision and every choice you had to make that no decision covers, add a decision marked `after-implementation="YYYY-MM-DD"` to its Decision log and list these decisions in your answer. After that, when a change in the session no longer matches the spec, do not edit the spec until asked (`/html-spec Update <file>`): end your answer with one sentence saying the spec needs an update.
+After implementing a spec, set its status to `implemented` in the file and in the index. For every deviation from a decision and every choice you had to make that no decision covers, add a decision marked `After implementation · YYYY-MM-DD` to its Decision log, in the form the `/html-spec` skill describes, and list these decisions in your answer. After that, when a change in the session no longer matches the spec, do not edit the spec until asked (`/html-spec Update <file>`): end your answer with one sentence saying the spec needs an update.

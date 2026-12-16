@@ -1,6 +1,6 @@
 {
   "name": "daily-workflow",
-  "version": "0.15.0",
+  "version": "0.16.0",
   "description": "Personal Work Logger (hooks that log work from parallel Claude Code sessions into a local Worklog), Morning (one command that runs the Inbox, the 3-day plan and the day plan in order), the 3-day plan (a drag-and-drop board that puts the Notion GTD cards on the next three days, starts resolved cards in Done, takes a note for AI on every card and sets the Reminders, Statuses and the Deep Work blocks), the day plan (before the daily, its post-daily update and a home mode, from the Worklog, GitHub, Calendar, Jira, Slack, Gmail and Notion) and Inbox (capture Slack messages and to-dos, PRs, email and sprint tickets into the Notion GTD Inbox, process it one entry at a time on an HTML page, and keep a local knowledge base built from Slack to-dos and followed channels).",
   "author": {
     "name": "Michał Kowol",

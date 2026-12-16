@@ -1,25 +1,26 @@
 ---
 name: html-spec
-description: Use when planning a change before implementation, or when the user asks for a plan, spec, design decisions or a "grill" in an HTML file - run the whole planning phase inside .agents/docs/specs/YYYY-MM-DD-short-name.html, where the user answers questions in the browser and pastes a generated prompt back into the session. Also use when the user asks to update a spec after its implementation (/html-spec Update, "update the spec") - record what changed in the session as new decisions
+description: Use when planning a change before implementation, or when the user asks for a plan, spec, design decisions or a "grill" - run the planning phase inside an HTML draft, .agents/docs/specs/YYYY-MM-DD-short-name.html, where the user answers questions in the browser and pastes a generated prompt back into the session, then finalize it into a Markdown spec that replaces the draft. Also use when the user asks to update a spec after its implementation (/html-spec Update, "update the spec") - record what changed in the session as new decisions - or to convert an old HTML spec to Markdown (/html-spec Convert)
 ---
 
 # HTML Spec
 
-The planning phase happens in an HTML file instead of in the chat. The file holds the context, the facts, the open questions, the decision log and a prompt the user copies back into the session. It stays in the repo as a history of the decisions.
+The planning phase happens in an HTML file instead of in the chat. The draft holds the context, the facts, the open questions, the decision log and a prompt the user copies back into the session. When no questions are left, the draft is finalized into a Markdown file that replaces it: Markdown is easy to review and GitHub renders it. The Markdown stays in the repo as a history of the decisions.
 
-The result is a spec (what and why), not a step-by-step plan. It holds no tasks, steps or progress. Work tracked outside the implementation is referenced with `ticket` on a decision.
+The result is a spec (what and why), not a step-by-step plan. It holds no tasks, steps or progress. Work tracked outside the implementation is referenced with a ticket on a decision.
 
-This skill only plans. It never implements in the same turn. The implementation starts when the user pastes the final prompt. After the implementation the skill updates the spec when the user asks (step 5).
+This skill only plans. It never implements in the same turn. The implementation starts when the user pastes the implementation prompt. After the implementation the skill updates the spec when the user asks (step 5).
 
 ## Files
 
-- Spec: `.agents/docs/specs/YYYY-MM-DD-short-name.html`. The date is the creation date and never changes. `short-name` is a kebab-case English slug, even when the session is in another language.
+- Draft: `.agents/docs/specs/YYYY-MM-DD-short-name.html`. It exists from the first round until the spec is finalized and is committed like any other file.
+- Spec: `.agents/docs/specs/YYYY-MM-DD-short-name.md`, the same name as the draft. From finalization on it is the only file of the spec.
+- The date is the creation date and never changes. `short-name` is a kebab-case English slug, even when the session is in another language.
 - Index: `.agents/docs/INDEX.md`.
-- Global style and components: `.agents/docs/specs/assets/style.css` and `.agents/docs/specs/assets/global-components.js`.
-- Project components: `.agents/docs/specs/assets/local-components.js`.
-- Template: `template.html` in this skill directory. Start every spec from it.
+- Style and components of the draft page: `.agents/docs/specs/assets/style.css` and `.agents/docs/specs/assets/global-components.js`.
+- Template: `template.html` in this skill directory. Start every draft from it.
 
-This skill was installed into the project by `/html-spec:init` from [michalkowol/ai-tools](https://github.com/michalkowol/ai-tools). The project structure (`.agents/docs/specs/`, `.agents/docs/specs/assets/` with `style.css`, `global-components.js` and `local-components.js`, `.agents/docs/INDEX.md`) is created by the init. If any of it is missing, stop and ask the user to run `/html-spec:init` instead of creating it here. The plugin is public:
+This skill was installed into the project by `/html-spec:init` from [michalkowol/ai-tools](https://github.com/michalkowol/ai-tools). The project structure (`.agents/docs/specs/`, `.agents/docs/specs/assets/` with `style.css` and `global-components.js`, `.agents/docs/INDEX.md`) is created by the init. If any of it is missing, stop and ask the user to run `/html-spec:init` instead of creating it here. The plugin is public:
 
 ```
 /plugin marketplace add michalkowol/ai-tools
@@ -30,13 +31,27 @@ Do not edit this skill in the project, change it in ai-tools and re-run the init
 
 ## Open command
 
-Every answer that points the user to a spec (a new draft, the next round, the finalized spec, an update after the implementation) ends with the command that opens it, in its own code block, with the path relative to the repo root:
+Every answer that points the user to a draft (a new draft, the next round) ends with the command that opens it, in its own code block, with the path relative to the repo root:
 
 ```
 open .agents/docs/specs/YYYY-MM-DD-short-name.html
 ```
 
+An answer that points to a Markdown spec gives its path. There is no page to open.
+
 ## Workflow
+
+What the user sends decides where to start:
+
+| The user sends | Start at |
+|----------------|----------|
+| A request to plan something: `/html-spec <request>`, "make a spec", "grill me" | Step 0 |
+| `/html-spec Round N answers for <file>` | Step 2 |
+| `/html-spec Finalize <file>` | Step 3 |
+| `/html-spec Update <file>`, "update the spec" | Step 5 |
+| `/html-spec Convert <file>`, `/html-spec Convert all` | Step 6 |
+
+Steps 0 and 1 are for a new spec only.
 
 ### 0. Gather facts and pick the path
 
@@ -50,20 +65,20 @@ Then build the decision tree and count the decisions:
 ### Quick path
 
 1. Ask the questions in the session (with the question tool if available): options, a recommended option first, the trade-off in one sentence.
-2. Create the spec from `template.html` straight away with `status="decided"`, in English: Context, Facts and Out of scope filled in, no Open questions section, Prompt at the end (final order).
-3. Record every answer as a `<spec-decision>` exactly as in step 2 below: all options with `chosen` on the picked ones, the user's note translated to English, the rationale.
-4. Add the row to `.agents/docs/INDEX.md` with status `decided`.
-5. Give the user the implementation prompt (the same text the `<spec-prompt>` generates) and end with the open command.
+2. Write the spec straight away as Markdown, without a draft, following the Markdown pattern below: `status: decided`, in English, with Context, Facts and Out of scope filled in.
+3. Record every answer as a decision in the Markdown form: all options, with the picked ones in the "Chosen" lines and the rest in the collapsed block, the user's note translated to English, the rationale. The meta line is `Round 1`.
+4. Add the row to `.agents/docs/INDEX.md` with status `decided` and a link to the `.md` file.
+5. Give the user the path of the spec and the implementation prompt (step 3, point 7).
 
-If an answer opens new questions and the total goes above 2, switch to the draft workflow: create the spec as `draft`, record the decisions made so far and put the new questions into Open questions.
+If an answer opens new questions and the total goes above 2, switch to the draft workflow: create the HTML draft, record the decisions made so far as `<spec-decision>` elements and put the new questions into Open questions.
 
-### 1. Create the spec (draft)
+### 1. Create the draft
 
 1. Facts are gathered in step 0.
 2. Copy `template.html` to `.agents/docs/specs/YYYY-MM-DD-short-name.html` and replace the example content. Keep the `<link>` and `<script>` tags unchanged.
 3. Fill in `<spec-header status="draft">`, Context, Facts (each with its source) and Out of scope.
 4. Write round 1 into Open questions (rules below).
-5. Add a row to `.agents/docs/INDEX.md` with status `draft`.
+5. Add a row to `.agents/docs/INDEX.md` with status `draft` and a link to the `.html` file.
 6. Tell the user the file path and ask them to open it, answer, and paste the prompt from the Prompt section under the questions. End with the open command.
 
 ### 2. Process a round
@@ -102,32 +117,50 @@ The user pastes a prompt that starts with `/html-spec Round N answers for <file>
 
 ### 3. Finalize
 
-When no open questions are left:
+When no open questions are left (the last round opened none, or the user pastes `/html-spec Finalize <file>`), the draft becomes the Markdown spec:
 
-1. If the session was in a language other than English, translate the whole file to English in place, including the users' notes in the Decision log and the alternatives that were not chosen. Keep the meaning, do not add sentences. The audience is engineers and agents.
-2. Remove the empty Open questions section and move the Prompt section to the end, so the page starts with Context.
-3. Find the decisions that need work outside this implementation (another team, a separate task, something that takes long). Ask the user for a ticket key or a link for each of them and set `ticket` on the decision. If the user asks, create the tickets (e.g. through Jira MCP). The spec is not a task tracker: it holds no tasks, owners or progress, only the reference to where the work is tracked.
-4. Set `status="decided"` in `<spec-header>` and in `INDEX.md`.
-5. The `<spec-prompt>` switches to the implementation prompt by itself. Tell the user to copy it into a new session or this one, and end with the open command.
+1. Find the decisions whose work happens outside this implementation (another team, a separate task, something that takes long) and that have no ticket yet. Ask the user for a ticket key or a link for each of them; when there is no such decision, do not ask. If the user asks, create the tickets (e.g. through Jira MCP). The spec is not a task tracker: it holds no tasks, owners or progress, only the reference to where the work is tracked. Out of scope items that are not decisions get no ticket.
+2. Write `.agents/docs/specs/YYYY-MM-DD-short-name.md`, the same name as the draft, following the Markdown pattern below, with `status: decided`, `updated` set to today and the tickets from point 1 in the meta lines of their decisions. It holds everything the draft holds except Open questions and Prompt: the title and the summary, Context, Facts with their sources, Out of scope, every other section of the draft, and every decision with all its options, its note and its rationale.
+3. The Markdown is in English. If the session was in another language, translate everything while writing: the title, the summary, the topics, the users' notes and the options that were not chosen. Keep the meaning, do not add sentences. The audience is engineers and agents.
+4. Check the Markdown against the draft before removing anything: the title and the summary; every section and what it holds (every fact with its source, every Out of scope item, tables, code); the same number of decisions; and for every decision its question, all its options with their `recommended` marks, its note, its rationale and its marks (round, question, topic, outcome, ticket, links to other decisions).
+5. Delete the draft HTML. The Markdown is now the spec.
+6. In `INDEX.md` set the status to `decided`, keep the title in sync with the `#` heading and change the link, its text and its target, to the `.md` file.
+7. Tell the user the path of the spec, in the language of the session, and give the implementation prompt in its own code block, to copy into a new session or this one:
+
+   ```
+   Implement the spec .agents/docs/specs/YYYY-MM-DD-short-name.md. Read the whole file first. Follow the decisions and respect Out of scope.
+   ```
+
+   The prompt does not repeat the decisions or the rules for after the implementation: the decisions are in the file, and the rules are in the note the init adds to `AGENTS.md` / `CLAUDE.md` and in step 4.
 
 ### 4. After implementation
 
-Whoever implements the spec sets `status="implemented"` in the file and in `INDEX.md` and, in the same turn, adds a decision for:
+Whoever implements the spec sets `status: implemented` and `updated` (today) in the front matter and the status in `INDEX.md` and, in the same turn, adds a decision for:
 
-- every deviation from a decision: the new decision supersedes or amends the old one (`superseded-by`, or `amended-by` / `amends`, as in step 2);
+- every deviation from a decision: the new decision supersedes or amends the old one;
 - every choice the implementation had to make that no decision covers (e.g. where a state file lives).
 
-Bug fixes and refactorings get no decision. Existing decisions are never edited or deleted. The implementer lists the added decisions in the answer.
+Bug fixes and refactorings get no decision. The implementer lists the added decisions in the answer.
 
-A decision added after the implementation has `after-implementation="YYYY-MM-DD"` (the day it was added) instead of `round` and `from`, and `<p class="choice">` instead of options, because the user was not asked. It gets the next `Dn` number and is written in the language of the spec:
+A decision added after the implementation gets the next `Dn` number, has `After implementation · YYYY-MM-DD` (the day it was added) in its meta line and a `**Choice:**` line instead of options, because the user was not asked. It is written in the language of the spec:
 
-```html
-<spec-decision did="D3" after-implementation="2026-11-30">
-  <p class="q">What is the default page size?</p>
-  <p class="choice">50, the same as the offset endpoint used.</p>
-  <p class="why">No decision covered it; clients that send no size keep getting the same number of orders.</p>
-</spec-decision>
+```markdown
+<a name="d3"></a>
+### D3: What is the default page size?
+
+After implementation · 2026-11-30
+
+**Choice:** 50, the same as the offset endpoint used.
+
+Why: No decision covered it; clients that send no size keep getting the same number of orders.
 ```
+
+Link a new decision to the one it changes:
+
+- The whole decision changes: strike the heading of the old one through (`### ~~D2: …~~`) and add `superseded by [D3](#d3)` to its meta line.
+- Only a part changes: add `amended by [D3](#d3)` to the meta line of the old one and `amends [D2](#d2)` to the meta line of the new one. The old decision stays active.
+
+Apart from these marks existing decisions are never edited or deleted.
 
 After that the spec is left alone while the work goes on in the session: do not update it after every change. When a later change no longer matches the spec (it contradicts an active decision, or adds behaviour or a choice that no decision covers), end the answer with one sentence saying the spec needs an update. Change the spec only when the user asks (step 5).
 
@@ -137,11 +170,170 @@ The user asks with `/html-spec Update <file>` or in their own words (e.g. "updat
 
 The code as it is now is the reference: the spec is brought in line with it, never the other way round. Go through what changed in the session since the implementation:
 
-1. Add a decision, in the form from step 4 with today's date, for every change that contradicts an active decision (link them with `superseded-by`, or `amended-by` / `amends`) and for every new behaviour or choice that no decision covers. Bug fixes and refactorings get no decision.
+1. Add a decision, in the form from step 4 with today's date, for every change that contradicts an active decision (link them as in step 4) and for every new behaviour or choice that no decision covers. Bug fixes and refactorings get no decision.
 2. Decisions are never deleted, so a repeated update only adds new ones. A decision added after the implementation that no longer holds is superseded like any other.
 3. If an Out of scope item was done after all, remove it from Out of scope and say in the new decision that it was out of scope at planning.
-4. Leave the rest as it is: Context, Facts and the status, which stays `implemented`. Do not add sections, and do not record limits, things that were not checked or lessons for the future.
-5. Write the changes to the file right away, without asking first. Then list in the answer what was added and end with the open command; the user sends corrections as a normal message. When nothing needs a decision, say so and leave the file unchanged.
+4. Set `updated` in the front matter to today. Leave the rest as it is: Context, Facts and the status, which stays `implemented`. Do not add sections, and do not record limits, things that were not checked or lessons for the future. There is no change log: the dated decisions are the history.
+5. Write the changes to the file right away, without asking first. Then list in the answer what was added and give the path of the spec; the user sends corrections as a normal message. When nothing needs a decision, say so and leave the file unchanged.
+
+### 6. Old HTML specs
+
+A project may still hold finalized specs in HTML: `<spec-header>` has `status="decided"` or `status="implemented"`. They were written before specs moved to Markdown. Such a spec becomes Markdown:
+
+- when it is about to change: at its implementation (step 4) or at an update (step 5). Convert it first, then make the change in the Markdown;
+- when the user asks, for one spec or for all of them: `/html-spec Convert <file>`, `/html-spec Convert all`, or in their own words.
+
+The init never converts them. To convert a spec:
+
+1. Write the `.md` file with the same name, following the Markdown pattern below. `created` is the `date` of `<spec-header>`, `status` stays as it is and `format` is the current one. `updated` is today when the conversion is part of a change to the spec (step 4 or 5). When the spec is only converted, `updated` is the date of its latest decision added after the implementation, or `created` when it has none.
+2. Turn every `<spec-decision>` into the Markdown form: `round` and `from`, or `after-implementation`, go to the meta line together with `topic`, `outcome`, `ticket`, `superseded-by`, `amended-by` and `amends`; the options with `chosen` become "Chosen" lines and the other options the collapsed block; `<p class="choice">` becomes the `**Choice:**` line, `<p class="note">` the note and `<p class="why">` the rationale.
+3. Turn other markup into its Markdown form: tables, lists, code blocks, inline code, `<cite>` into `Source: …`, links to decisions (`<a href="#D4">`) into `[D4](#d4)`. Markup of project components (elements whose name does not start with `spec-`; older projects defined them in `assets/local-components.js`) becomes plain Markdown with the same content. Leave out the Prompt section and an empty Open questions section.
+4. Change nothing else: not the content, the language, the decisions or the status.
+5. Check the Markdown against the HTML as in Finalize (point 4), then delete the HTML.
+6. Change the links to the old `.html` file, their text and their target, to the `.md` file: in `INDEX.md` and in the other specs that link to it. A link from this spec to another spec points to the file that spec has now.
+7. Tell the user which specs were converted and give their paths.
+
+## Markdown pattern
+
+A finalized spec is one Markdown file. Example of a spec that was implemented and updated later:
+
+````markdown
+---
+created: 2026-11-18
+updated: 2026-12-02
+status: implemented
+format: 2
+---
+
+# Cursor pagination for orders API
+
+The orders endpoint moves from offset to cursor pagination.
+
+## Context
+
+Clients skip orders when new ones arrive between two page requests.
+
+## Facts
+
+### API
+
+- The endpoint returns 50 orders per page. Source: `src/orders/api.ts:40-62`
+
+## Out of scope
+
+- Changes to the mobile client.
+
+## Decision log
+
+<a name="d1"></a>
+### D1: Which pagination does the endpoint use?
+
+Round 1 · from Q1 · topic: API
+
+**Chosen: A, Cursor** (recommended). Stable when orders are inserted; clients keep one opaque token.
+
+> Note: Both clients deploy on the same day.
+
+Why: Skipped orders are the reported problem and only a cursor removes it.
+
+<details>
+<summary>Not chosen (2)</summary>
+
+- **B, Offset with a snapshot time.** Keeps the page numbers, but needs a new index.
+- **C, Keep offset.** No work; the problem stays.
+
+</details>
+
+<a name="d2"></a>
+### ~~D2: Keep offset pagination as a fallback?~~
+
+Round 1 · from Q2 · superseded by [D4](#d4)
+
+**Chosen: A, Yes, behind a query parameter** (recommended). Safer rollout.
+
+Why: One client could not deploy on the same day.
+
+<details>
+<summary>Not chosen (1)</summary>
+
+- **B, No, remove it in the same change.** Less code, but no way back.
+
+</details>
+
+<a name="d3"></a>
+### D3: Does the admin panel get the same change?
+
+Round 1 · from Q3 · outcome: out-of-scope · ticket PROJ-1234
+
+Why: Another team owns the panel.
+
+<details>
+<summary>Options (2)</summary>
+
+- **A, Yes, in this change** (recommended). One release for both.
+- **B, Later.** The panel keeps offset pagination for now.
+
+</details>
+
+<a name="d4"></a>
+### D4: Keep offset pagination as a fallback?
+
+After implementation · 2026-11-30
+
+**Choice:** No, the fallback was removed.
+
+Why: Both clients moved to the cursor before the release, so the fallback had no caller.
+
+<a name="d5"></a>
+### D5: What is the largest page size?
+
+After implementation · 2026-12-02
+
+**Choice:** 200; a larger value is cut to 200.
+
+Why: No decision covered it and one client asked for 1000 orders in one request.
+````
+
+Front matter:
+
+| Field | Value |
+|-------|-------|
+| `created` | The creation date, the same as in the file name. Never changes. |
+| `updated` | The date of the last change of the spec. At finalization it is the day of the finalization. |
+| `status` | `decided`, then `implemented`. A spec with open questions is a draft and has no Markdown. |
+| `format` | The current spec format: the number in `<meta name="html-spec">` of `template.html` when the Markdown is written. The init uses it to migrate specs. Do not change it by hand. |
+
+Document:
+
+- `#` is the title, followed by the summary paragraph.
+- The sections come in this order: Context, Facts, Out of scope, Decision log. Add other sections (diagrams, tables, code samples) where the content needs them, in plain Markdown: GFM tables, fenced code blocks, Mermaid for diagrams.
+- Every fact ends with its source: `Source: …`. Facts may be grouped with `###`.
+- A reference to a decision is a link: `[D4](#d4)`.
+- No Prompt section and no change log.
+
+Decision:
+
+- An anchor line `<a name="dN"></a>` comes right before the heading, so `#dN` links to the decision.
+- The heading is `### DN: <question>`. A superseded decision has the whole heading struck through: `### ~~D2: …~~`.
+- The meta line is the first line under the heading: the parts that apply, in the order of this table, joined with ` · `:
+
+  | Part | When |
+  |------|------|
+  | `Round N` and `from Qn` | A decision from a question round. `from Qn` only when it came from a question of a draft. |
+  | `After implementation · YYYY-MM-DD` | Instead of the round, for a decision added after the implementation. |
+  | `topic: <topic>` | The question had a topic. |
+  | `outcome: deferred`, `dropped` or `out-of-scope` | The question ended without a decision. Such a decision is not active. |
+  | `superseded by [Dn](#dn)` | A newer decision replaces this one. It is not active. |
+  | `amended by [Dn](#dn)` | A newer decision changes a part of this one; several are separated with commas. It stays active. |
+  | `amends [Dm](#dm)` | This decision changes a part of an older one. |
+  | `ticket PROJ-1234` or `[ticket](https://…)` | The work is tracked outside this implementation. |
+
+- Every chosen option is its own paragraph: `**Chosen: A, Label** (recommended). Description.` A chosen option that was not recommended is `**Chosen: B, Label.** Description.` Several chosen options are separated with an empty line.
+- The user's note is a quote: `> Note: …`.
+- The rationale is a paragraph that starts with `Why:`.
+- The options that were not chosen are a collapsed list under the rationale, with the count in the summary. Keep the empty lines inside `<details>`, GitHub needs them to render the list. An item is `- **B, Label.** Description.`, or `- **A, Label** (recommended). Description.` when the option was recommended. Leave the block out when every option was chosen. The "Other" option is listed only when it was picked.
+- A question without a decision has no "Chosen" line and all its options in a block with the summary `Options (N)`.
+- A decision added after the implementation has a `**Choice:**` line instead of options.
 
 ## Questions
 
@@ -166,41 +358,38 @@ Follow the grilling method:
 
 | Date | Title | Status | File |
 |------|-------|--------|------|
-| 2026-11-18 | Cursor pagination for orders API | draft | [2026-11-18-orders-cursor-pagination.html](specs/2026-11-18-orders-cursor-pagination.html) |
+| 2026-11-20 | Export orders to CSV | draft | [2026-11-20-orders-csv-export.html](specs/2026-11-20-orders-csv-export.html) |
+| 2026-11-18 | Cursor pagination for orders API | decided | [2026-11-18-orders-cursor-pagination.md](specs/2026-11-18-orders-cursor-pagination.md) |
 ```
 
-Newest first. Keep the title in sync with the `<h1>` and the status in sync with `<spec-header>`.
+Newest first. Keep the title in sync with the title of the spec (`<h1>` of a draft, `#` of the Markdown) and the status in sync with the spec (`<spec-header>` of a draft, `status` in the front matter). A draft links to its `.html` file, a finalized spec to its `.md` file.
 
-## Structure, not styling
+## The draft page: structure, not styling
 
-A spec contains structure and content only. No `<style>` blocks, no `style=""` attributes, no inline scripts. Look and behaviour come from:
+A draft contains structure and content only. No `<style>` blocks, no `style=""` attributes, no inline scripts. Look and behaviour come from `assets/style.css` and `assets/global-components.js`, installed by the init.
 
-- `assets/style.css` and `assets/global-components.js` (global, installed by the init)
-- `assets/local-components.js` (project-specific)
+The `assets/` folder sits next to the specs, so `.agents/docs/specs/` holds only specs. Both files are linked with relative paths, so a draft opens straight from the repo (`file://`) without a server or internet access. Never edit them in the project: they are owned by the plugin and replaced when the init is re-run.
 
-The `assets/` folder sits next to the specs, so `.agents/docs/specs/` holds only specs. All three are linked with relative paths, so a spec opens straight from the repo (`file://`) without a server or internet access. Never edit `style.css` or `global-components.js` in the project: they are owned by the plugin and replaced when the init is re-run. Project-specific needs go to `local-components.js`.
-
-Every spec declares the spec format it was written for with `<meta name="html-spec" content="N">` (already in `template.html`). The init uses it to migrate old specs when the format changes. Keep the number from the template, do not change it by hand.
+Every draft declares the spec format it was written for with `<meta name="html-spec" content="N">` (already in `template.html`). Keep the number from the template, do not change it by hand. A Markdown spec declares the format in its front matter.
 
 ### Page skeleton
 
-While the spec is a `draft`, Open questions and Prompt come right after `<spec-header>`, so the user answers and copies the prompt without scrolling, and reads the rest only when needed. When the spec is finalized, Open questions is removed, Prompt moves to the end and the page keeps the reference order: Context, Facts, Out of scope, Decision log, Prompt.
+Open questions and Prompt come right after `<spec-header>`, so the user answers and copies the prompt without scrolling, and reads the rest only when needed.
 
 Conventions inside the sections:
 
 - Every fact ends with its source in `<cite>`: `<li>12 switches in 7 files. <cite>lines 6-34</cite></li>`. The style adds the "Source:" prefix, do not write it. Facts may be grouped with `<h3>`.
-- References to decisions and questions are explicit links: `<a href="#D6">D6</a>`. Decisions get their `id` automatically. Plain "D6" in text is not linked.
+- References to decisions are explicit links: `<a href="#D6">D6</a>`. Decisions get their `id` automatically. Plain "D6" in text is not linked. Questions have no `id`, refer to them as plain text.
 
 ```html
 <main>
   <spec-header date="YYYY-MM-DD" status="draft"> <h1>…</h1> <p>…</p> </spec-header>
-  <section id="questions"> <h2>Open questions</h2> <spec-question>… </section>  <!-- draft only -->
-  <section id="prompt"> <h2>Prompt</h2> <spec-prompt file="…"></spec-prompt> </section>   <!-- draft position -->
+  <section id="questions"> <h2>Open questions</h2> <spec-question>… </section>
+  <section id="prompt"> <h2>Prompt</h2> <spec-prompt file="…"></spec-prompt> </section>
   <section id="context"> <h2>Context</h2> … </section>
   <section id="facts"> <h2>Facts</h2> <ul><li>… <cite>source</cite></li></ul> </section>
   <section id="out-of-scope"> <h2>Out of scope</h2> <ul>…</ul> </section>
   <section id="decisions"> <h2>Decision log</h2> <spec-decision>… </section>
-  <!-- after finalizing, Prompt moves here -->
 </main>
 ```
 
@@ -241,8 +430,8 @@ Classes:
 
 Light DOM custom elements, so `style.css` styles them directly. Answers are saved in `localStorage` under `html-spec:<path>`, so a page reload keeps them.
 
-`<spec-header date="YYYY-MM-DD" status="draft|decided|implemented">`
-: Children: `<h1>` title and an optional `<p>` summary. Renders the date and a status tag.
+`<spec-header date="YYYY-MM-DD" status="draft">`
+: Children: `<h1>` title and an optional `<p>` summary. Renders the date and a status tag. A draft always has `status="draft"`; `decided` and `implemented` appear only in old HTML specs (step 6).
 
 `<spec-question qid="Q1" round="1" [multiple] [show-if="Q1=A|B"] [no-other] [topic="…"]>`
 : Children: `<h3>` question, optional `<p>` context, then `<spec-option>` elements. Renders radios (checkboxes with `multiple`), an "Other" option and a note field. With `show-if` it is hidden until the referenced question has one of the listed values. Hidden questions are left out of the prompt.
@@ -250,22 +439,11 @@ Light DOM custom elements, so `style.css` styles them directly. Answers are save
 `<spec-option value="A" label="Short label" [recommended]>Description</spec-option>`
 : One option. `recommended` is preselected and tagged.
 
-`<spec-decision did="D1" round="1" [from="Q1"] [after-implementation="YYYY-MM-DD"] [topic="…"] [ticket="DARCH-123|https://…"] [superseded-by="D3"] [amended-by="D4"] [amends="D2"] [outcome="deferred|dropped|out-of-scope"]>`
-: Children: `<p class="q">` question, every `<spec-option>` of the question with `chosen` on the picked ones, optional `<p class="note">` user's note, `<p class="why">` rationale. Renders the chosen options with a check mark and the alternatives muted below them. Gets `id="D1"` for links. With `superseded-by` it is struck through and links to the newer decision. `amended-by` / `amends` show linked pills and keep the decision active. With `outcome` it shows the outcome pill and is not an active decision. `ticket` holds one Jira key (shown as a tag) or one URL, e.g. another team's ticket or a Slack thread (shown as a link); set it only for decisions whose work is tracked outside this implementation. With `after-implementation` (used instead of `round` and `from`) the header shows "after implementation" and the date: the decision was added after the implementation (steps 4 and 5). Such a decision holds `<p class="choice">` instead of options; specs from before the options use the same form.
+`<spec-decision did="D1" round="1" [from="Q1"] [topic="…"] [ticket="DARCH-123|https://…"] [superseded-by="D3"] [amended-by="D4"] [amends="D2"] [outcome="deferred|dropped|out-of-scope"]>`
+: Children: `<p class="q">` question, every `<spec-option>` of the question with `chosen` on the picked ones, optional `<p class="note">` user's note, `<p class="why">` rationale. Renders the chosen options with a check mark and the alternatives muted below them. Gets `id="D1"` for links. With `superseded-by` it is struck through and links to the newer decision. `amended-by` / `amends` show linked pills and keep the decision active. With `outcome` it shows the outcome pill and is not an active decision. `ticket` holds one Jira key (shown as a tag) or one URL, e.g. another team's ticket or a Slack thread (shown as a link); set it only for decisions whose work is tracked outside this implementation. Old HTML specs also hold decisions with `after-implementation="YYYY-MM-DD"` instead of `round` and `from`, and `<p class="choice">` instead of options.
 
 `<spec-prompt file=".agents/docs/specs/….html">`
 : Textarea with Copy and Reset answers buttons. The text is generated from the page:
   - open questions present: `/html-spec Round N answers for <file>` and one `Qn: A — Label` line per visible question (several picks joined with `; `, "Other" as plain `other`), with notes;
   - no questions, status `draft`: `/html-spec Finalize <file>`;
-  - status `decided` or `implemented`: implementation prompt with active decisions (with notes, amendments and tickets), a "Not decided" block (decisions with `outcome`) and the rules of step 4.
-
-## local-components.js
-
-Each project may define its own components in `.agents/docs/specs/assets/local-components.js`. Every spec loads it with `<script defer src="assets/local-components.js">`.
-
-- Rule of three: extract markup into a local component only after the same pattern appears at least 3 times across the project's specs. Until then, repeat the plain HTML.
-- Before writing repeated markup, check the existing specs and `local-components.js`. Reuse a component if one exists.
-- Prefix local elements with the project name or `local-` (e.g. `<local-endpoint>`), never `spec-`.
-- Local components use the classes and tokens from `style.css`. If one needs extra CSS, it injects a single `<style>` tag from the script.
-- If a local component looks useful beyond this project, suggest moving it to `global-components.js` in [michalkowol/ai-tools](https://github.com/michalkowol/ai-tools). The user decides. After the change in the plugin, re-running the init brings it to every project.
-- For a sweep across all specs, use the `html-spec-extract` skill.
+  - status `decided` or `implemented` (old HTML specs only): implementation prompt with the active decisions and a "Not decided" block, which sends the implementer to step 4.

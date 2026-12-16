@@ -4,6 +4,8 @@
 
 | Date | Title | Status | File |
 |------|-------|--------|------|
+| 2026-12-16 | html-spec: Markdown as the last step of a spec | implemented | [2026-12-16-html-spec-markdown-export.html](specs/2026-12-16-html-spec-markdown-export.html) |
+| 2026-12-16 | daily-workflow: adding cards on the 3-day board | implemented | [2026-12-16-plan-3-days-add-cards.html](specs/2026-12-16-plan-3-days-add-cards.html) |
 | 2026-12-15 | risk-review: groups on the page (production code, test code, other), each with its own levels | implemented | [2026-12-15-risk-review-production-and-test-groups.html](specs/2026-12-15-risk-review-production-and-test-groups.html) |
 | 2026-12-15 | risk-review: "Viewed" and the level acceptance at the bottom, where the reading ends | implemented | [2026-12-15-risk-review-viewed-and-accept-at-the-bottom.html](specs/2026-12-15-risk-review-viewed-and-accept-at-the-bottom.html) |
 | 2026-12-15 | risk-review: a split proposal with a checkbox and a note, an AI line on PR comments and a copy-only prompt | implemented | [2026-12-15-risk-review-split-note-ai-line-copy-prompt.html](specs/2026-12-15-risk-review-split-note-ai-line-copy-prompt.html) |

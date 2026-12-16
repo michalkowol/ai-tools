@@ -14,8 +14,9 @@ Personal Claude Code plugin with five parts that share one local Worklog:
   base: md files built from Slack Saved and from the followed channels.
 - **3-day plan**: `/daily-workflow:plan-3-days` shows the Notion cards of this week on a board with the next three
   working days. You drag every card to a day, into the Backlog or into Done (cards that are already resolved,
-  e.g. a merged PR, start there) and can write a note for AI on any card; the pasted prompt sets the Reminders and
-  Statuses in Notion, carries out the notes and creates the Deep Work blocks.
+  e.g. a merged PR, start there), can write a note for AI on any card and can add cards that are not in Notion
+  yet; the pasted prompt sets the Reminders and Statuses in Notion, creates the new cards, carries out the notes
+  and creates the Deep Work blocks.
 - **Day plan**: `/daily-workflow:plan-day` builds the plan for today before the daily from the cards the board put
   on today, `update` corrects it from the daily transcript and moves the Deep Work block, `home` plans home tasks.
 
@@ -43,7 +44,7 @@ into `[notion].reading_list`. `[knowledge].dir` is the folder of the knowledge b
 | `/daily-workflow:worklog today`, `… jira PROJ-1234` | read the Worklog |
 | `/daily-workflow:morning` | the Inbox, the 3-day plan and the day plan in this order; after each pasted prompt the next step starts by itself |
 | `/daily-workflow:plan-3-days` | the board with the cards of this week and the next three working days, `open …` command for the host |
-| `/daily-workflow:plan-3-days apply …` | the prompt copied from the board: sets Status and Reminder of the cards in Notion, carries out the notes written on cards and creates or moves the Deep Work blocks |
+| `/daily-workflow:plan-3-days apply …` | the prompt copied from the board: sets Status and Reminder of the cards in Notion, creates the cards added on the board, carries out the notes written on cards and creates or moves the Deep Work blocks |
 | `/daily-workflow:plan-day` | day plan: catch-up of unsummarized sessions, sources, today's tasks from the board, `open …` command for the host |
 | `/daily-workflow:plan-day update` | after the daily: reads `~/.ai/worklog/meetings/<date>*.txt`, corrects the plan, creates or moves the Deep Work block |
 | `/daily-workflow:plan-day home` | home tasks from Calendar and Notion, no work sources, no calendar block |
@@ -89,12 +90,17 @@ it is due `not planned`, and a day says how many cards are due on it.
 Every card can get a note for AI ("add note"), e.g. "change the estimate to 2" or "move to Waiting for". A note may
 change its own card in Notion; after the prompt is applied, the card shows the note with its result.
 
+"Add card" next to the Backlog adds a card that is not in Notion yet: a title, and when needed an estimate (none by
+default), a category (Work) and a priority. The card starts in the Backlog, is planned like any other and can be
+edited and deleted on the page. The pasted prompt creates it in Notion with an action title made from the typed
+one, and with the Status and Reminder of its place; from then on it is a card of the board with its Notion link.
+
 Under the board: what happens to the cards left in the Backlog (by default they lose the Reminder and stay in Next
 Actions, so their priority decides when they come back), which free windows become Deep Work blocks, and a note
 for AI about the whole plan. "Copy prompt" in the bottom bar copies one line per card; pasting it is the consent,
 and it is applied at once: Status Today and a Reminder for the first day, Next Actions and a Reminder for the other
-days, Done, the notes on cards, and the Deep Work events with the marker from `[deep_work]`. The moves and the
-notes stay in the browser until then.
+days, Done, the new cards, the notes on cards, and the Deep Work events with the marker from `[deep_work]`. The
+moves, the added cards and the notes stay in the browser until then.
 
 ### Day plan
 
