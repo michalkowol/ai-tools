@@ -1,16 +1,16 @@
 ---
 name: init
-description: Use when setting up a project for HTML specs, or when the user asks to install, update or upgrade the html-spec skill in a repo - installs the html-spec skill into .claude/skills/ so every engineer on the project can use it, copies style.css and global-components.js for the draft page, creates .agents/docs/specs, .agents/docs/specs/assets, .agents/docs/INDEX.md and a note in CLAUDE.md / AGENTS.md, and on re-run upgrades them, migrates existing specs to the current format and removes what the plugin no longer installs
+description: Use when setting up a project for HTML specs, or when the user asks to install, update or upgrade the html-spec skill in a repo - installs the html-spec skill into .claude/skills/ so every engineer on the project can use it, copies style.css and global-components.js for the spec page, creates .agents/docs/specs, .agents/docs/specs/assets, .agents/docs/INDEX.md and a note in CLAUDE.md / AGENTS.md, and on re-run upgrades them, migrates existing specs to the current format and removes what the plugin no longer installs
 ---
 
 # HTML Spec Init
 
-Prepares a project for planning in specs: an HTML draft for the question rounds, a Markdown file once the spec is finalized. The project skill is copied into the repo and committed with it, so every engineer gets it without installing this plugin.
+Prepares a project for planning in specs: an HTML page for the question rounds and the decided spec, a Markdown file once the spec is implemented. The project skill is copied into the repo and committed with it, so every engineer gets it without installing this plugin.
 
 Source files, relative to this skill directory:
 
 - `templates/html-spec/` - planning skill (`SKILL.md`, `template.html`)
-- `assets/style.css`, `assets/global-components.js` - style and components of the draft page. The header of both holds the current spec format (`html-spec format N`).
+- `assets/style.css`, `assets/global-components.js` - style and components of the spec page. The header of both holds the current spec format (`html-spec format N`).
 - `MIGRATIONS.md` - how to migrate specs from an older format.
 
 ## What it creates in the project
@@ -28,15 +28,15 @@ Source files, relative to this skill directory:
    |------|-------|--------|------|
    ```
 
-4. `.agents/docs/specs/assets/` with `style.css` and `global-components.js` - copies of `assets/`. Drafts link them with relative paths (`assets/style.css`). The folder keeps the specs folder for specs only.
+4. `.agents/docs/specs/assets/` with `style.css` and `global-components.js` - copies of `assets/`. HTML specs link them with relative paths (`assets/style.css`). The folder keeps the specs folder for specs only.
 5. A note in the agent instructions file:
 
    ```markdown
    ## Specs
 
-   Plans and design decisions are kept as specs in `.agents/docs/specs/`, listed in `.agents/docs/INDEX.md`: a Markdown file per spec, or an HTML draft while the spec is still being planned. Before working on a feature, check the index for a related spec and follow its decisions. Create new specs with `/html-spec`.
+   Plans and design decisions are kept as specs in `.agents/docs/specs/`, listed in `.agents/docs/INDEX.md`: an HTML file while the spec is planned and decided, a Markdown file once it is implemented. Before working on a feature, check the index for a related spec and follow its decisions. Create new specs with `/html-spec`.
 
-   After implementing a spec, set its status to `implemented` in the file and in the index. For every deviation from a decision and every choice you had to make that no decision covers, add a decision marked `After implementation · YYYY-MM-DD` to its Decision log, in the form the `/html-spec` skill describes, and list these decisions in your answer. After that, when a change in the session no longer matches the spec, do not edit the spec until asked (`/html-spec Update <file>`): end your answer with one sentence saying the spec needs an update.
+   After implementing a spec, convert it to Markdown as the `/html-spec` skill describes and set its status to `implemented` in the file and in the index. For every deviation from a decision and every choice you had to make that no decision covers, add a decision marked `After implementation · YYYY-MM-DD` to its Decision log, in the form the `/html-spec` skill describes, and list these decisions in your answer. After that, when a change in the session no longer matches the spec, do not edit the spec until asked (`/html-spec Update <file>`): end your answer with one sentence saying the spec needs an update.
    ```
 
    The implementation prompt of a spec is one line and holds no rules, so a session that implements a spec takes them from the second paragraph. Keep it in sync with step 4 of the `html-spec` skill.
@@ -60,13 +60,13 @@ Re-running the init is how a project picks up a newer version. Besides updating 
 2. Read every spec in `.agents/docs/specs/` and its format: `format` in the front matter of a `.md` file, `<meta name="html-spec" content="N">` in an `.html` file. A file without it was not created by the skill: show it to the user instead of migrating it.
 3. For every spec below the current format, plan the steps from `MIGRATIONS.md`, in order. Show the user the list of specs with their format and what would change (one before / after example per kind of change).
 4. Wait for approval, then apply. Change structure only, never content, language, decisions or status.
-5. Never turn a finalized HTML spec into Markdown here. Report how many the project has and that each one becomes Markdown when it next changes, or when the user asks the skill (`/html-spec Convert <file>` or `/html-spec Convert all`).
+5. Never turn a finalized HTML spec into Markdown here. Report how many the project has and that each one becomes Markdown at its implementation (decided) or when it next changes (implemented), or when the user asks the skill (`/html-spec Convert <file>` or `/html-spec Convert all`).
 6. Remove what the plugin no longer installs (below).
 7. Open one draft in a browser if there is one, or at least check that every `.html` spec links `assets/style.css` and `assets/global-components.js` and that the files exist.
 
 ## Removed parts
 
-Earlier versions installed a second skill, `html-spec-extract`, and a file for project components, `local-components.js`. A finalized spec is Markdown now and a draft lives for a short time, so there is no markup left to extract and both are gone from the plugin. When the project still has them, ask before removing each:
+Earlier versions installed a second skill, `html-spec-extract`, and a file for project components, `local-components.js`. An implemented spec is Markdown now and an HTML spec lives only until its implementation, so there is no markup left to extract and both are gone from the plugin. When the project still has them, ask before removing each:
 
 - `.claude/skills/html-spec-extract/` - remove the folder.
 - `.agents/docs/specs/assets/local-components.js` - remove it when it defines no component (only the header comment) or when no HTML spec uses its elements. If HTML specs still use its components, keep it until they are converted to Markdown, and say so.

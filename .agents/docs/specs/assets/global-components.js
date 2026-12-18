@@ -5,8 +5,8 @@
  * Copied into .agents/docs/specs/assets/ by /html-spec:init from michalkowol/ai-tools.
  * Do not edit in the project: changes are made in the plugin and installed by re-running the init.
  *
- * The page of a spec draft. A finalized spec is a Markdown file (format 2), so the page
- * serves the question rounds; it also keeps showing specs finalized in HTML (format 1).
+ * The page of a spec draft and of a decided spec. An implemented spec is a Markdown file (format 2);
+ * the page also keeps showing specs implemented in HTML (format 1).
  *
  * Light DOM custom elements (no shadow DOM), styled by style.css:
  *   <spec-header date status>                     title, date, status
@@ -280,12 +280,12 @@
         this._text.value = [
           `/html-spec Finalize ${file}`,
           '',
-          'No open questions are left. Write the spec as Markdown in English with the status decided, delete this draft and update .agents/docs/INDEX.md.',
+          'No open questions are left. Translate this draft to English if needed, set its status to decided, keep it as HTML with the implementation prompt and update .agents/docs/INDEX.md.',
         ].join('\n');
         return;
       }
 
-      // Only a spec finalized in HTML (format 1) gets here: a draft becomes Markdown when it is finalized.
+      // A decided spec, or a spec implemented in HTML (format 1). A decided spec becomes Markdown at its implementation.
       const all = [...document.querySelectorAll('spec-decision')];
       const decisions = all.filter((d) => d.active);
       const undecided = all.filter((d) => d.outcome && !d.hasAttribute('superseded-by'));
@@ -299,7 +299,7 @@
         ...decisions.map((d) => `- ${d.summary}`),
         ...(undecided.length ? ['', 'Not decided (do not implement):', ...undecided.map((d) => `- ${d.summary}`)] : []),
         '',
-        `When done, follow "After implementation" in the html-spec skill. This spec is still an HTML file, so convert it to Markdown first (${markdown}), then set its status to implemented in the file and in .agents/docs/INDEX.md.`,
+        `When done, follow "After implementation" in the html-spec skill: convert this HTML spec to Markdown (${markdown}) with the status implemented, delete the HTML and update .agents/docs/INDEX.md.`,
         'For every deviation from a decision and every choice you had to make that no decision covers, add a decision marked "After implementation" with today\'s date to the Decision log, and list these decisions in your answer. Bug fixes and refactorings get no decision.',
         `After that, when a change in this session no longer matches the spec, do not edit the spec until asked (/html-spec Update ${markdown}): end your answer with one sentence saying the spec needs an update.`,
       ].join('\n');

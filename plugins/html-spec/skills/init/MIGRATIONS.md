@@ -10,10 +10,10 @@ The current format is 2.
 
 ## 1 → 2
 
-Format 1 kept a spec in HTML for its whole life. In format 2 only the draft is HTML; the finalized spec is a Markdown file written by the pattern in the `html-spec` skill.
+Format 1 kept a spec in HTML for its whole life. In format 2 the draft and the decided spec are HTML; at its implementation the spec becomes a Markdown file written by the pattern in the `html-spec` skill.
 
-- Draft (`<spec-header status="draft">`): set `<meta name="html-spec" content="2">`. Remove the line `<script defer src="assets/local-components.js"></script>`, unless the project keeps that file (see "Removed parts" in the init).
-- Finalized HTML spec (`status="decided"` or `status="implemented"`): do not migrate it. It stays format 1 until the `html-spec` skill converts it to Markdown (step 6, "Old HTML specs"): when it next changes, or when the user asks. Its Markdown gets `format: 2`.
+- Draft (`<spec-header status="draft">`) and decided spec of format 2: set `<meta name="html-spec" content="2">`. Remove the line `<script defer src="assets/local-components.js"></script>`, unless the project keeps that file (see "Removed parts" in the init).
+- Finalized HTML spec of format 1 (`status="decided"` or `status="implemented"`): do not migrate it. It stays format 1 until the `html-spec` skill converts it to Markdown (step 6, "Converting an HTML spec"): a decided one at its implementation, an implemented one when it next changes or when the user asks. Its Markdown gets `format: 2`.
 
 ## Adding a migration (plugin maintainers)
 

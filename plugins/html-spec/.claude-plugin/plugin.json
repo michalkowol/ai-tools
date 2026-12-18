@@ -1,7 +1,7 @@
 {
   "name": "html-spec",
-  "version": "2.0.0",
-  "description": "Sets up a project for planning in specs: an HTML draft for the question rounds, a Markdown spec once it is finalized, the html-spec skill, the draft page style and components, docs index",
+  "version": "2.1.0",
+  "description": "Sets up a project for planning in specs: an HTML page for the question rounds and the decided spec, a Markdown spec once it is implemented, the html-spec skill, the draft page style and components, docs index",
   "author": {
     "name": "Michał Kowol",
     "email": "michal.kowol@gmail.com"
