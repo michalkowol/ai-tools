@@ -74,7 +74,7 @@ The script sets the group from the path (`group` in `files`). Move a file only w
 2. Find the intent (when `needs_overview`). Read `intent_file` and then every source that exists:
    - **PR:** the title, the description and the linked issues in `intent_file`.
    - **Ticket:** the keys in `ticket_candidates` (from the branch name, the title, the description, the commits). Read the ticket with a ticket tool when the session has one. Without one, list it as a source with `"read": false` and the note that no ticket tool was available.
-   - **Spec:** the files in `specs`, or a spec in `.agents/docs/specs/` that covers this change (check `.agents/docs/INDEX.md`). Its active decisions become the checklist.
+   - **Spec:** the files in `specs`, or a spec in `.agents/docs/specs/` that covers this change (check `.agents/docs/INDEX.md`). A spec is a Markdown file; an HTML file is a draft or an older spec. Its active decisions become the checklist: in Markdown a decision is not active when its heading is struck through or its meta line holds an `outcome`.
    - **Local mode:** what the user asked for in this session, and the spec the session implemented. When the session holds no request (the review was started in a fresh session), say so as a source that was not read.
 3. Read `patch` and the code around it as needed. Read the tests before the code. Do not run the tests or any code of the change.
 4. Write `llm_file` (JSON): the top-level parts when `needs_overview`, and an entry for every file in `needs_llm`.

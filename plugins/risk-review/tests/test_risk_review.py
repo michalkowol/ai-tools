@@ -248,11 +248,16 @@ class PullRequestDataTest(unittest.TestCase):
     def test_intent_of_a_pull_request(self):
         meta = {"mode": "pr", "title": "PROJ-7 Refund twice", "head_branch": "feature/shop-41-refund"}
         pr = {"title": "PROJ-7 Refund twice", "url": "https://github.com/org/shop/pull/412",
-              "body": "Implements .agents/docs/specs/2026-01-01-refunds.html, see also PROJ-8 and utf-8.",
+              "body": "Implements .agents/docs/specs/2026-01-01-refunds.md. See also PROJ-8, utf-8 and the older "
+                      "(.agents/docs/specs/2025-12-01-payments.html), not .agents/docs/specs/notes.mdx.",
               "issues": [{"number": 400, "url": "https://github.com/org/shop/issues/400", "title": "Refund"}]}
-        out = rr.intent_data(meta, [], pr)
+        files = [{"path": ".agents/docs/specs/2026-01-02-limits.md"}, {"path": ".agents/docs/specs/2026-01-03-draft.html"},
+                 {"path": ".agents/docs/specs/assets/style.css"}, {"path": ".agents/docs/INDEX.md"}, {"path": "README.md"}]
+        out = rr.intent_data(meta, files, pr)
         self.assertEqual(out["ticket_candidates"], ["SHOP-41", "PROJ-7", "PROJ-8"])
-        self.assertEqual(out["specs"], [".agents/docs/specs/2026-01-01-refunds.html"])
+        self.assertEqual(out["specs"], [
+            ".agents/docs/specs/2025-12-01-payments.html", ".agents/docs/specs/2026-01-01-refunds.md",
+            ".agents/docs/specs/2026-01-02-limits.md", ".agents/docs/specs/2026-01-03-draft.html"])
         self.assertEqual(out["issues"][0]["number"], 400)
         self.assertEqual((out["title"], out["url"]), (pr["title"], pr["url"]))
 
@@ -277,7 +282,7 @@ class LocalReviewTest(unittest.TestCase):
         git(self.repo, "switch", "-qc", "feature/proj-12-x")
         (self.repo / "calc.py").write_text("def add(a, b):\n    return a + b + 0\n")
         (self.repo / "ui" / "label.py").write_text("TEXT = 'b'\n")
-        git(self.repo, "commit", "-qam", "PROJ-34 change the sum, see .agents/docs/specs/2026-01-01-sum.html")
+        git(self.repo, "commit", "-qam", "PROJ-34 change the sum, see .agents/docs/specs/2026-01-01-sum.md")
         (self.repo / "new.md").write_text("<script>alert(1)</script>\n")
         self.env = {**os.environ, "RISK_REVIEW_HOME": str(self.home)}
 
@@ -303,7 +308,7 @@ class LocalReviewTest(unittest.TestCase):
         self.assertIsNone(out["checks"])
         intent = json.loads(Path(out["intent_file"]).read_text())
         self.assertEqual(intent["ticket_candidates"], ["PROJ-12", "PROJ-34"])
-        self.assertEqual(intent["specs"], [".agents/docs/specs/2026-01-01-sum.html"])
+        self.assertEqual(intent["specs"], [".agents/docs/specs/2026-01-01-sum.md"])
         self.assertEqual(len(intent["commits"]), 1)
         self.assertEqual(self.cli("start")["version"], 1)  # nothing changed: same version
 

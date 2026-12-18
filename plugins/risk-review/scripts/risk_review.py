@@ -313,7 +313,8 @@ OTHER_PATHS = [
     ".rubocop.yml", ".golangci.y*ml", ".clang-format", ".clang-tidy", ".ktlint*", "detekt*.yml",
 ]
 TICKET = re.compile(r"\b[A-Z][A-Z0-9]{1,9}-\d+\b")
-SPEC_REF = re.compile(r"\.agents/docs/specs/[\w./-]+\.html")
+# A spec is a Markdown file; an HTML file is a draft, or a spec from before html-spec moved to Markdown.
+SPEC_REF = re.compile(r"\.agents/docs/specs/[\w./-]+\.(?:md|html)\b")
 
 
 def glob_re(pattern: str) -> re.Pattern:
