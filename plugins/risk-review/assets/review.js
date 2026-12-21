@@ -730,8 +730,7 @@
   function evidenceBox() {
     const ev = data.evidence;
     const box = el('section', { class: 'box', id: 'evidence' }, boxHead('Evidence'));
-    const ci = data.mode !== 'pr' ? el('p', { class: 'muted', text: 'Local change: nothing was run, so there is no CI evidence.' })
-      : !data.checks || !data.checks.length ? el('p', { class: 'muted', text: 'GitHub reports no checks for this pull request.' })
+    const ci = !data.checks || !data.checks.length ? el('p', { class: 'muted', text: 'GitHub reports no checks for this pull request.' })
       : el('ul', { class: 'marks' }, data.checks.map((c) => el('li', {},
         el('span', { class: `tag ${c.state === 'pass' ? 'positive' : c.state === 'fail' ? 'bug' : ''}`, text: c.state || '?' }), ' ',
         safeUrl(c.url) ? el('a', { href: c.url, target: '_blank', rel: 'noopener', text: c.name }) : c.name)));
@@ -834,9 +833,7 @@
   }
 
   function promptText(list) {
-    const head = data.mode === 'pr'
-      ? `Mode: pr. Post these as a pending review in English (${data.meta.url || ''}).`
-      : 'Mode: local. Make these changes, then regenerate the page.';
+    const head = `Mode: pr. Post these as a pending review in English (${data.meta.url || ''}).`;
     const r = record();
     const short = (paths) => (paths.length > 25 ? `${paths.slice(0, 25).join(', ')} and ${paths.length - 25} more` : paths.join(', ') || 'none');
     const lines = [`/risk-review:review apply ${data.dir}`, `Review ${STORE.replace(/^risk-review:/, '')}, version ${data.version}. ${head}`, '',
@@ -910,10 +907,8 @@
          last ? `last copied ${clock(last.at)} (${count(last.count, 'comment')})` : null].filter(Boolean).join(' · ');
     return el('section', { class: 'promptbox', id: 'prompt' },
       el('h2', { text: 'Prompt' }),
-      el('p', { class: 'muted', text: `${data.mode === 'pr'
-        ? 'Paste it into the session: the comments become a pending review in English.'
-        : 'Paste it into the session: the agent makes the changes and regenerates this page.'
-      } Copying marks the comments sent; with no new comments the button copies the last prompt again.` }),
+      el('p', { class: 'muted', text: 'Paste it into the session: the comments become a pending review in English. '
+        + 'Copying marks the comments sent; with no new comments the button copies the last prompt again.' }),
       el('div', { class: 'row' }, copy,
         el('span', { class: 'muted', text: status }),
         copyFailed ? el('span', { class: 'tag bug', text: 'not copied: the browser blocked the clipboard' }) : null,
@@ -943,10 +938,9 @@
     const url = safeUrl(m.url);
     return el('header', { class: 'review' },
       el('div', { class: 'eyebrow' },
-        el('span', { class: `tag ${data.mode === 'pr' ? 'accent' : 'positive'}`, text: data.mode === 'pr' ? 'pull request' : 'local' }),
+        el('span', { class: 'tag accent', text: 'pull request' }),
         el('span', { text: m.repo }),
-        data.mode === 'pr' ? (url ? el('a', { href: url, target: '_blank', rel: 'noopener', text: `#${m.number}` }) : el('span', { text: `#${m.number}` }))
-          : el('span', { text: `${m.branch} vs ${m.base_branch}` }),
+        url ? el('a', { href: url, target: '_blank', rel: 'noopener', text: `#${m.number}` }) : el('span', { text: `#${m.number}` }),
         el('span', { text: `version ${data.version} of ${data.versions.length} · ${data.at.replace('T', ' ').slice(0, 16)}` }),
         hljs ? null : el('span', { class: 'nosyntax', text: 'no syntax colours: highlight.js did not load from the CDN' })),
       el('h1', { text: m.title || STORE }),

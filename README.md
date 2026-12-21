@@ -34,6 +34,8 @@ Restart Claude Code (or run `/reload-plugins`) afterwards. Bump `version` in the
 
 Plugin commands are namespaced, e.g. `/mk:commit`.
 
+`/mk:pr-steward` (all your open PRs except drafts) and `/mk:dependency-steward` (the dependency-update PRs of bots that wait for your review, in repos where you can merge) run from a workspace directory of their own, each in a session with `/loop 1h`. They clone the repos they need into `<root>/<repo>/main` and keep a worktree per PR in `<root>/<repo>/<n>-<slug>`.
+
 ## Plugin `html-spec`
 
 `/html-spec:init` sets up a project for planning in specs. It copies the `html-spec` skill into the project's `.claude/skills/`, so every engineer can use it without this plugin, and creates `.agents/docs/specs/` with `.agents/docs/INDEX.md`.
@@ -54,7 +56,7 @@ Work Logger hooks that record work from parallel Claude Code sessions into a loc
 
 ## Plugin `risk-review`
 
-`/risk-review:review` renders a code review page that sorts a change by risk instead of asking you to read every line: the intent of the change and whether the diff does it, a risk map with three levels per file (read line by line, skim, skip), the evidence from CI and tests, a design description with check questions, confirmed findings only and a record of what you read. It works for a pull request and for the local changes of a branch, and is separate from `html-review`. Usage and the rules file: [plugins/risk-review/README.md](plugins/risk-review/README.md).
+`/risk-review:review` renders a code review page that sorts a change by risk instead of asking you to read every line: the intent of the change and whether the diff does it, a risk map with three levels per file (read line by line, skim, skip), the evidence from CI and tests, a design description with check questions, confirmed findings only and a record of what you read. It runs from a workspace directory: it clones the repos, keeps a worktree per PR waiting for your review and reviews each of them; it is separate from `html-review`. Usage and the rules file: [plugins/risk-review/README.md](plugins/risk-review/README.md).
 
 ## License
 

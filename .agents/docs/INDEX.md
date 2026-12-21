@@ -4,6 +4,7 @@
 
 | Date | Title | Status | File |
 |------|-------|--------|------|
+| 2026-12-21 | dependency-steward in mk and three skills that work on a workspace: pr-steward, dependency-steward, risk-review | implemented | [2026-12-21-workspace-stewards-and-review-queue.md](specs/2026-12-21-workspace-stewards-and-review-queue.md) |
 | 2026-12-21 | anki-add-words: audio for every text, studying without looking at the screen | implemented | [2026-12-21-anki-add-words-audio-for-all-texts.md](specs/2026-12-21-anki-add-words-audio-for-all-texts.md) |
 | 2026-12-18 | html-spec: always an HTML draft, Markdown only at implementation | implemented | [2026-12-18-html-spec-html-until-implemented.md](specs/2026-12-18-html-spec-html-until-implemented.md) |
 | 2026-12-16 | html-spec: Markdown as the last step of a spec | implemented | [2026-12-16-html-spec-markdown-export.md](specs/2026-12-16-html-spec-markdown-export.md) |

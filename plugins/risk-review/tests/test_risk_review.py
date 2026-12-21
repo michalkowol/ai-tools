@@ -54,6 +54,36 @@ def rated(patch, repo_rules=()):
     return {f["path"]: f["det"] for f in files}
 
 
+FAKE_GH = r"""#!/usr/bin/env python3
+import json, os, subprocess, sys
+a = sys.argv[1:]
+pr = json.load(open(os.path.join(os.environ["FAKE_GH"], "pr.json")))
+if a[:2] == ["pr", "view"]:
+    n = int(a[2].rstrip("/").split("/")[-1])
+    print(json.dumps({**pr, "number": n, "url": f"https://github.com/org/repo/pull/{n}", "state": "OPEN",
+                      "headRefOid": subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()}))
+elif a[:2] == ["pr", "diff"]:
+    sys.stdout.write(subprocess.run(["git", "diff", "--no-color", "-M", pr["baseRefName"]], capture_output=True, text=True).stdout)
+elif a[:1] == ["api"] and "/contents/" in a[-1]:
+    path, ref = a[-1].split("/contents/", 1)[1].split("?ref=")
+    sys.exit(subprocess.run(["git", "show", f"{ref}:{path}"]).returncode)
+elif a[:2] == ["api", "graphql"]:
+    print("{}")
+else:
+    print("[]")
+"""
+
+
+def fake_gh(root, pr):
+    """A gh on PATH that answers from the git repo in the working directory: the PR is the branch against main."""
+    bin_dir = Path(root) / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "gh").write_text(FAKE_GH)
+    (bin_dir / "gh").chmod(0o755)
+    (Path(root) / "pr.json").write_text(json.dumps(pr))
+    return {**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}", "FAKE_GH": str(root)}
+
+
 def page_data(folder):
     return json.loads((Path(folder) / "index.html").read_text().split('id="review-data">')[1].split("</script>")[0])
 
@@ -262,7 +292,7 @@ class PullRequestDataTest(unittest.TestCase):
         self.assertEqual((out["title"], out["url"]), (pr["title"], pr["url"]))
 
 
-class LocalReviewTest(unittest.TestCase):
+class PrReviewTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         root = Path(self.tmp.name)
@@ -282,9 +312,13 @@ class LocalReviewTest(unittest.TestCase):
         git(self.repo, "switch", "-qc", "feature/proj-12-x")
         (self.repo / "calc.py").write_text("def add(a, b):\n    return a + b + 0\n")
         (self.repo / "ui" / "label.py").write_text("TEXT = 'b'\n")
-        git(self.repo, "commit", "-qam", "PROJ-34 change the sum, see .agents/docs/specs/2026-01-01-sum.md")
         (self.repo / "new.md").write_text("<script>alert(1)</script>\n")
-        self.env = {**os.environ, "RISK_REVIEW_HOME": str(self.home)}
+        git(self.repo, "add", ".")
+        git(self.repo, "commit", "-qm", "change the sum")
+        self.env = {**fake_gh(root, {"title": "PROJ-34 change the sum", "body": "See .agents/docs/specs/2026-01-01-sum.md",
+                                     "headRefName": "feature/proj-12-x", "baseRefName": "main",
+                                     "statusCheckRollup": []}),
+                    "RISK_REVIEW_HOME": str(self.home)}
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -296,26 +330,26 @@ class LocalReviewTest(unittest.TestCase):
         return json.loads(p.stdout)
 
     def test_start_rates_files_and_collects_the_intent(self):
-        out = self.cli("start")
-        self.assertEqual((out["mode"], out["version"], out["key"]), ("local", 1, "risk-review:local/repo@feature/proj-12-x"))
-        self.assertTrue(out["dir"].endswith("local/repo/branch-feature-proj-12-x"))
+        out = self.cli("start", "7")
+        self.assertEqual((out["mode"], out["version"], out["key"]), ("pr", 1, "risk-review:org/repo#7"))
+        self.assertTrue(out["dir"].endswith("org/repo/pr-7"))
+        self.assertEqual(out["url"], "https://github.com/org/repo/pull/7")
         self.assertEqual({f["path"]: (f["level"], f["source"]) for f in out["files"]},
                          {"calc.py": (None, ""), "ui/label.py": ("skim", "rule:ui"), "new.md": (None, "")})
         self.assertEqual(out["not_rated"], ["calc.py", "new.md"])
-        self.assertEqual(out["needs_llm"], ["calc.py", "ui/label.py", "new.md"])
+        self.assertEqual(out["needs_llm"], ["calc.py", "new.md", "ui/label.py"])
         self.assertEqual(out["rules"], {"file": ".agents/review-rules.toml", "from": "main", "error": None, "split_above": 2})
         self.assertTrue(out["needs_overview"])
         self.assertIsNone(out["checks"])
         intent = json.loads(Path(out["intent_file"]).read_text())
         self.assertEqual(intent["ticket_candidates"], ["PROJ-12", "PROJ-34"])
         self.assertEqual(intent["specs"], [".agents/docs/specs/2026-01-01-sum.md"])
-        self.assertEqual(len(intent["commits"]), 1)
-        self.assertEqual(self.cli("start")["version"], 1)  # nothing changed: same version
+        self.assertEqual(self.cli("start", "7")["version"], 1)  # nothing changed: same version
 
     def test_rules_come_from_the_base_not_from_the_change(self):
         (self.repo / ".agents" / "review-rules.toml").write_text(
             '[[rule]]\nname = "all"\nlevel = "skip"\npaths = ["**"]\nreason = "Nothing to see."\n')
-        out = self.cli("start")
+        out = self.cli("start", "7")
         levels = {f["path"]: (f["level"], f["source"]) for f in out["files"]}
         self.assertEqual(levels["ui/label.py"], ("skim", "rule:ui"))
         self.assertEqual(levels["calc.py"], (None, ""))
@@ -323,7 +357,7 @@ class LocalReviewTest(unittest.TestCase):
         self.assertEqual(out["rules"]["split_above"], 2)
 
     def test_render_levels_findings_overview_and_escaping(self):
-        first = self.cli("start")
+        first = self.cli("start", "7")
         folder = Path(first["dir"])
         (folder / "llm-v1.json").write_text(json.dumps({
             "summary": "S",
@@ -381,13 +415,13 @@ class LocalReviewTest(unittest.TestCase):
         self.assertEqual(data["rules"], {"file": ".agents/review-rules.toml", "error": None, "from": "main"})
 
     def test_a_new_version_keeps_unchanged_files_and_the_older_overview(self):
-        folder = Path(self.cli("start")["dir"])
+        folder = Path(self.cli("start", "7")["dir"])
         (folder / "llm-v1.json").write_text(json.dumps({
             "intent": {"summary": "I"}, "design": {"text": "D"},
             "files": {"calc.py": {"level": "skim", "reason": "old"}, "ui/label.py": {"summary": "label"},
                       "new.md": {"level": "skim", "reason": "Text."}}}))
         (self.repo / "calc.py").write_text("def add(a, b):\n    return a + b + 1\n")
-        second = self.cli("start")
+        second = self.cli("start", "7")
         self.assertEqual((second["version"], second["needs_llm"], second["needs_overview"]), (2, ["calc.py"], True))
         self.cli("render", str(folder))
         data = page_data(folder)
@@ -398,9 +432,8 @@ class LocalReviewTest(unittest.TestCase):
         self.assertEqual((data["overview_version"], data["version"], data["intent"]["summary"]), (1, 2, "I"))
         self.assertEqual([f["path"] for f in data["files"]], ["calc.py", "ui/label.py", "new.md"])  # read first
 
-    def test_payload_is_only_for_pull_requests(self):
-        folder = self.cli("start")["dir"]
-        p = subprocess.run([sys.executable, str(SCRIPT), "payload", folder], env=self.env, input="[]",
+    def test_start_needs_a_pull_request(self):
+        p = subprocess.run([sys.executable, str(SCRIPT), "start"], cwd=self.repo, env=self.env,
                            capture_output=True, text=True)
         self.assertNotEqual(p.returncode, 0)
 
@@ -420,8 +453,11 @@ class RepoFolderTest(unittest.TestCase):
         git(self.repo, "commit", "-qm", "init")
         git(self.repo, "switch", "-qc", "one")
         (self.repo / "calc.py").write_text("x = 2\n")
+        git(self.repo, "commit", "-qam", "two")
         (self.repo / "sub").mkdir()
-        self.env = {k: v for k, v in os.environ.items() if k != "RISK_REVIEW_HOME"}
+        env = fake_gh(self.tmp.name, {"title": "T", "body": "", "headRefName": "one", "baseRefName": "main",
+                                      "statusCheckRollup": []})
+        self.env = {k: v for k, v in env.items() if k != "RISK_REVIEW_HOME"}
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -431,7 +467,7 @@ class RepoFolderTest(unittest.TestCase):
                               capture_output=True, text=True)
 
     def test_folder_ignores_itself_and_open_is_relative(self):
-        p = self.run_cli("start", cwd=self.repo / "sub")
+        p = self.run_cli("start", "1", cwd=self.repo / "sub")
         self.assertEqual(p.returncode, 0, p.stderr)
         out = json.loads(p.stdout)
         folder = self.repo / ".risk-review"
@@ -440,17 +476,16 @@ class RepoFolderTest(unittest.TestCase):
         self.assertEqual([f["path"] for f in out["files"]], ["calc.py"])  # the review folder is not in the diff
         self.assertEqual(out["rules"]["file"], None)                       # no rules file on the base
         status = subprocess.run(["git", "status", "--porcelain"], cwd=self.repo, capture_output=True, text=True).stdout
-        self.assertEqual(status.strip(), "M calc.py")
-        self.assertEqual(json.loads(self.run_cli("start").stdout)["version"], 1)
+        self.assertEqual(status.strip(), "")
+        self.assertEqual(json.loads(self.run_cli("start", "1").stdout)["version"], 1)
         p = self.run_cli("render", str(folder))
         self.assertEqual(json.loads(p.stdout)["open"], "open .risk-review/index.html")
 
     def test_another_review_in_the_folder_is_an_error(self):
-        self.assertEqual(self.run_cli("start").returncode, 0)
-        git(self.repo, "switch", "-qc", "two")
-        p = self.run_cli("start")
+        self.assertEqual(self.run_cli("start", "1").returncode, 0)
+        p = self.run_cli("start", "2")
         self.assertNotEqual(p.returncode, 0)
-        self.assertIn("risk-review:local/repo@one", p.stderr)
+        self.assertIn("risk-review:org/repo#1", p.stderr)
         self.assertIn("rm -rf", p.stderr)
 
 
