@@ -1,6 +1,6 @@
 {
   "name": "risk-review",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "Code review by risk on an HTML page: the intent of the change, a risk map with three levels per file (read line by line, skim, skip), the evidence from CI and tests, a design description with check questions, confirmed findings only and a record of what was read, for every pull request waiting for my review, from a workspace directory with a clone and a worktree per PR",
   "author": {
     "name": "Michał Kowol",

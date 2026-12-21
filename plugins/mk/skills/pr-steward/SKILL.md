@@ -65,7 +65,7 @@ Every command runs in a new shell, so no variable or `cd` survives from one comm
 
 ```bash
 gh api user --jq .login
-gh search prs --author=@me --state=open --draft=false --limit 100 --json number,title,url,repository,isDraft
+gh search prs --author=@me --state=open --draft=false --archived=false --limit 100 --json number,title,url,repository,isDraft
 ```
 
 1. Every PR in the list is looked after, except a PR from a fork: read `gh pr view <n> -R <owner>/<repo> --json number,title,headRefName,headRefOid,baseRefName,isCrossRepository,isDraft,state`, and skip it with a line in the report when `isCrossRepository` is `true`. A PR that turned into a draft leaves the loop until it is ready again; its state file stays.

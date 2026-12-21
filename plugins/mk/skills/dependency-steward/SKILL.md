@@ -71,7 +71,7 @@ The steward adds no waiting time of its own: a bot without a stability check mer
 ## 2. List the PRs
 
 ```bash
-gh search prs --review-requested=@me --state=open --limit 100 --json number,title,url,repository,author,createdAt
+gh search prs --review-requested=@me --state=open --archived=false --limit 100 --json number,title,url,repository,author,createdAt
 ```
 
 1. **Bot PRs.** Keep the PRs a bot opened to update dependencies. The author must be a bot (`author.type` is `Bot`, a login with the `[bot]` suffix or `app/` prefix). Then look at the login (Bots table), the title, and for each candidate `gh pr view <n> -R <owner>/<repo> --json number,title,author,createdAt,baseRefName,headRefName,headRefOid,isCrossRepository,mergeable,isDraft,labels,body`: the branch name (`renovate/*`, `dependabot/*`, `snyk-fix-*`), the body and the diff (manifest and lockfile changes). Only such PRs are handled. A PR by a person's account is never handled, even when its body says a tool created it. A PR from a fork (`isCrossRepository: true`) or against a branch other than `<default>` (`baseRefName`) is left for a person: the rules and commands below are read for `<default>` only. When in doubt, leave the PR alone and list it in the report.
