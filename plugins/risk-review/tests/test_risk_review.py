@@ -401,7 +401,8 @@ class PrReviewTest(unittest.TestCase):
                           ("new.md", "other", "path", "other")])           # production, then tests, then the rest
         self.assertEqual([(x["kind"], x["line"], x["evidence"]) for x in files["calc.py"]["findings"]],
                          [("bug", 2, "add(1, 1) still returns 2"), ("q", None, "")])
-        self.assertEqual(files["calc.py"]["risky"], [{"line": 2, "end_line": 2, "text": "the sum"}])
+        self.assertEqual(files["calc.py"]["fragments"],                   # "risky" of an older LLM file: level 4
+                         [{"line": 2, "end_line": 2, "side": "new", "level": 4, "title": "the sum", "why": "", "check": ""}])
         self.assertEqual((files["ui/label.py"]["level"], files["ui/label.py"]["source"], files["ui/label.py"]["rule"]),
                          ("read", "llm-raised", "rule:ui gave skim"))
         self.assertEqual(files["new.md"]["findings"][0]["text"], "<img src=x onerror=alert(1)>")
@@ -413,6 +414,29 @@ class PrReviewTest(unittest.TestCase):
         self.assertEqual(data["evidence"]["behaviours"], [{"text": "adds 0", "tests": [], "files": []}])
         self.assertEqual([q["q"] for q in data["design"]["questions"]], ["Q1", "Q2", "Q3"])   # at most 3, with an answer
         self.assertEqual(data["rules"], {"file": ".agents/review-rules.toml", "error": None, "from": "main"})
+
+    def test_fragments_raise_skim_and_report_unrated_lines(self):
+        folder = Path(self.cli("start", "7")["dir"])
+        (folder / "llm-v1.json").write_text(json.dumps({"files": {
+            "calc.py": {"level": "read", "reason": "R", "fragments": [
+                {"line": 2, "level": 5, "title": "the sum", "why": "W", "check": "C"},
+                {"line": 2, "side": "old", "level": 2, "title": "old sum"},
+                {"line": 90, "level": 3, "title": "outside the diff"},
+                {"line": 2, "level": True, "title": "not a level"},
+                {"line": 2, "level": 6, "title": "too high"}]},
+            "ui/label.py": {"fragments": [{"line": 1, "level": 4, "title": "the label"}]},
+            "new.md": {"level": "read", "reason": "R", "fragments": [{"line": 1, "end_line": 3, "level": 1, "title": "text"}]}}}))
+        out = self.cli("render", str(folder))
+        self.assertEqual(out["unrated"], {"ui/label.py": ["old 1"]})
+        files = {f["path"]: f for f in page_data(folder)["files"]}
+        self.assertEqual([(x["side"], x["level"], x["title"]) for x in files["calc.py"]["fragments"]],
+                         [("new", 5, "the sum"), ("old", 2, "old sum")])
+        self.assertEqual(files["calc.py"]["fragments"][0]["why"], "W")
+        self.assertEqual(files["calc.py"]["fragments"][0]["check"], "C")
+        label = files["ui/label.py"]
+        self.assertEqual((label["level"], label["source"], label["rule"], label["reason"]),
+                         ("read", "llm-raised", "rule:ui gave skim", "High risk: the label."))   # orange gives read
+        self.assertEqual(files["new.md"]["fragments"][0]["end_line"], 3)
 
     def test_a_new_version_keeps_unchanged_files_and_the_older_overview(self):
         folder = Path(self.cli("start", "7")["dir"])

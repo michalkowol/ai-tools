@@ -130,8 +130,22 @@
   const markOf = (f) => (f.level === 'read' ? state.viewed[f.path] : state.accepted[f.path]);
   const isChanged = (f) => !!markOf(f) && markOf(f) !== f.hash;
   const isDone = (f) => markOf(f) === f.hash;
-  const isRisky = (f, n) => n !== null && n !== undefined && f.risky.some((r) => n >= r.line && n <= r.end_line);
-  const rowClass = (f, sel, n) => `${sel ? 'sel' : ''} ${isRisky(f, n) ? 'risky' : ''}`.trim();
+  // Risk of the fragments of a file: 1 very low (dark green) to 5 critical (red). A line covered by several
+  // fragments of its side gets the highest level.
+  const RISK_NAME = { 1: 'very low', 2: 'low', 3: 'medium', 4: 'high', 5: 'critical' };
+  const fragmentsAt = (f, side, n) => f.fragments.filter((x) => x.side === side && n >= x.line && n <= x.end_line);
+  const riskOf = (f, side, n) => Math.max(0, ...fragmentsAt(f, side, n).map((x) => x.level));
+  // The (i) of a fragment stands at its first line shown in the diff, which can be after x.line.
+  const shownLines = new Map();
+  const fragmentStart = (f, x) => {
+    if (!shownLines.has(f.path)) {
+      const lines = { old: [], new: [] };
+      for (const h of f.hunks) for (const r of h.rows) { if (r.l) lines.old.push(r.l.n); if (r.r) lines.new.push(r.r.n); }
+      shownLines.set(f.path, lines);
+    }
+    return shownLines.get(f.path)[x.side].find((n) => n >= x.line && n <= x.end_line);
+  };
+  const rowClass = (sel) => (sel ? 'sel' : '');
   const openCount = (f) => commentsFor(f.path).filter((c) => !c.sent).length;
 
   // ---------- split proposal ----------
@@ -236,10 +250,44 @@
 
   let selection = null; // {path, side, start, end}
 
+  // The popover with the AI comment on a fragment: one at a time, next to its (i).
+  let popover = null;
+  const closePopover = () => { if (popover) { popover.box.remove(); popover = null; } };
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closePopover(); });
+  document.addEventListener('click', (e) => {
+    if (popover && !popover.box.contains(e.target) && !e.target.closest('.rinfo')) closePopover();
+  });
+  window.addEventListener('resize', closePopover);
+
+  function openPopover(btn, x) {
+    const again = popover && popover.x === x;
+    closePopover();
+    if (again) return;
+    const range = x.end_line > x.line ? `lines ${x.line}-${x.end_line}` : `line ${x.line}`;
+    const box = el('div', { class: 'riskpop', role: 'dialog' },
+      el('button', { class: 'x', title: 'Close', text: '✕', onclick: closePopover }),
+      el('div', { class: 'rphead' }, el('span', { class: `rchip rk${x.level}`, text: `risk: ${RISK_NAME[x.level]}` }),
+        el('span', { class: 'muted', text: `${range}${x.side === 'old' ? ' (old)' : ''} · AI` })),
+      x.title ? el('div', { class: 'rptitle', text: x.title }) : null,
+      x.why ? el('p', { text: x.why }) : null,
+      x.check ? el('p', {}, el('span', { class: 'rplabel', text: 'Check ' }), x.check) : null);
+    document.body.append(box);
+    const b = btn.getBoundingClientRect();
+    const left = Math.min(b.right + 8, window.innerWidth - box.offsetWidth - 12);
+    box.style.left = `${Math.max(12, left) + window.scrollX}px`;
+    box.style.top = `${b.top - 6 + window.scrollY}px`;
+    popover = { box, x };
+  }
+
   function numCell(f, side, n, cls) {
     if (n === null || n === undefined) return el('td', { class: `num empty` });
-    return el('td', { class: `num ${cls}`, id: side === 'new' ? lineId(f.path, n) : null, text: String(n),
-      title: 'Comment on this line (shift-click for a range)',
+    const level = riskOf(f, side, n);
+    const starts = f.fragments.filter((x) => x.side === side && fragmentStart(f, x) === n);
+    const infos = starts.map((x) => el('button', { class: 'rinfo', text: 'i', title: `AI comment: ${RISK_NAME[x.level]} risk`,
+      onclick: (e) => { e.stopPropagation(); openPopover(e.currentTarget, x); } }));
+    return el('td', { class: `num ${cls} ${level ? `rk${level}` : ''} ${infos.length ? 'hasinfo' : ''}`,
+      id: side === 'new' ? lineId(f.path, n) : null, text: String(n),
+      title: level ? `${RISK_NAME[level]} risk · comment on this line (shift-click for a range)` : 'Comment on this line (shift-click for a range)',
       onclick: (e) => {
         if (e.shiftKey && selection && selection.path === f.path && selection.side === side) {
           selection = { path: f.path, side, start: Math.min(selection.start, n), end: Math.max(selection.start, n) };
@@ -247,7 +295,7 @@
           selection = { path: f.path, side, start: n, end: n };
         }
         renderFile(f);
-      } });
+      } }, infos);
   }
 
   // ---------- syntax colours ----------
@@ -385,7 +433,7 @@
         const lc = r.k === 'ctx' ? '' : 'del';
         const rc = r.k === 'ctx' ? '' : 'add';
         const sel = (r.l && inSel(f, 'old', r.l.n)) || (r.r && inSel(f, 'new', r.r.n));
-        t.append(el('tr', { class: rowClass(f, sel, r.r ? r.r.n : null) },
+        t.append(el('tr', { class: rowClass(sel) },
           r.l ? numCell(f, 'old', r.l.n, lc) : el('td', { class: 'num empty' }), codeCell(r.l, lc),
           r.r ? numCell(f, 'new', r.r.n, rc) : el('td', { class: 'num empty' }), codeCell(r.r, rc)));
         if (r.l && r.k !== 'ctx') { const n = notesRow(f, anchors, 4, 'old', r.l.n); if (n) t.append(n); }
@@ -402,7 +450,7 @@
       el('colgroup', {}, el('col', { class: 'num' }), el('col', { class: 'num' }), el('col', {})));
     const line = (side, cell, cls, oldN, newN) => {
       const sel = inSel(f, side, cell.n);
-      t.append(el('tr', { class: rowClass(f, sel, newN) },
+      t.append(el('tr', { class: rowClass(sel) },
         oldN !== null ? numCell(f, 'old', oldN, cls) : el('td', { class: `num ${cls}` }),
         newN !== null ? numCell(f, 'new', newN, cls) : el('td', { class: `num ${cls}` }),
         codeCell(cell, cls)));
@@ -518,9 +566,13 @@
     else if (done) head.append(el('span', { class: 'tag positive', text: 'accepted' }));
     box.append(head, el('div', { class: 'freason' }, el('strong', { text: `Why ${f.level}: ` }), f.reason || 'no reason given',
       el('span', { class: 'muted', text: ` (${sourceLabel(f)})` })));
-    if (f.risky.length) {
-      box.append(el('ul', { class: 'riskyparts' }, f.risky.map((r) => el('li', {},
-        el('span', { class: 'tag risk', text: r.end_line > r.line ? `lines ${r.line}-${r.end_line}` : `line ${r.line}` }), ' ', r.text))));
+    // The orange and red fragments, highest first: what makes the file worth reading line by line.
+    const high = f.fragments.filter((x) => x.level >= 4).sort((a, b) => b.level - a.level || a.line - b.line);
+    if (high.length) {
+      box.append(el('ul', { class: 'riskyparts' }, high.map((x) => el('li', {},
+        el('a', { class: `rchip rk${x.level}`, href: x.side === 'new' ? `#${lineId(f.path, fragmentStart(f, x) || x.line)}` : `#${fileId(f.path)}`,
+          text: `${x.end_line > x.line ? `lines ${x.line}-${x.end_line}` : `line ${x.line}`}${x.side === 'old' ? ' (old)' : ''}` }),
+        ' ', x.title || RISK_NAME[x.level]))));
     }
     if (changed) {
       const diff = f.since && f.since[markOf(f)];

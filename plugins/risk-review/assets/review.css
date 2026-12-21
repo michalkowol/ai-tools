@@ -159,7 +159,7 @@ header.review .tools { margin-top: 12px; display: flex; gap: 8px; flex-wrap: wra
 .since .m { color: #A2402A; }
 
 table.diff { width: 100%; border-collapse: collapse; table-layout: fixed; font: 12.5px/1.5 var(--mono); }
-table.diff col.num { width: 52px; }
+table.diff col.num { width: 60px; }
 table.diff td { vertical-align: top; padding: 0 8px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--slate); }
 table.diff td.num { color: var(--gray-500); text-align: right; user-select: none; cursor: pointer; padding: 0 6px; }
 table.diff td.num:hover { color: var(--clay); background: var(--gray-150); }
@@ -248,7 +248,23 @@ a.mono { text-underline-offset: 3px; }
 .file > .fhead .path { cursor: pointer; }
 .file .freason { padding: 6px 12px; font-size: 13px; background: var(--ivory); border-bottom: 1px solid var(--gray-150); }
 .file .riskyparts { list-style: none; padding: 6px 12px; font-size: 13px; border-bottom: 1px solid var(--gray-150); display: grid; gap: 4px; }
-table.diff tr.risky td.num { box-shadow: inset 3px 0 0 var(--clay); }
+/* Risk of a fragment, 1 very low to 5 critical: the line numbers take its colour; (i) opens the AI comment. */
+.rk1 { --rk: #2E6B3A; --rk-text: #FFFFFF; }
+.rk2 { --rk: #7FB069; --rk-text: #1D2A14; }
+.rk3 { --rk: #E3B53B; --rk-text: #2B2100; }
+.rk4 { --rk: #E07B39; --rk-text: #FFFFFF; }
+.rk5 { --rk: #B4342A; --rk-text: #FFFFFF; }
+table.diff td.num.rk1, table.diff td.num.rk2, table.diff td.num.rk3, table.diff td.num.rk4, table.diff td.num.rk5 { background: var(--rk); color: var(--rk-text); }
+table.diff td.num.hasinfo { position: relative; }
+.rinfo { position: absolute; left: 3px; top: 2px; width: 15px; height: 15px; padding: 0; border-radius: 50%; border: 1.3px solid var(--gray-500); background: var(--white); color: var(--gray-700); font: italic 700 10px/12px Georgia, serif; text-align: center; cursor: pointer; }
+.rinfo:hover { box-shadow: 0 0 0 2px var(--gray-300); }
+.rchip { display: inline-block; font: 600 11px var(--sans); padding: 1px 8px; border-radius: 999px; background: var(--rk); color: var(--rk-text); white-space: nowrap; text-decoration: none; }
+.riskpop { position: absolute; z-index: 30; width: 360px; max-width: calc(100vw - 24px); background: var(--white); border: 1px solid var(--gray-300); border-radius: 10px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.14); padding: 10px 14px; font-size: 13px; line-height: 1.45; }
+.riskpop .x { position: absolute; right: 8px; top: 6px; border: 0; background: none; color: var(--gray-500); cursor: pointer; }
+.riskpop .rphead { display: flex; gap: 8px; align-items: center; margin-right: 18px; font-size: 12px; }
+.riskpop .rptitle { font-weight: 600; color: var(--slate); margin-top: 6px; }
+.riskpop p { margin: 4px 0 0; white-space: pre-wrap; }
+.riskpop .rplabel { font: 600 11px var(--mono); color: var(--gray-500); text-transform: uppercase; letter-spacing: 0.04em; }
 .cmt .evidence { margin-top: 4px; font-size: 13px; white-space: pre-wrap; }
 
 details.mech { border: 1px solid var(--gray-300); border-radius: 10px; background: var(--white); margin-bottom: 10px; }

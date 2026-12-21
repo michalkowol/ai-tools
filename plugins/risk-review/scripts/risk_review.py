@@ -692,17 +692,71 @@ def clean_findings(entry: dict, f: dict, prefix: str) -> tuple[list[dict], int]:
     return out, dropped
 
 
-def clean_risky(entry: dict, f: dict) -> list[dict]:
-    """The risky parts of a file: line ranges of the new side that touch the diff."""
-    new_lines = {r["r"]["n"] for h in f["hunks"] for r in side_rows(h) if r.get("r")}
-    out = []
-    for x in entry.get("risky") or []:
-        if not isinstance(x, dict) or not isinstance(x.get("line"), int):
-            continue
-        end = x["end_line"] if isinstance(x.get("end_line"), int) and x["end_line"] >= x["line"] else x["line"]
-        if any(x["line"] <= n <= end for n in new_lines):
-            out.append({"line": x["line"], "end_line": end, "text": str(x.get("text") or "").strip()})
+def changed_lines(f: dict) -> dict[str, set[int]]:
+    """The changed lines of a file per side: added lines on the new side, deleted lines on the old side."""
+    out = {"new": set(), "old": set()}
+    for h in f["hunks"]:
+        for r in side_rows(h):
+            if r["k"] == "ctx":
+                continue
+            if r.get("r"):
+                out["new"].add(r["r"]["n"])
+            if r.get("l"):
+                out["old"].add(r["l"]["n"])
     return out
+
+
+def clean_fragments(entry: dict, f: dict) -> list[dict]:
+    """The rated fragments of a file: line ranges on one side with a risk level from 1 (very low) to 5 (critical)
+    and the AI comment. Only ranges that touch a changed line of their side are kept. An LLM file written before
+    fragments existed has "risky" ranges instead; each becomes a fragment of level 4 on the new side."""
+    changed = changed_lines(f)
+    items = entry.get("fragments")
+    if not isinstance(items, list):
+        items = [{**x, "level": 4, "title": x.get("text")} for x in entry.get("risky") or [] if isinstance(x, dict)]
+    out = []
+    for x in items:
+        if not isinstance(x, dict) or not isinstance(x.get("line"), int) or isinstance(x.get("line"), bool):
+            continue
+        level = x.get("level")
+        if not isinstance(level, int) or isinstance(level, bool) or not 1 <= level <= 5:
+            continue
+        side = "old" if x.get("side") == "old" else "new"
+        end = x["end_line"] if isinstance(x.get("end_line"), int) and x["end_line"] >= x["line"] else x["line"]
+        if any(x["line"] <= n <= end for n in changed[side]):
+            out.append({"line": x["line"], "end_line": end, "side": side, "level": level,
+                        "title": _text(x.get("title")), "why": _text(x.get("why")), "check": _text(x.get("check"))})
+    return out
+
+
+def unrated_lines(f: dict, fragments: list[dict]) -> list[str]:
+    """The changed lines no fragment covers, as ranges per side: ["new 12-14", "old 5"]."""
+    out = []
+    for side, lines in changed_lines(f).items():
+        left = sorted(n for n in lines if not any(x["side"] == side and x["line"] <= n <= x["end_line"] for x in fragments))
+        start = prev = None
+        for n in left + [None]:
+            if n is not None and prev is not None and n == prev + 1:
+                prev = n
+                continue
+            if start is not None:
+                out.append(f"{side} {start}" if start == prev else f"{side} {start}-{prev}")
+            start = prev = n
+    return out
+
+
+def raise_for_fragments(level: dict, fragments: list[dict]) -> dict:
+    """A "skim" file with an orange or red fragment (level 4 or 5) is read line by line."""
+    top = max(fragments, key=lambda x: x["level"], default=None)
+    if level["level"] != "skim" or not top or top["level"] < 4:
+        return level
+    why = f"{RISK_NAMES[top['level']].capitalize()} risk: {top['title'] or 'a fragment of the change'}."
+    if level["source"] == "llm":
+        return {"level": "read", "source": "llm", "reason": why}
+    return {"level": "read", "source": "llm-raised", "reason": why, "rule": f"{level['source']} gave skim"}
+
+
+RISK_NAMES = {1: "very low", 2: "low", 3: "medium", 4: "high", 5: "critical"}
 
 
 OVERVIEW = ("intent", "evidence", "design")
@@ -772,13 +826,19 @@ def cmd_render(folder: Path) -> None:
         for f in v["files"]:
             by_path_old.setdefault(f["path"], {})[f["hash"]] = patch_text(f)
     rules = current.get("rules") or parse_rules(None)
-    files, dropped, default_read = [], 0, []
+    files, dropped, default_read, unrated = [], 0, [], {}
     for f in current["files"]:
         entry, from_v = llm_for_file(folder, versions, f)
         level = final_level(f.get("det") or {"level": None, "source": "", "reason": ""}, entry)
         group = final_group(f["path"], entry)
         if level["source"] == "default":
             default_read.append(f["path"])
+        fragments = clean_fragments(entry, f) if entry and level["level"] != "skip" else []
+        level = raise_for_fragments(level, fragments)
+        if level["level"] != "skip":
+            gaps = unrated_lines(f, fragments)
+            if gaps:
+                unrated[f["path"]] = gaps
         findings, lost = clean_findings(entry, f, f"{f['hash'][:8]}-") if entry else ([], 0)
         dropped += lost
         since = {}
@@ -791,7 +851,7 @@ def cmd_render(folder: Path) -> None:
             "add": f["add"], "del": f["del"], "hash": f["hash"],
             "group": group["group"], "group_source": group["source"], "group_by_path": group["by_path"],
             "level": level["level"], "source": level["source"], "reason": level["reason"], "rule": level.get("rule", ""),
-            "risky": clean_risky(entry, f) if entry else [],
+            "fragments": fragments,
             "hunks": [{"header": h["header"], "old_start": h["old_start"], "new_start": h["new_start"],
                        "rows": side_rows(h)} for h in f["hunks"]],
             "summary": _text((entry or {}).get("summary")), "llm_version": from_v, "findings": findings,
@@ -836,7 +896,7 @@ def cmd_render(folder: Path) -> None:
         "moved_by_llm": [f["path"] for f in files if f["group_source"] == "llm"],
         "read_lines": read_lines,
         "split": {"limit": data["split_above"], "over": read_lines > data["split_above"], "proposal": bool(split)},
-        "dropped_findings": dropped, "read_by_default": default_read,
+        "dropped_findings": dropped, "read_by_default": default_read, "unrated": unrated,
         "open": f"open {open_path(folder / 'index.html')}",
     }, ensure_ascii=False))
 

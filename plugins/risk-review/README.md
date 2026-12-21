@@ -29,7 +29,7 @@ From the top:
 - **Risk map:** every file with its group, its level and the reason.
 - **Evidence:** the CI checks of the PR, the changed behaviours with the tests that check them and the files they are in, behaviour changes without a test, and weak tests (tautological, or checking the implementation). A test links to its line in the diff, a file to its diff. The agent runs nothing.
 - **Design:** how the change works, and 2 or 3 questions with hidden answers to check your own understanding. They block nothing.
-- **The diff, in groups and levels:** production code, then test code, then other files, each group in three levels; side by side or unified, coloured by line and by changed words, with syntax colours from highlight.js (loaded from jsDelivr, pinned with SRI).
+- **The diff, in groups and levels:** production code, then test code, then other files, each group in three levels; side by side or unified, coloured by line and by changed words, with syntax colours from highlight.js (loaded from jsDelivr, pinned with SRI). In "read" and "skim" files every fragment of the change has a risk from the LLM: its line numbers are dark green (very low), green, yellow, orange or red (critical), and an (i) at its first line opens the AI comment: why this level and what to check. An orange or red fragment makes a "skim" file "read".
 - **Review record:** what you read line by line, what you skimmed, what you accepted on evidence. It stays on the page and in the prompt; nothing of it goes to the PR.
 - **Prompt:** a "Copy prompt" button: your comments and the accepted findings, to paste back into the session. Copying marks them sent; with no new comments the button copies the last prompt again.
 
@@ -53,7 +53,7 @@ The script sets the group from the path. The LLM can move a file that the path g
 
 | Level | What you do | Done when |
 |---|---|---|
-| Read line by line | read every line; the risky parts are marked | each file is marked Viewed |
+| Read line by line | read every line; the orange and red fragments are listed under the file head | each file is marked Viewed |
 | Skim | glance through | one click accepts the level in a group |
 | Skip | nothing; mechanical changes, collapsed with their reason | one click accepts the level in a group |
 
