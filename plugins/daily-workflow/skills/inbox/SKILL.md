@@ -63,8 +63,9 @@ Runs only when the user asks. Tell the user it takes a few minutes, then work th
 The page shows one Inbox entry at a time with the AI proposal already chosen: moving on accepts it, the user only
 fixes what is wrong. An entry can become several cards.
 
-1. Read the whole Inbox view (`[notion].view_inbox`): cards added by hand and from the phone too. Fetch the body of
-   entries whose title alone does not say what to do.
+1. Read the whole Inbox view (`[notion].view_inbox`) with `notion-query-data-sources` in `mode: "view"`, never with
+   a SQL query on Status: the view also holds cards without Status, Category or Estimate, and cards added by hand and
+   from the phone. Fetch the body of entries whose title alone does not say what to do.
 2. Fetch the context once: existing Project options from the data source schema (they also go into the page JSON
    as `projects`), the Agenda cards (`view_agenda_errands`, Status Agenda), the knowledge base files from
    `worklog knowledge files`, today's date from `worklog dates`, the live state of every PR in the Inbox from
