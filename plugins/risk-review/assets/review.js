@@ -799,38 +799,180 @@
           el('td', {}, r[k].length ? r[k].map((p) => el('div', {}, pathLine(p, false))) : '-')))));
   }
 
-  // ---------- side list, prompt ----------
+  // ---------- side list: files and comments ----------
+
+  // What waits for me: an LLM finding without a decision and a comment of mine not yet copied into a prompt. An
+  // accepted finding is a comment of mine. Handled: a rejected finding, an accepted one whose comment is gone, and
+  // a sent comment. Comments on the whole review belong to no file.
+  const pendingFindings = (f) => f.findings.filter((x) => !state.llm[x.id]);
+  const handledFindings = (f) => f.findings.filter((x) => state.llm[x.id] && !state.comments.some((c) => c.llm_id === x.id));
+  const waitingIn = (f) => pendingFindings(f).length + openCount(f);
+  const handledIn = (f) => handledFindings(f).length + commentsFor(f.path).filter((c) => c.sent).length;
+  const llmWaiting = () => files.reduce((n, f) => n + pendingFindings(f).length, 0);
+  const mineWaiting = () => state.comments.filter((c) => !c.sent && (c.path === null || byPath[c.path])).length;
+
+  // The state of the side list lives only in the page: the open tab, the group, the filter and the closed folders.
+  const side = { tab: 'files', group: GROUPS.find(groupShown), filter: 'waiting', closed: new Set() };
+
+  const SVG = 'http://www.w3.org/2000/svg';
+  const icon = (cls, size, d, fill) => {
+    const svg = document.createElementNS(SVG, 'svg');
+    svg.setAttribute('viewBox', '0 0 16 16');
+    svg.setAttribute('width', size);
+    svg.setAttribute('height', size);
+    svg.setAttribute('class', cls);
+    const p = document.createElementNS(SVG, 'path');
+    p.setAttribute('d', d);
+    if (fill) p.setAttribute('fill', 'currentColor');
+    else { p.setAttribute('fill', 'none'); p.setAttribute('stroke', 'currentColor'); p.setAttribute('stroke-width', '1.4'); p.setAttribute('stroke-linejoin', 'round'); }
+    svg.append(p);
+    return svg;
+  };
+  const BUBBLE = 'M2 3.5A1.5 1.5 0 0 1 3.5 2h9A1.5 1.5 0 0 1 14 3.5v6A1.5 1.5 0 0 1 12.5 11H8l-3 3v-3H3.5A1.5 1.5 0 0 1 2 9.5z';
+  const FOLDER = 'M1.75 3h4l1.5 1.5h7a.75.75 0 0 1 .75.75v7.5a.75.75 0 0 1-.75.75H1.75a.75.75 0 0 1-.75-.75v-9A.75.75 0 0 1 1.75 3z';
+  const bubble = (on, title) => el('span', { class: `bub ${on ? 'on' : ''}`, title }, icon('', 13, BUBBLE, false));
+  // The comment icon of a file: clay while something waits, grey when everything is handled, none without anything.
+  const fileBubble = (f) => {
+    const w = waitingIn(f);
+    if (w) return bubble(true, `${w} waiting for you`);
+    return handledIn(f) ? bubble(false, 'all handled') : null;
+  };
+  const hasNotes = (f) => waitingIn(f) + handledIn(f) > 0;
+
+  function fileRow(f, depth, name) {
+    return el('li', { class: `tf ${isDone(f) ? 'viewed' : isChanged(f) ? 'changed' : ''}`, 'data-depth': depth },
+      el('span', { class: 'mk muted', text: isDone(f) ? '✓' : isChanged(f) ? '●' : '·' }),
+      el('a', { class: 'nm', href: `#${fileId(f.path)}`, title: f.path, text: name, onclick: () => showFile(f.path) }),
+      fileBubble(f),
+      el('span', { class: 'stat muted', text: `+${f.add}/−${f.del}` }));
+  }
+
+  // A directory tree of the files of one level: folders first, then files, by name; a folder whose only child is a
+  // folder is joined with it into one path. A closed folder shows the clay icon when something waits inside.
+  function tree(fs, key) {
+    const root = { dirs: {}, files: {} };
+    for (const f of fs) {
+      const parts = f.path.split('/');
+      let n = root;
+      for (const d of parts.slice(0, -1)) n = n.dirs[d] = n.dirs[d] || { dirs: {}, files: {} };
+      n.files[parts[parts.length - 1]] = f;
+    }
+    const anyWaiting = (n) => Object.values(n.files).some((f) => waitingIn(f) > 0) || Object.values(n.dirs).some(anyWaiting);
+    const rows = [];
+    const walk = (node, depth, prefix) => {
+      for (const k of Object.keys(node.dirs).sort()) {
+        let name = k;
+        let child = node.dirs[k];
+        while (!Object.keys(child.files).length && Object.keys(child.dirs).length === 1) {
+          const k2 = Object.keys(child.dirs)[0];
+          name += `/${k2}`;
+          child = child.dirs[k2];
+        }
+        const id = `${key}:${prefix}${name}`;
+        const closed = side.closed.has(id);
+        rows.push(el('li', { class: 'td', 'data-depth': depth, title: name, onclick: () => {
+          if (closed) side.closed.delete(id); else side.closed.add(id);
+          refreshSide();
+        } },
+          el('span', { class: 'chev', text: closed ? '▸' : '▾' }), icon('fd', 14, FOLDER, true),
+          el('span', { class: 'nm', text: name }),
+          closed && anyWaiting(child) ? bubble(true, 'something inside waits for you') : null));
+        if (!closed) walk(child, depth + 1, `${prefix}${name}/`);
+      }
+      for (const k of Object.keys(node.files).sort()) rows.push(fileRow(node.files[k], depth, k));
+    };
+    walk(root, 0, '');
+    for (const r of rows) r.style.setProperty('--d', r.dataset.depth);
+    return el('ul', { class: 'tree' }, rows);
+  }
+
+  function filesView() {
+    const group = side.group;
+    const all = filesIn(group);
+    const left = all.filter((f) => !isDone(f)).length;
+    const llm = llmWaiting();
+    const mine = mineWaiting();
+    const progress = [finished() ? 'Review finished' : `${left} of ${all.length} left in ${GROUP_NAME[group]}`,
+      llm ? `LLM: ${llm} waiting` : null, mine ? `You: ${mine}` : null].filter(Boolean).join(' · ');
+    return [
+      el('div', { class: 'gtabs' }, GROUPS.filter(groupShown).map((g) => el('button', {
+        class: `gt ${g === group ? 'on' : ''}`, title: GROUP_NAME[g], onclick: () => {
+          side.group = g;
+          refreshSide();
+          const target = document.getElementById(`group-${g}`);
+          if (target) target.scrollIntoView();
+        } },
+        GROUP_NAME[g].replace(/ code$/, ''), ' ', el('span', { class: 'n', text: String(filesIn(g).length) }),
+        filesIn(g).some((f) => waitingIn(f) > 0) ? el('span', { class: 'gdot', title: 'something waits for you here' }) : null))),
+      el('div', { class: 'progress muted', text: progress }),
+      all.length ? null : el('div', { class: 'progress muted', text: GROUP_EMPTY[group] }),
+      LEVELS.map((level) => {
+        const fs = filesAt(group, level);
+        if (!fs.length) return null;
+        const head = el('h4', {}, el('a', { href: `#level-${group}-${level}`, text: `${LEVEL_NAME[level]} (${fs.length})` }));
+        if (level !== 'skip') return [head, tree(fs, `${group}:${level}`)];
+        const noted = fs.filter(hasNotes);
+        return [head,
+          el('div', { class: 'progress muted', text: `${fs.every(isDone) ? 'accepted' : 'collapsed on the page'}${noted.length ? '; with comments:' : ''}` }),
+          noted.length ? tree(noted, `${group}:${level}`) : null];
+      }),
+    ];
+  }
+
+  // One row of the Comments tab; a click opens the file and scrolls to the line (to the file for the old side).
+  function noteRow(path, tag, tagClass, line, side_, text, handled) {
+    const where = line === null || line === undefined ? (path === null ? '' : 'file') : `L${line}${side_ === 'old' ? ' (old)' : ''}`;
+    const target = path === null ? 'general' : line !== null && line !== undefined && side_ !== 'old' ? lineId(path, line) : fileId(path);
+    return el('a', { class: `pc ${handled ? 'done' : ''}`, href: `#${target}`, title: text, onclick: () => { if (path !== null) showFile(path); } },
+      el('span', { class: `tag mini ${tagClass}`, text: tag }), el('span', { class: 'ln', text: where }), el('span', { class: 'tx', text }));
+  }
+
+  function commentsView() {
+    const all = side.filter === 'all';
+    const mineRow = (c) => noteRow(c.path, isSplit(c) ? 'split' : 'you', 'me', c.line, c.side, textOf(c), c.sent);
+    const general = state.comments.filter((c) => c.path === null && (all || !c.sent));
+    const blocks = [];
+    if (general.length) blocks.push(el('div', { class: 'pf', text: 'Whole review' }), general.map(mineRow));
+    for (const f of files) {
+      const items = [
+        ...pendingFindings(f).map((x) => ({ x, handled: false })),
+        ...(all ? handledFindings(f).map((x) => ({ x, handled: true })) : []),
+        ...commentsFor(f.path).filter((c) => all || !c.sent).map((c) => ({ c, handled: c.sent })),
+      ].sort((a, b) => ((a.x || a.c).line ?? -1) - ((b.x || b.c).line ?? -1));
+      if (!items.length) continue;
+      blocks.push(el('div', { class: 'pf', title: f.path }, el('bdi', { text: f.path })),
+        items.map(({ x, c, handled }) => (c ? mineRow(c)
+          : noteRow(f.path, x.kind, x.kind, x.line, x.side, x.text, handled))));
+    }
+    return [
+      el('div', { class: 'seg' }, [['waiting', 'Waiting'], ['all', 'All']].map(([k, text]) => el('button', {
+        class: side.filter === k ? 'on' : '', text, onclick: () => { side.filter = k; refreshSide(); } }))),
+      blocks.length ? blocks : el('div', { class: 'progress muted', text: all ? 'No LLM findings and no comments.' : 'Nothing waits for you.' }),
+    ];
+  }
 
   function sideList() {
-    const left = files.filter((f) => !isDone(f)).length;
     const jump = (items) => el('ul', { class: 'jump' }, items.map(([id, text]) => el('li', {}, el('a', { href: `#${id}`, text }))));
+    const waiting = llmWaiting() + mineWaiting();
+    const tab = (k, ...kids) => el('button', { class: `tab ${side.tab === k ? 'on' : ''}`, onclick: () => { side.tab = k; refreshSide(); } }, kids);
     return el('nav', { class: 'side' },
-      el('h2', { text: `Files (${files.length})` }),
-      el('div', { class: 'progress muted', text: finished() ? 'Review finished' : `${left} of ${files.length} left` }),
+      el('div', { class: 'tabs' }, tab('files', `Files (${files.length})`),
+        tab('comments', 'Comments', waiting ? el('b', { text: String(waiting), title: 'waiting for you' }) : null)),
       jump([['intent', 'Intent'], ['risk', 'Risk map'], ['evidence', 'Evidence'], ['design', 'Design']]),
-      GROUPS.map((group) => {
-        if (!groupShown(group)) return null;
-        const all = filesIn(group);
-        return [
-          el('h3', {}, el('a', { href: `#group-${group}`, text: `${GROUP_NAME[group]} (${all.length})` })),
-          all.length ? null : el('div', { class: 'progress muted', text: GROUP_EMPTY[group] }),
-          LEVELS.map((level) => {
-            const fs = filesAt(group, level);
-            if (!fs.length) return null;
-            return [
-              el('h4', {}, el('a', { href: `#level-${group}-${level}`, text: `${LEVEL_NAME[level]} (${fs.length})` })),
-              level === 'skip' ? el('div', { class: 'progress muted', text: fs.every(isDone) ? 'accepted' : 'collapsed on the page' })
-                : el('ul', {}, fs.map((f) => el('li', { class: isDone(f) ? 'viewed' : isChanged(f) ? 'changed' : '' },
-                  el('span', { text: isDone(f) ? '✓' : isChanged(f) ? '●' : '·', class: 'muted' }),
-                  el('a', { href: `#${fileId(f.path)}`, title: f.path, text: f.path, onclick: () => {
-                    if (isDone(f)) document.getElementById(fileId(f.path)).classList.remove('collapsed');
-                  } }),
-                  openCount(f) ? el('span', { class: 'count', text: String(openCount(f)) }) : null,
-                  el('span', { class: 'stat muted', text: `+${f.add}/−${f.del}` }))))];
-          })];
-      }),
+      side.tab === 'files' ? filesView() : commentsView(),
       jump([['record', 'Review record'], ['prompt', 'Prompt']]));
   }
+
+  // Redraws the side list and keeps its scroll position.
+  function refreshSide() {
+    const old = app.querySelector('nav.side');
+    const top = old ? old.scrollTop : 0;
+    const nav = sideList();
+    if (old) old.replaceWith(nav);
+    nav.scrollTop = top;
+  }
+
+  // ---------- prompt ----------
 
   function promptText(list) {
     const head = `Mode: pr. Post these as a pending review in English (${data.meta.url || ''}).`;
@@ -920,7 +1062,7 @@
   }
 
   function generalBox() {
-    const box = el('section', { class: 'general' }, el('h2', { text: 'Whole review' }));
+    const box = el('section', { class: 'general', id: 'general' }, el('h2', { text: 'Whole review' }));
     for (const c of state.comments) if (c.path === null) box.append(myNote(null, c));
     const slot = el('div');
     const add = el('button', { class: 'btn', text: 'Comment on the whole review', onclick: () => {
@@ -963,7 +1105,7 @@
       const head = app.querySelector(`#level-${f.group}-${f.level} > .lhead`);
       if (head) head.replaceWith(levelHead(f.group, f.level));
     }
-    app.querySelector('nav.side').replaceWith(sideList());
+    refreshSide();
     app.querySelector('#record').replaceWith(recordBox());
     app.querySelector('#prompt').replaceWith(promptBox());
   }
@@ -974,12 +1116,16 @@
   // After a change in the note of the split proposal: the rest of the page stays, so the note field keeps the focus.
   function refreshComments() {
     app.querySelector('section.general').replaceWith(generalBox());
+    refreshSide();
     refreshPrompt();
   }
   function refreshAll() {
     const y = window.scrollY;
+    const old = app.querySelector('nav.side');
+    const top = old ? old.scrollTop : 0;
     app.replaceChildren(sideList(), el('div', { class: 'main' }, header(), intentBox(), riskBox(), evidenceBox(), designBox(),
       GROUPS.map(groupSection), generalBox(), recordBox(), promptBox()));
+    app.querySelector('nav.side').scrollTop = top;
     window.scrollTo(0, y);
   }
 

@@ -94,16 +94,46 @@ code { font-family: var(--mono); font-size: 0.92em; background: var(--gray-150);
 
 review-app { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 24px; width: 98vw; margin: 0 auto; padding: 24px 0 120px; }
 .side { position: sticky; top: 16px; align-self: start; max-height: calc(100vh - 32px); overflow: auto; }
-.side h2 { font-size: 15px; font-family: var(--sans); font-weight: 600; margin: 0 0 8px; }
 .side ul { list-style: none; }
 .side li { display: flex; gap: 6px; align-items: center; padding: 4px 6px; border-radius: 6px; font-size: 13px; }
 .side li:hover { background: var(--gray-150); }
 .side li a { color: var(--gray-700); text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; direction: rtl; text-align: left; }
 .side li.viewed a { color: var(--gray-500); }
 .side li.changed a { color: var(--clay); font-weight: 600; }
-.side .count { font: 600 11px var(--mono); color: var(--clay); }
 .side .stat { font: 11px var(--mono); }
 .side .progress { font-size: 12px; margin: 6px 0 12px; }
+.side button { font: inherit; border: 0; background: none; cursor: pointer; }
+.side .tabs { display: flex; gap: 14px; border-bottom: 1px solid var(--gray-300); margin-bottom: 8px; }
+.side .tab { font: 600 14px var(--sans); padding: 0 0 6px; color: var(--gray-500); }
+.side .tab.on { color: var(--slate); box-shadow: inset 0 -2px 0 var(--clay); }
+.side .tab b { font: 600 11px var(--mono); background: var(--clay); color: var(--white); border-radius: 999px; padding: 0 6px; margin-left: 4px; }
+.side .gtabs { display: flex; background: var(--gray-150); border-radius: 8px; padding: 3px; gap: 2px; margin: 10px 0 4px; }
+.side .gt { flex: 1; font-size: 12.5px; font-weight: 500; padding: 4px 6px; border-radius: 6px; color: var(--gray-700); white-space: nowrap; }
+.side .gt.on { background: var(--white); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12); color: var(--slate); font-weight: 600; }
+.side .gt .n { font: 11px var(--mono); color: var(--gray-500); }
+.side .gdot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--clay); margin-left: 4px; vertical-align: middle; }
+.side ul.tree li { padding: 3px 6px 3px calc(6px + var(--d, 0) * 14px); }
+.side ul.tree li.td { cursor: pointer; }
+.side ul.tree .nm { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: ltr; color: var(--gray-700); }
+.side ul.tree li.td .nm { color: var(--gray-500); }
+.side ul.tree li.viewed .nm { color: var(--gray-500); }
+.side ul.tree li.changed .nm { color: var(--clay); font-weight: 600; }
+.side .chev { font-size: 10px; color: var(--gray-500); width: 10px; }
+.side .fd { color: #9AA4B1; flex-shrink: 0; }
+.side .mk { width: 10px; font-size: 12px; text-align: center; }
+.side .bub { color: var(--gray-300); display: inline-flex; flex-shrink: 0; }
+.side .bub.on { color: var(--clay); }
+.side .seg { display: inline-flex; border: 1px solid var(--gray-300); border-radius: 6px; overflow: hidden; margin: 10px 0; }
+.side .seg button { font-size: 12px; padding: 2px 10px; color: var(--gray-700); }
+.side .seg button.on { background: var(--slate); color: var(--white); }
+.side .pf { font: 600 12px var(--sans); color: var(--slate); margin: 10px 0 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left; }
+.side .pc { display: grid; grid-template-columns: auto auto 1fr; gap: 6px; align-items: baseline; padding: 4px 6px; border-radius: 6px; font-size: 12.5px; color: var(--gray-700); text-decoration: none; }
+.side .pc:hover { background: var(--gray-150); }
+.side .pc .ln { font: 11px var(--mono); color: var(--gray-500); }
+.side .pc .tx { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.side .pc.done { opacity: 0.55; }
+.side .tag.mini { font-size: 9.5px; padding: 1px 5px; text-transform: none; letter-spacing: 0; }
+.side .tag.mini.me { background: var(--white); color: var(--clay); box-shadow: inset 0 0 0 1px var(--clay); }
 
 header.review { margin-bottom: 20px; }
 header.review .eyebrow { font: 600 11px var(--mono); text-transform: uppercase; letter-spacing: 0.06em; color: var(--gray-500); margin-bottom: 6px; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
@@ -274,8 +304,7 @@ details.quiz { border: 1px solid var(--gray-300); border-radius: 8px; padding: 6
 details.quiz > summary { cursor: pointer; color: var(--slate); font-size: 14px; }
 details.quiz > .prose { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--gray-150); }
 
-.side h3 { font: 600 13px var(--sans); margin: 14px 0 4px; padding-top: 10px; border-top: 1px solid var(--gray-300); }
 .side h4 { font: 600 12px var(--sans); margin: 10px 0 4px; }
-.side h3 a, .side h4 a { color: var(--slate); text-decoration: none; }
+.side h4 a { color: var(--slate); text-decoration: none; }
 .side ul.jump { margin-bottom: 4px; }
 .side ul.jump a { direction: ltr; }
