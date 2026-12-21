@@ -1,16 +1,20 @@
 #!/usr/bin/env python3
-"""Add English words to an Anki deck as two-way notes (EN -> PL and PL -> EN cards).
+"""Add English or Spanish words to an Anki deck as two-way notes (word -> PL and PL -> word cards), with a
+recording of the word, the Polish translation and both examples.
 
 Subcommands:
-  config                               show the settings, or what was detected when there are none yet
-  config set KEY=VALUE...              write the settings (keys: profile, deck, notetype, fields.<role>)
-  dupes   WORD...                      list words that already exist in the deck
-  prepare NOTES_JSON WORK_DIR          fetch IPA and audio (Cambridge US, diki US, diki UK, US TTS)
-  write   WORK_DIR/prepared.json       back up the collection and add the notes (Anki must be closed)
+  config                                  show the settings, or what was detected when there are none yet
+  config set KEY=VALUE...                 write the settings (keys: profile, notetype, translation_voice,
+                                          fields.<role>, <lang>.deck, <lang>.voice)
+  dupes   [--lang L] WORD...              list words that already exist in the deck of the language
+  prepare [--lang L] NOTES_JSON WORK_DIR  fetch IPA and audio: the word (en: Cambridge US, diki US, TTS;
+                                          es: TTS) and TTS of the translation and both examples
+  write   WORK_DIR/prepared.json          back up the collection and add the notes (Anki must be closed)
 
-Settings: anki-add-words.toml in the Anki2 folder (the working directory when it holds prefs21.db, else the
-default folder of the OS), written only by `config set`. Every other command stops with exit code 5
-(`not_configured`) while the file is missing.
+L is en (default) or es. Settings: anki-add-words.toml in the Anki2 folder (the working directory when it holds
+prefs21.db, else the default folder of the OS), written only by `config set`. Every other command stops with exit
+code 5 (`not_configured`) while the file is missing and with exit code 8 (`settings_outdated`) while it has the
+format of anki-add-words before mk 5.0.0.
 """
 import hashlib
 import html
@@ -27,19 +31,30 @@ import urllib.request
 from datetime import datetime
 
 CONFIG_NAME = "anki-add-words.toml"
-# Note fields by role; the default note type has exactly these fields.
-FIELD_ROLES = ("word", "ipa", "audio", "example_en", "translation", "example_pl")
+# Note fields by role; the default note type has exactly these fields, in this order.
+FIELD_ROLES = ("word", "word_audio", "ipa", "translation", "translation_audio", "example", "example_audio",
+               "example_translation", "example_translation_audio")
+TEXT_ROLES = ("word", "ipa", "translation", "example", "example_translation")
+AUDIO_ROLES = ("word_audio", "translation_audio", "example_audio", "example_translation_audio")
+OLD_ROLES = ("audio", "example_en", "example_pl")  # roles of the settings before mk 5.0.0
+TOP_KEYS = ("profile", "notetype", "translation_voice")
+LANGS = ("en", "es")
+LANG_KEYS = ("deck", "voice")
 DEFAULTS = {
     "profile": "User 1",
-    "deck": "English",
     "notetype": "anki-add-words",
-    "fields": {"word": "Word", "ipa": "IPA", "audio": "Audio", "example_en": "Example EN",
-               "translation": "Polish Translation", "example_pl": "Example PL"},
+    "translation_voice": "pl-PL-ZofiaNeural",
+    "fields": {"word": "Word", "word_audio": "Word Audio", "ipa": "IPA", "translation": "Translation",
+               "translation_audio": "Translation Audio", "example": "Example", "example_audio": "Example Audio",
+               "example_translation": "Example Translation",
+               "example_translation_audio": "Example Translation Audio"},
+    "en": {"deck": "English", "voice": "en-US-AriaNeural"},
+    "es": {"deck": "Spanish", "voice": "es-MX-DaliaNeural"},
 }
 WINDOWS = sys.platform.startswith("win")
 
 # Set from the config file by use_settings() before any command but `config`.
-ANKI2 = PROFILE = COLLECTION = DECK = NOTETYPE = ""
+ANKI2 = PROFILE = COLLECTION = DECK = NOTETYPE = LANG = VOICE = TRANSLATION_VOICE = ""
 FIELDS: dict = {}
 
 
@@ -77,7 +92,7 @@ def config_path(anki2):
 
 def read_config(anki2):
     """The settings file of the Anki2 folder as a dict, or None when it does not exist. Reads the subset of TOML
-    that `config set` writes (string keys, one [fields] table), so it needs no tomllib on older Pythons."""
+    that `config set` writes (string keys, a few tables), so it needs no tomllib on older Pythons."""
     cfg_file = config_path(anki2)
     if not os.path.exists(cfg_file):
         return None
@@ -101,11 +116,21 @@ def read_config(anki2):
     return data
 
 
+def outdated(cfg):
+    """True for a settings file written before mk 5.0.0: one deck on top, the old field roles."""
+    return bool(cfg) and ("deck" in cfg or any(r in (cfg.get("fields") or {}) for r in OLD_ROLES))
+
+
 def merged(cfg):
-    out = {k: v for k, v in DEFAULTS.items() if k != "fields"}
-    out.update({k: v for k, v in (cfg or {}).items() if k != "fields" and isinstance(v, str)})
-    out["fields"] = {**DEFAULTS["fields"], **{k: v for k, v in ((cfg or {}).get("fields") or {}).items()
-                                               if k in FIELD_ROLES and isinstance(v, str)}}
+    cfg = cfg or {}
+    table = lambda name, keys: {k: v for k, v in (cfg.get(name) or {}).items() if k in keys and isinstance(v, str)}
+    out = {k: cfg[k] if isinstance(cfg.get(k), str) else DEFAULTS[k] for k in TOP_KEYS}
+    # the field names of an outdated file belong to the old note type, so they are dropped
+    out["fields"] = {**DEFAULTS["fields"], **({} if outdated(cfg) else table("fields", FIELD_ROLES))}
+    for lang in LANGS:
+        out[lang] = {**DEFAULTS[lang], **table(lang, LANG_KEYS)}
+    if isinstance(cfg.get("deck"), str) and "deck" not in (cfg.get("en") or {}):
+        out["en"]["deck"] = cfg["deck"]  # the one deck of the old format is the English deck
     return out
 
 
@@ -113,16 +138,18 @@ def write_config(anki2, cfg):
     cfg_file = config_path(anki2)
     q = lambda v: json.dumps(v, ensure_ascii=False)
     lines = ["# anki-add-words settings, written by `anki_add.py config set`."]
-    lines += [f"{k} = {q(cfg[k])}" for k in ("profile", "deck", "notetype")]
+    lines += [f"{k} = {q(cfg[k])}" for k in TOP_KEYS]
     lines += ["", "[fields]"] + [f"{r} = {q(cfg['fields'][r])}" for r in FIELD_ROLES]
+    for lang in LANGS:
+        lines += ["", f"[{lang}]"] + [f"{k} = {q(cfg[lang][k])}" for k in LANG_KEYS]
     tmp = cfg_file + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")
     os.replace(tmp, cfg_file)
 
 
-def use_settings():
-    global ANKI2, PROFILE, COLLECTION, DECK, NOTETYPE, FIELDS
+def use_settings(lang):
+    global ANKI2, PROFILE, COLLECTION, DECK, NOTETYPE, FIELDS, LANG, VOICE, TRANSLATION_VOICE
     ANKI2 = detect_anki2()
     if not ANKI2:
         print(json.dumps({"error": "anki2_not_found", "searched": default_anki2_dirs(),
@@ -133,8 +160,16 @@ def use_settings():
         print(json.dumps({"error": "not_configured",
                           "message": f"{config_path(ANKI2)} is missing: run config, then config set"}))
         sys.exit(5)
+    if outdated(cfg):
+        print(json.dumps({"error": "settings_outdated",
+                          "message": f"{config_path(ANKI2)} has the format of anki-add-words before mk 5.0.0: "
+                                     "run config, then config set"}))
+        sys.exit(8)
+    if lang not in LANGS:
+        raise SystemExit(f"[anki-add-words] Unknown language {lang!r}: one of {', '.join(LANGS)}")
     cfg = merged(cfg)
-    PROFILE, DECK, NOTETYPE, FIELDS = cfg["profile"], cfg["deck"], cfg["notetype"], cfg["fields"]
+    PROFILE, NOTETYPE, FIELDS = cfg["profile"], cfg["notetype"], cfg["fields"]
+    LANG, DECK, VOICE, TRANSLATION_VOICE = lang, cfg[lang]["deck"], cfg[lang]["voice"], cfg["translation_voice"]
     COLLECTION = os.path.join(ANKI2, PROFILE, "collection.anki2")
     if not os.path.exists(COLLECTION):
         raise SystemExit(f"[anki-add-words] No collection for profile {PROFILE!r} in {ANKI2}: set profile with config set")
@@ -143,7 +178,6 @@ def use_settings():
 UA = "Mozilla/5.0"
 CAMBRIDGE = "https://dictionary.cambridge.org"
 DIKI = "https://www.diki.pl"
-TTS_VOICE = "en-US-AriaNeural"
 CACHE = os.path.expanduser("~/.cache/anki-add-words")
 
 PLACEHOLDERS = r"\b(somebody|someone|something|sb|sth|one's|someone's|ones|your|its|it)\b"
@@ -310,7 +344,7 @@ def diki_candidates(word):
 
 
 def diki_entry(word):
-    """Recordings of the diki entry whose headword matches the whole phrase: {'us': url, 'uk': url}."""
+    """US recording of the diki entry whose headword matches the whole phrase: {'us': url}."""
     q = lookup_text(word)
     _, page, _ = fetch(f"{DIKI}/slownik-angielskiego?q={urllib.parse.quote_plus(q)}")
     found = {}
@@ -319,7 +353,7 @@ def diki_entry(word):
         for hw in re.findall(r'<span class="hw">\s*<a[^>]*>(.*?)</a>', blk, re.S):
             if norm(hw) != norm(q):
                 continue
-            for region, prefix in (("us", "/images-common/en-ame/"), ("uk", "/images-common/en/mp3/")):
+            for region, prefix in (("us", "/images-common/en-ame/"),):
                 a = re.search(rf'data-audio-url="({re.escape(prefix)}[^"]+\.mp3)"', blk)
                 if a and region not in found:
                     if covers_phrase(a.group(1), q):  # whole phrase only, never a single word of it
@@ -327,38 +361,44 @@ def diki_entry(word):
     return found
 
 
-def get_audio(word, work):
-    """Cambridge US, then diki US, diki UK, then US TTS. Returns (file, tag, cambridge_entry)."""
+def tts(text, voice, work, kind):
+    """A TTS recording of the plain text, or None when edge-tts gives no mp3."""
+    text = plain(text)
+    if not text:
+        return None
+    digest = hashlib.sha1(f"{voice}\n{text}".encode()).hexdigest()[:8]
+    fn = f"tts_{kind}_{slug(text)[:40] or 'text'}_{digest}.mp3"
+    path = os.path.join(work, fn)
+    tool = venv_bin(sys.prefix, "edge-tts")
+    subprocess.run([tool, "--voice", voice, "--text", text, "--write-media", path], capture_output=True)
+    if os.path.exists(path) and is_mp3(open(path, "rb").read()):
+        return fn
+    log(f"No TTS for {text!r} ({voice})")
+    return None
+
+
+def get_word_audio(word, work):
+    """English: Cambridge US, then diki US, then TTS; Spanish: TTS. Returns (file, tags, cambridge_entry)."""
+    if LANG != "en":
+        fn = tts(lookup_text(word), VOICE, work, f"{LANG}_word")
+        return fn, (["tts-audio"] if fn else None), None
     entry = cambridge(word)
     if entry and entry["mp3"]:
         fn = "cambridge_us_" + os.path.basename(entry["mp3"])
         if download_mp3(entry["mp3"], os.path.join(work, fn)):
             return fn, None, entry
-    direct = {}
     for s in diki_candidates(word):
-        for region, path in (("us", "en-ame"), ("uk", "en")):
-            if region not in direct:
-                url = f"{DIKI}/images-common/{path}/mp3/{s}.mp3"
-                fn = f"diki_{region}_{s}.mp3"
-                if download_mp3(url, os.path.join(work, fn)):
-                    direct[region] = fn
-        if "us" in direct:
-            break
-    if "us" not in direct:
-        for region, url in diki_entry(word).items():
-            fn = f"diki_{region}_{os.path.basename(url)}"
-            if region not in direct and download_mp3(url, os.path.join(work, fn)):
-                direct[region] = fn
-    if "us" in direct:
-        return direct["us"], ["diki-audio"], entry
-    if "uk" in direct:
-        return direct["uk"], ["diki-audio", "uk-audio"], entry
-    text = lookup_text(word)
-    fn = f"tts_us_{slug(text)}.mp3"
-    path = os.path.join(work, fn)
-    tts = venv_bin(sys.prefix, "edge-tts")
-    subprocess.run([tts, "--voice", TTS_VOICE, "--text", text, "--write-media", path], capture_output=True)
-    if os.path.exists(path) and is_mp3(open(path, "rb").read()):
+        url = f"{DIKI}/images-common/en-ame/mp3/{s}.mp3"
+        fn = f"diki_us_{s}.mp3"
+        if download_mp3(url, os.path.join(work, fn)):
+            return fn, ["diki-audio"], entry
+    url = diki_entry(word).get("us")
+    if url:
+        fn = f"diki_us_{os.path.basename(url)}"
+        if download_mp3(url, os.path.join(work, fn)):
+            return fn, ["diki-audio"], entry
+    fn = tts(lookup_text(word), VOICE, work, "en_word")
+    if fn:
         return fn, ["tts-audio"], entry
     log(f"No audio for {word!r}")
     return None, None, entry
@@ -435,11 +475,16 @@ def cmd_config(args):
             key, sep, value = pair.partition("=")
             if not sep:
                 raise SystemExit(f"[anki-add-words] Expected KEY=VALUE, got {pair!r}")
-            if key.startswith("fields."):
-                if key[7:] not in FIELD_ROLES:
-                    raise SystemExit(f"[anki-add-words] Unknown field role {key[7:]!r}: one of {', '.join(FIELD_ROLES)}")
-                settings["fields"][key[7:]] = value
-            elif key in ("profile", "deck", "notetype"):
+            table, dot, sub = key.partition(".")
+            if table == "fields" and dot:
+                if sub not in FIELD_ROLES:
+                    raise SystemExit(f"[anki-add-words] Unknown field role {sub!r}: one of {', '.join(FIELD_ROLES)}")
+                settings["fields"][sub] = value
+            elif table in LANGS and dot:
+                if sub not in LANG_KEYS:
+                    raise SystemExit(f"[anki-add-words] Unknown key {key!r}: {table}.deck or {table}.voice")
+                settings[table][sub] = value
+            elif key in TOP_KEYS:
                 settings[key] = value
             else:
                 raise SystemExit(f"[anki-add-words] Unknown key {key!r}")
@@ -456,7 +501,8 @@ def cmd_config(args):
                 except sqlite3.Error as e:
                     profiles[name] = {"error": str(e)}
     print(json.dumps({
-        "file": config_path(anki2) if anki2 else "", "configured": cfg is not None, "settings": settings,
+        "file": config_path(anki2) if anki2 else "", "configured": cfg is not None,
+        "outdated": outdated(cfg), "settings": settings,
         "detected": {"anki2_dir": anki2, "searched": [] if anki2 else default_anki2_dirs(), "profiles": profiles},
     }, ensure_ascii=False, indent=1))
 
@@ -471,35 +517,44 @@ def cmd_prepare(notes_json, work):
     os.makedirs(work, exist_ok=True)
     notes = json.load(open(notes_json, encoding="utf-8"))
     have = existing_words()
-    out, skipped = [], []
+    out, skipped, no_audio = [], [], []
     for n in notes:
         if plain(n["word"]).lower() in have:
             skipped.append(n["word"])
             continue
-        fn, tags, entry = get_audio(n["word"], work)
-        ipa = (entry or {}).get("ipa") or n.get("ipa", "")
-        out.append({
-            "word": n["word"], "ipa": ipa, "audio": fn or "", "example_en": n["ex_en"],
-            "translation": n["pl"], "example_pl": n["ex_pl"], "tags": tags or [],
-            "ipa_source": "cambridge" if (entry or {}).get("ipa") else "agent",
-        })
-        log(f"{n['word']}: audio={fn} tags={tags} ipa={ipa}")
+        fn, tags, entry = get_word_audio(n["word"], work)
+        ipa = ((entry or {}).get("ipa") or n.get("ipa", "")) if LANG == "en" else ""  # no IPA for Spanish
+        note = {"word": n["word"], "ipa": ipa, "translation": n["translation"], "example": n["example"],
+                "example_translation": n["example_translation"], "word_audio": fn or "",
+                "translation_audio": tts(n["translation"], TRANSLATION_VOICE, work, "pl_translation") or "",
+                "example_audio": tts(n["example"], VOICE, work, f"{LANG}_example") or "",
+                "example_translation_audio": tts(n["example_translation"], TRANSLATION_VOICE, work, "pl_example") or "",
+                "tags": tags or [], "ipa_source": "cambridge" if (entry or {}).get("ipa") else ("agent" if ipa else "")}
+        out.append(note)
+        missing = [r for r in AUDIO_ROLES if not note[r]]
+        if missing:
+            no_audio.append({"word": n["word"], "missing": missing})
+        log(f"{n['word']}: word_audio={fn} tags={tags} ipa={ipa}")
     with open(os.path.join(work, "prepared.json"), "w", encoding="utf-8") as f:
-        json.dump({"notes": out, "skipped": skipped}, f, ensure_ascii=False, indent=1)
-    print(json.dumps({"prepared": len(out), "skipped_duplicates": skipped,
+        json.dump({"lang": LANG, "notes": out, "skipped": skipped}, f, ensure_ascii=False, indent=1)
+    print(json.dumps({"lang": LANG, "prepared": len(out), "skipped_duplicates": skipped, "missing_audio": no_audio,
                       "file": os.path.join(work, "prepared.json")}, ensure_ascii=False))
 
 
 def create_notetype(col):
-    """The default note type: the six fields and two cards, EN -> PL and PL -> EN."""
+    """The default note type: the nine fields and two cards, word -> translation and translation -> word. Each side
+    shows its texts with their recordings; {{FrontSide}} does not replay the front audio, so the back plays only
+    its own texts."""
     mm = col.models
     m = mm.new(NOTETYPE)
     for role in FIELD_ROLES:
         mm.add_field(m, mm.new_field(FIELDS[role]))
     f = lambda role, cls: f'<div class="{cls}">{{{{{FIELDS[role]}}}}}</div>'
-    en = "\n".join([f("word", "word"), f("ipa", "ipa"), "{{" + FIELDS["audio"] + "}}", f("example_en", "example")])
-    pl = "\n".join([f("translation", "translation"), f("example_pl", "example")])
-    for name, front, back in (("EN → PL", en, pl), ("PL → EN", pl, en)):
+    a = lambda role: "{{" + FIELDS[role] + "}}"
+    word = "\n".join([f("word", "word"), f("ipa", "ipa"), a("word_audio"), f("example", "example"), a("example_audio")])
+    tr = "\n".join([f("translation", "translation"), a("translation_audio"), f("example_translation", "example"),
+                    a("example_translation_audio")])
+    for name, front, back in (("Word → Translation", word, tr), ("Translation → Word", tr, word)):
         t = mm.new_template(name)
         t["qfmt"] = front
         t["afmt"] = "{{FrontSide}}\n<hr id=\"answer\">\n" + back
@@ -512,13 +567,9 @@ def create_notetype(col):
 
 
 def cmd_write(prepared_json):
-    if anki_is_open():
-        print(json.dumps({"error": "anki_open", "message": f"{COLLECTION}-wal exists: close Anki and run write again"}))
-        sys.exit(3)
-    ensure_venv()
-    from anki.collection import Collection
     work = os.path.dirname(os.path.abspath(prepared_json))
     data = json.load(open(prepared_json, encoding="utf-8"))
+    from anki.collection import Collection
     backup = os.path.join(ANKI2, "agent-backups", datetime.now().strftime("%Y-%m-%d-%H%M%S"))
     os.makedirs(backup, exist_ok=True)
     shutil.copy2(COLLECTION, backup)
@@ -540,18 +591,20 @@ def cmd_write(prepared_json):
                 skipped.append(n["word"])
                 continue
             note = col.new_note(mk)
-            for role in ("word", "ipa", "example_en", "translation", "example_pl"):
+            for role in TEXT_ROLES:
                 note[FIELDS[role]] = n[role]
-            if n["audio"]:
-                note[FIELDS["audio"]] = f"[sound:{col.media.add_file(os.path.join(work, n['audio']))}]"
+            for role in AUDIO_ROLES:
+                if n[role]:
+                    note[FIELDS[role]] = f"[sound:{col.media.add_file(os.path.join(work, n[role]))}]"
             for t in n["tags"]:
                 note.add_tag(t)
             col.add_note(note, did)
             have.add(plain(n["word"]).lower())
-            added.append({"word": n["word"], "audio": n["audio"], "tags": n["tags"]})
+            added.append({"word": n["word"], "word_audio": n["word_audio"], "tags": n["tags"]})
     finally:
         col.close()
-    print(json.dumps({"added": added, "skipped_duplicates": skipped, "backup": backup}, ensure_ascii=False, indent=1))
+    print(json.dumps({"lang": LANG, "deck": DECK, "added": added, "skipped_duplicates": skipped, "backup": backup},
+                     ensure_ascii=False, indent=1))
 
 
 if __name__ == "__main__":
@@ -563,11 +616,20 @@ if __name__ == "__main__":
         sys.exit(0)
     if cmd not in ("dupes", "prepare", "write"):
         sys.exit(__doc__)
-    use_settings()
+    lang = "en"
+    if args[:1] == ["--lang"] and len(args) > 1:
+        lang, args = args[1], args[2:]
+    if cmd == "write":
+        use_settings(json.load(open(args[0], encoding="utf-8")).get("lang", "en"))
+        if anki_is_open():  # before the venv, so an open Anki is reported at once
+            print(json.dumps({"error": "anki_open", "message": f"{COLLECTION}-wal exists: close Anki and run write again"}))
+            sys.exit(3)
+        ensure_venv()
+        cmd_write(*args)
+        sys.exit(0)
+    use_settings(lang)
     if cmd == "dupes":
         cmd_dupes(args)
-    elif cmd == "prepare":
+    else:
         ensure_venv()  # edge-tts lives in the venv
         cmd_prepare(*args)
-    else:
-        cmd_write(*args)
