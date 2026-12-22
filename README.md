@@ -34,7 +34,7 @@ Restart Claude Code (or run `/reload-plugins`) afterwards. Bump `version` in the
 
 Plugin commands are namespaced, e.g. `/mk:commit`.
 
-`/mk:pr-steward` (all your open PRs except drafts) and `/mk:dependency-steward` (the dependency-update PRs of bots that wait for your review, in repos where you can merge) run from a workspace directory of their own, each in a session with `/loop 1h`. They clone the repos they need into `<root>/<repo>/main` and keep a worktree per PR in `<root>/<repo>/<n>-<slug>`.
+`/mk:pr-steward` (all your open PRs except drafts) and `/mk:dependency-steward` (the dependency-update PRs of bots that wait for your review, in repos where you can merge) run from a workspace directory of their own, each in its own session. Each makes a pass right away and then repeats it every hour with a cron job it creates itself (`/mk:dependency-steward` only Mon-Fri 9:00-17:00); the loop lives as long as the session. `once` makes a single pass, `stop` ends the loop. They clone the repos they need into `<root>/<repo>/main` and keep a worktree per PR in `<root>/<repo>/<n>-<slug>`.
 
 ## Plugin `html-spec`
 

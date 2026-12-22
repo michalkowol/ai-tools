@@ -4,6 +4,7 @@
 
 | Date | Title | Status | File |
 |------|-------|--------|------|
+| 2026-12-22 | pr-steward and dependency-steward create their own loop | implemented | [2026-12-22-stewards-create-their-own-loop.md](specs/2026-12-22-stewards-create-their-own-loop.md) |
 | 2026-12-21 | risk-review: the risk of every fragment of the change in colours, and an AI comment behind (i) | implemented | [2026-12-21-risk-review-line-risk-heat.md](specs/2026-12-21-risk-review-line-risk-heat.md) |
 | 2026-12-21 | risk-review: a file tree with comment markers, group tabs and a Comments tab | implemented | [2026-12-21-risk-review-comment-markers-in-file-list.md](specs/2026-12-21-risk-review-comment-markers-in-file-list.md) |
 | 2026-12-21 | dependency-steward in mk and three skills that work on a workspace: pr-steward, dependency-steward, risk-review | implemented | [2026-12-21-workspace-stewards-and-review-queue.md](specs/2026-12-21-workspace-stewards-and-review-queue.md) |
