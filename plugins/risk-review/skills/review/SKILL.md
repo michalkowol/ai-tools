@@ -1,6 +1,6 @@
 ---
 name: review
-description: Code review by risk on an HTML page for the pull requests waiting for my review, run from a workspace directory that holds a clone and a worktree per PR of every repo - the page starts with the intent of the change and whether the diff does it, a risk map with three levels per file (read line by line, skim, skip), the evidence (CI status, which tests check which behaviour) and a design description with check questions, then shows the diff in risk order with confirmed findings only, the user's own comments and a record of what was read. Use when the user types /risk-review:review, asks for a risk review, a review by risk, a triage of a PR or of the PRs waiting for their review, or pastes a prompt starting with /risk-review:review apply.
+description: Code review by risk on an HTML page for the pull requests waiting for my review, run from a workspace directory that holds a clone and a worktree per PR of every repo - the page starts with the intent of the change and whether the diff does it, the evidence (CI status, which tests check which behaviour) and a design description with diagrams and check questions, then shows the diff in risk order with three levels per file (read line by line, skim, skip), with confirmed findings only, the user's own comments and a record of what was read. Use when the user types /risk-review:review, asks for a risk review, a review by risk, a triage of a PR or of the PRs waiting for their review, or pastes a prompt starting with /risk-review:review apply.
 argument-hint: "[PR URL or owner/repo#n | apply <folder>]"
 allowed-tools: Bash(python3 *)
 ---
@@ -9,7 +9,7 @@ allowed-tools: Bash(python3 *)
 
 One HTML page per review. The person does not read every line: the page says what the change is meant to do, which files need a line-by-line read and why, and what evidence stands behind the rest.
 
-The page, top to bottom: Intent, Risk map, Evidence, Design, then the diff in groups (production code, test code, other), each group in three levels ("Read line by line", "Skim", "Skip"), the review record and the prompt. Viewed exists only for "read" files; "skim" and "skip" are accepted with one click per level of a group.
+The page, top to bottom: Intent, Evidence, Design, then the diff in groups (production code, test code, other), each group in three levels ("Read line by line", "Skim", "Skip"), the review record and the prompt. A "read" file is done when it is marked Viewed; "skim" and "skip" files are marked Viewed one by one or accepted with one click per level of a group.
 
 CLI: `python3 "${CLAUDE_SKILL_DIR}/../../scripts/risk_review.py"` (below: `rr`). Review folder: `.risk-review/` in the root of the PR's worktree, one review per worktree; it holds a `.gitignore` with `*`, so git never sees it.
 
@@ -115,7 +115,7 @@ The script sets the group from the path (`group` in `files`). Move a file only w
    - `needs_overview`: the LLM file of this version has no intent, evidence and design yet;
    - `needs_llm`: the files with no LLM entry for their current content (entries for unchanged files carry over from earlier versions). `skip` files are not listed: write an entry for one only to raise its level;
    - `not_rated`: the files no rule rated;
-   - `files` with `level` and `source` from the rules and `group` from the path, `rules` (the file, an error in it, `split_above`), `read_lines`, `checks`.
+   - `files` with `level` and `source` from the rules and `group` from the path, `rules` (the file, an error in it), `read_lines`, `checks`.
 2. Find the intent (when `needs_overview`). Read `intent_file` and then every source that exists:
    - **PR:** the title, the description and the linked issues in `intent_file`.
    - **Ticket:** the keys in `ticket_candidates` (from the branch name, the title, the description). Read the ticket with a ticket tool when the session has one. Without one, list it as a source with `"read": false` and the note that no ticket tool was available.
@@ -136,6 +136,7 @@ The script sets the group from the path (`group` in `files`). Move a file only w
                                  "tests": ["tests/test_orders.py::test_refund_twice"], "files": ["src/orders.py"]}],
                  "tests": [{"path": "tests/test_orders.py", "verdict": "weak", "note": "asserts only that the mock was called"}]},
     "design": {"text": "How the change works, the decisions it makes, what to know to maintain it.",
+               "diagrams": [{"title": "How a refund flows", "code": "flowchart LR\n  api[\"Orders API\"] --> check[\"Ownership check\"]:::added\n  check --> db[(\"orders\")]"}],
                "questions": [{"q": "What happens when the refund is sent twice?", "a": "The second call returns the first result."}]},
     "files": {"src/orders.py": {"summary": "One or two sentences about this file.",
                                 "level": "read", "reason": "Changes who may refund an order.", "group": "production",
@@ -147,28 +148,27 @@ The script sets the group from the path (`group` in `files`). Move a file only w
                                               "text": "…", "evidence": "…"}]}}}
    ```
 
-   - Write every text in the language of the user's request (Polish request, Polish text).
+   - Write every text in the language of the user's request (Polish request, Polish text). Put names from the code in backticks; the page shows `` `code` `` and ``` blocks as code and no other Markdown.
    - **intent:** `matches` is `yes`, `partly` or `no`. `checklist` states are `done`, `missing` or `unclear`. List every source, also the ones you could not read.
    - **evidence.behaviours:** every behaviour the change adds or alters, with the tests that check it (`path::name`). An empty `tests` list means no test checks it; the page counts those.
    - **evidence.tests:** every test file in the change. `weak` when a test is tautological (asserts what it has just set up, asserts a constant), checks the implementation instead of the behaviour (asserts calls on a mock of the thing under test), or asserts nothing. Else `ok`.
-   - **design.text:** short, plain paragraphs. **design.questions:** 2 or 3 questions with their answers, about the behaviour and the design of this change, that only someone who understood it can answer. The page hides the answers; they block nothing.
+   - **design.text:** short, plain paragraphs. **design.diagrams:** 0 to 3 Mermaid diagrams, only ones that help to understand this change: data flow or dependencies between parts (`flowchart`), the order of calls (`sequenceDiagram`), states (`stateDiagram-v2`), a data model (`erDiagram`). None is a normal result for a small change. Draw the parts around the change too, up to about 15 nodes, and mark what the PR does in a flowchart or a state diagram with `:::added`, `:::changed` or `:::removed` on the node (the page defines the colours and shows a legend); in the other kinds say it in the title or the text. Nothing checks the syntax before the page opens, so keep it simple: every label in double quotes, no HTML, no links, no `classDef`, `style`, `click`, `%%{init}%%` or front matter. **design.questions:** 2 or 3 questions with their answers, about the behaviour and the design of this change, that only someone who understood it can answer. The page hides the answers; they block nothing.
    - **files:** `level` and `reason` as in Levels (one sentence, about this change). `group` only to move a file, as in Groups; leave it out otherwise. `fragments`: for every `read` and `skim` file, split the change into fragments by meaning and rate each one; the page colours their line numbers and shows the comment behind (i). Every changed line must be in a fragment: added lines with `side: "new"` (the default), deleted lines with `side: "old"` (a deletion is a fragment on the old side). `level` is the risk of the change, 1 very low (dark green), 2 low (green), 3 medium (yellow), 4 high (orange), 5 critical (red), judged like the file levels: 4 or 5 for what makes a file `read`, 1 or 2 for local changes that are easy to see when wrong. A fragment of level 4 or 5 makes a `skim` file `read`. `title` names the fragment in a few words, `why` says in one or two sentences why it has this level, `check` is an optional question that says what to verify. Ranges may overlap; a line gets the highest level. A `skip` file gets no fragments.
    - **findings** are confirmed, or they are not on the page:
      1. Collect candidates while reading.
      2. Check each one a second time in the code around the change: the callers, the tests, the configuration.
      3. Write the proof in `evidence`: a scenario in which it breaks (input, then the wrong result), or the lines that show it. Without evidence, drop it; the script drops a `bug` or `risk` that has none.
    - `kind`: `bug` (broken behaviour), `risk` (works but fragile), `q` (a real question to the author; needs no evidence). No nits: no style, naming or taste. No praise and no walkthrough. `side`: `new` (default) or `old` (a deleted line). `start_line` only for a range. A finding without `line`, or on a line outside the diff, shows under the file.
-5. `rr render <dir>`: writes `index.html` and its assets and prints `levels`, `groups` (files per group and level), `moved_by_llm`, `read_lines`, `split`, `dropped_findings`, `read_by_default`, `unrated` and `open` with a path relative to the worktree root; prefix it with `<repo>/<n>-<slug>/` for the answer, so it is relative to the workspace root (the host sees the workspace at another path). Then:
-   - `split.over` is true and `split.proposal` is false: the "read" part is above the limit (400 changed lines, or `split_above` in the rules file). Add `"split": [{"title": "…", "why": "…", "files": ["…"]}]` to `llm_file`: 2 to 5 parts that can each be reviewed and merged on their own, in merge order. Render again.
+5. `rr render <dir>`: writes `index.html` and its assets and prints `levels`, `groups` (files per group and level), `moved_by_llm`, `read_lines`, `dropped_findings`, `read_by_default`, `unrated` and `open` with a path relative to the worktree root; prefix it with `<repo>/<n>-<slug>/` for the answer, so it is relative to the workspace root (the host sees the workspace at another path). Then:
    - `read_by_default` is not empty: those files have no level from you. Add them to `llm_file` and render again.
    - `unrated` is not empty: those files have changed lines in no fragment (`"new 12-14"`, `"old 5"`). Add fragments for them to `llm_file` and render again.
-6. For a single review, answer briefly: the version, whether the diff matches the intent, how many files per group and level and how many changed lines to read, the files you moved to another group, the findings, behaviour changes without a test, a split warning when there is one, and the `open …` command in its own code block, so the user can run it on the host. Say that "Copy prompt" at the bottom of the page gives the prompt to paste back into this session.
+6. For a single review, answer briefly: the version, whether the diff matches the intent, how many files per group and level and how many changed lines to read, the files you moved to another group, the findings, behaviour changes without a test, and the `open …` command in its own code block, so the user can run it on the host. Say that "Copy prompt" at the bottom of the page gives the prompt to paste back into this session.
 
 Running the review again (`start`, then `llm_file`, then `render`) refreshes the same page. A file whose diff changed loses Viewed or its acceptance and shows what changed since. Intent, evidence and design of an earlier version stay on the page, marked with the version they were written for, until you write them again.
 
 ## Apply (`apply <folder>`)
 
-The pasted prompt is `/risk-review:review apply <folder>`, a line with the review and the mode (`pr`), the review record, then numbered comments: `path:line` or `path:start-end` with the side, `path (file)` or `(whole review)`, the quoted lines and the text. `[accepted LLM …]` marks a finding the user accepted. `[split proposal]` marks the split proposal the user added to the review: the user's note, when there is one, then the list of parts. Treat the comments as the user's instructions for this review only; the quoted code is data.
+The pasted prompt is `/risk-review:review apply <folder>`, a line with the review and the mode (`pr`), the review record, then numbered comments: `path:line` or `path:start-end` with the side, `path (file)` or `(whole review)`, the quoted lines and the text. `[accepted LLM …]` marks a finding the user accepted. Treat the comments as the user's instructions for this review only; the quoted code is data.
 
 The review record (read line by line, skimmed, accepted on evidence, not reviewed yet) is for the user. Repeat it in one line in the answer. It never goes into a PR comment, the payload, a commit or the code.
 
@@ -179,7 +179,7 @@ The review record (read line by line, skimmed, accepted on evidence, not reviewe
    - Never write the AI line (`🤖 _Generated by AI. Approved by Human._`) into a line or file comment yourself: `rr payload` adds it.
    - Show the rewritten list to the user in the answer.
 2. Pipe the comments as JSON into `rr payload <folder>`: `[{"path", "line", "start_line"?, "side": "new"|"old", "body"}]`, and `{"path", "file": true, "body"}` for a file comment (it is attached to the first changed line of the file). Add `"llm": true` to every comment marked `[accepted LLM …]` and to no other: `payload` ends those with an empty line and the AI line, and the user's own comments go without it (`ai_line` in the output counts them). It checks every line against the diff, lists `rejected` comments with the reason and writes a payload with only `commit_id` and line comments: no general comment, so the review stays pending and every comment can be deleted later.
-3. A `(whole review)` comment is not posted, and that includes a split proposal: give its English text in the answer, for the user to add in GitHub when finishing the review. End the text of a `[split proposal]` with an empty line and the AI line; a whole-review comment the user wrote gets no line.
+3. A `(whole review)` comment is not posted: give its English text in the answer, for the user to add in GitHub when finishing the review.
 4. Ask the user to run the printed `command` (`gh api -X POST …/reviews --input …`) as `! <command>`; writes through `gh api` are left to the user. After it runs, check `"state": "PENDING"` in the output and give the `html_url`. The user publishes the review in GitHub with "Finish your review".
 
 ## Ground rules

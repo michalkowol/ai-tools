@@ -56,7 +56,7 @@ Work Logger hooks that record work from parallel Claude Code sessions into a loc
 
 ## Plugin `risk-review`
 
-`/risk-review:review` renders a code review page that sorts a change by risk instead of asking you to read every line: the intent of the change and whether the diff does it, a risk map with three levels per file (read line by line, skim, skip), the evidence from CI and tests, a design description with check questions, confirmed findings only and a record of what you read. It runs from a workspace directory: it clones the repos, keeps a worktree per PR waiting for your review and reviews each of them; it is separate from `html-review`. Usage and the rules file: [plugins/risk-review/README.md](plugins/risk-review/README.md).
+`/risk-review:review` renders a code review page that sorts a change by risk instead of asking you to read every line: the intent of the change and whether the diff does it, three levels per file (read line by line, skim, skip), the evidence from CI and tests, a design description with diagrams and check questions, confirmed findings only and a record of what you read. It runs from a workspace directory: it clones the repos, keeps a worktree per PR waiting for your review and reviews each of them; it is separate from `html-review`. Usage and the rules file: [plugins/risk-review/README.md](plugins/risk-review/README.md).
 
 ## License
 

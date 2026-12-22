@@ -4,13 +4,14 @@
  *
  * Copied next to every review page by `risk_review.py render`. The page holds its data as JSON in
  * <script id="review-data">; everything is built with textContent, so no value from git, GitHub or the LLM is
- * read as markup (the syntax colours from highlight.js keep only text and hljs classes, see syntaxPieces).
+ * read as markup (the syntax colours from highlight.js keep only text and hljs classes, see syntaxPieces). The one
+ * exception is the SVG that Mermaid draws in strict mode, see loadMermaid.
  * Every file has a group ("production", "test", "other") and a level: "read" (line by line, needs Viewed), "skim"
- * and "skip" (accepted together, one click per level of a group). Browser state lives in localStorage under the review key (one key per review):
+ * and "skip" (accepted together, one click per level of a group, or marked Viewed one by one). Browser state lives in localStorage under the review key (one key per review):
  *   viewed   - "read" file path -> content hash the file had when it was marked Viewed
+ *   looked   - "skim" or "skip" file path -> content hash the file had when it was marked Viewed
  *   accepted - "skim" or "skip" file path -> content hash the file had when its level was accepted
- *   comments - the user's comments, the accepted LLM findings and the split proposal (origin "split", with the
- *              user's `note`), with `sent` once copied into a prompt
+ *   comments - the user's comments and the accepted LLM findings, with `sent` once copied into a prompt
  *   last     - the last copied prompt: {text, at, count}, for "Copy again"
  *   llm      - LLM finding id -> "accepted" | "rejected"
  *   view     - "split" | "unified"
@@ -24,7 +25,8 @@
   const load = () => {
     try { return JSON.parse(localStorage.getItem(STORE)) || {}; } catch (e) { return {}; }
   };
-  const state = Object.assign({ viewed: {}, accepted: {}, comments: [], llm: {}, view: 'split' }, load());
+  const state = Object.assign({ viewed: {}, looked: {}, accepted: {}, comments: [], llm: {}, view: 'split' }, load());
+  state.comments = state.comments.filter((c) => c.origin !== 'split'); // split proposals of an earlier version of the page
   const save = () => localStorage.setItem(STORE, JSON.stringify(state));
 
   // ---------- small DOM helpers ----------
@@ -35,12 +37,26 @@
       if (v === null || v === undefined || v === false) continue;
       if (k === 'class') n.className = v;
       else if (k === 'text') n.textContent = v;
+      else if (k === 'md') n.append(...formatted(v));
+      else if (k === 'mdline') n.append(...formatted(v, true));
       else if (k.startsWith('on')) n.addEventListener(k.slice(2), v);
       else n.setAttribute(k, v === true ? '' : v);
     }
     for (const kid of kids.flat(Infinity)) if (kid !== null && kid !== undefined && kid !== false) n.append(kid);
     return n;
   };
+  // `code` and ``` blocks of a text as elements, the rest as text; `line` keeps a block inline, for one-line places.
+  const inlineCode = (t) => t.split(/((?<!`)(`+)(?!`)[^\n]+?(?<!`)\2(?!`))/).reduce((out, part, i) => {
+    if (i % 3 === 1) out.push(el('code', { text: part.replace(/^`+|`+$/g, '').trim() || part }));
+    else if (i % 3 === 0 && part) out.push(part);
+    return out;
+  }, []);
+  function formatted(text, line) {
+    return String(text).split(/(?:^|\n)[ \t]*```[^\n`]*\n([\s\S]*?)\n?[ \t]*```[ \t]*(?:\n|$)/).flatMap((part, i) => {
+      if (i % 2 === 0) return inlineCode(part);
+      return [line ? el('code', { text: part }) : el('pre', { class: 'code', text: part })];
+    });
+  }
   const safeUrl = (u) => (/^https?:\/\//i.test(u || '') ? u : null);
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
   const fileId = (path) => 'f-' + Array.from(path).reduce((h, c) => ((h * 31 + c.charCodeAt(0)) >>> 0), 7).toString(36);
@@ -126,8 +142,10 @@
 
   const commentsFor = (path) => state.comments.filter((c) => c.path === path);
   const threadsFor = (path) => (data.threads || []).filter((t) => t.path === path);
-  // The mark of a file: Viewed for a "read" file, the bulk acceptance of its level for the others.
-  const markOf = (f) => (f.level === 'read' ? state.viewed[f.path] : state.accepted[f.path]);
+  // The mark of a file: Viewed for a "read" file; for the others their own Viewed ("looked") or the bulk acceptance
+  // of the level. "looked" is kept apart from "viewed", so a file raised to "read" later still has to be read.
+  const markOf = (f) => (f.level === 'read' ? state.viewed[f.path] : state.looked[f.path] || state.accepted[f.path]);
+  const isLooked = (f) => f.level !== 'read' && state.looked[f.path] === f.hash;
   const isChanged = (f) => !!markOf(f) && markOf(f) !== f.hash;
   const isDone = (f) => markOf(f) === f.hash;
   // Risk of the fragments of a file: 1 very low (dark green) to 5 critical (red). A line covered by several
@@ -148,17 +166,6 @@
   const rowClass = (sel) => (sel ? 'sel' : '');
   const openCount = (f) => commentsFor(f.path).filter((c) => !c.sent).length;
 
-  // ---------- split proposal ----------
-  // The proposal is one comment on the whole review with origin "split". Until it is sent, its text is built from
-  // the proposal of this page and the user's note; copying the prompt stores the text in the comment.
-
-  const hasProposal = data.read_lines > data.split_above && data.split.length > 0;
-  const isSplit = (c) => c.origin === 'split';
-  const splitText = (note) => [...(note && note.trim() ? [note.trim(), ''] : []), 'Proposed split of this change:',
-    ...data.split.map((p, i) => `${i + 1}. ${p.title}${p.why ? `: ${p.why}` : ''}${p.files.length ? `\n   ${p.files.join(', ')}` : ''}`)].join('\n');
-  const textOf = (c) => (isSplit(c) && !c.sent ? splitText(c.note) : c.text);
-  if (!hasProposal) state.comments = state.comments.filter((c) => !isSplit(c) || c.sent);
-
   // ---------- notes under a line ----------
 
   function llmNote(f, x) {
@@ -169,8 +176,8 @@
       el('div', { class: 'chead' }, el('span', { class: `tag ${x.kind}`, text: x.kind }), el('span', { text: 'LLM' }),
         x.line !== null ? el('span', { text: `line ${rangeLabel(x)}${x.side === 'old' ? ' (old)' : ''}` }) : null,
         st ? el('span', { text: st }) : null),
-      el('div', { class: 'body', text: x.text }),
-      x.evidence ? el('div', { class: 'evidence' }, el('span', { class: 'muted', text: 'Evidence: ' }), x.evidence) : null);
+      el('div', { class: 'body', md: x.text }),
+      x.evidence ? el('div', { class: 'evidence' }, el('span', { class: 'muted', text: 'Evidence: ' }), formatted(x.evidence)) : null);
     const acts = el('div', { class: 'acts' });
     if (!st) {
       acts.append(
@@ -200,20 +207,18 @@
   function myNote(f, c) {
     const again = () => (f ? refresh(f) : refreshAll());
     const label = c.path === null ? 'whole review' : c.line === null || c.line === undefined ? 'file' : `line ${rangeLabel(c)}${c.side === 'old' ? ' (old)' : ''}`;
-    const who = isSplit(c) ? 'split proposal' : c.origin === 'llm' ? `LLM ${c.kind || ''}`.trim() : 'you';
-    const version = isSplit(c) && !c.sent ? data.version : c.version;
+    const who = c.origin === 'llm' ? `LLM ${c.kind || ''}`.trim() : 'you';
     const box = el('div', { class: `cmt mine ${c.sent ? 'sent' : ''}` },
       el('div', { class: 'chead' },
         el('span', { class: `tag ${c.origin === 'llm' ? 'accent' : ''}`, text: who }),
-        el('span', { text: label }), version !== data.version ? el('span', { text: `v${version}` }) : null,
+        el('span', { text: label }), c.version !== data.version ? el('span', { text: `v${c.version}` }) : null,
         c.sent ? el('span', { class: 'tag positive', text: 'sent' }) : null),
-      el('div', { class: 'body', text: textOf(c) }));
+      el('div', { class: 'body', md: c.text }));
     if (!c.sent) {
       box.append(el('div', { class: 'acts' },
-        isSplit(c) ? el('a', { class: 'btn small', href: '#risk', text: 'Edit the note' })
-          : el('button', { class: 'btn small', text: 'Edit', onclick: () => {
-            box.replaceChildren(editor(c.text, (text) => { c.text = text; save(); again(); }, () => again()));
-          } }),
+        el('button', { class: 'btn small', text: 'Edit', onclick: () => {
+          box.replaceChildren(editor(c.text, (text) => { c.text = text; save(); again(); }, () => again()));
+        } }),
         el('button', { class: 'btn small', text: 'Delete', onclick: () => {
           state.comments = state.comments.filter((x) => x !== c);
           if (c.llm_id) delete state.llm[c.llm_id];
@@ -229,7 +234,7 @@
       t.comments.map((c) => [
         el('div', { class: 'chead' }, el('span', { class: 'tag', text: 'PR' }), el('strong', { text: c.user }),
           el('span', { text: c.at }), url ? el('a', { href: url, target: '_blank', rel: 'noopener', text: 'on GitHub' }) : null),
-        el('div', { class: 'body', text: c.body })]));
+        el('div', { class: 'body', md: c.body })]));
   }
 
   function editor(text, onSave, onCancel) {
@@ -250,41 +255,62 @@
 
   let selection = null; // {path, side, start, end}
 
-  // The popover with the AI comment on a fragment: one at a time, next to its (i).
-  let popover = null;
-  const closePopover = () => { if (popover) { popover.box.remove(); popover = null; } };
+  // The popover with the AI comment on a fragment: one at a time, next to its (i). Hovering (i) opens it until the
+  // pointer leaves both; a click pins it. A pinned popover is not replaced by hovering another (i).
+  let popover = null; // {box, x, pinned}
+  let hoverTimer = null;
+  const HOVER_OPEN = 120; // ms, so that a pointer passing over (i) opens nothing
+  const HOVER_CLOSE = 250; // ms, time to move from (i) onto the popover
+  const later = (ms, fn) => { clearTimeout(hoverTimer); hoverTimer = setTimeout(fn, ms); };
+  const closePopover = () => { clearTimeout(hoverTimer); if (popover) { popover.box.remove(); popover = null; } };
+  const leavePopover = () => {
+    clearTimeout(hoverTimer);
+    if (popover && !popover.pinned) later(HOVER_CLOSE, closePopover);
+  };
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closePopover(); });
   document.addEventListener('click', (e) => {
     if (popover && !popover.box.contains(e.target) && !e.target.closest('.rinfo')) closePopover();
   });
   window.addEventListener('resize', closePopover);
 
-  function openPopover(btn, x) {
-    const again = popover && popover.x === x;
+  function clickInfo(btn, x) {
+    clearTimeout(hoverTimer);
+    if (!popover || popover.x !== x) openPopover(btn, x, true);
+    else if (popover.pinned) closePopover();
+    else popover.pinned = true;
+  }
+  function hoverInfo(btn, x) {
+    clearTimeout(hoverTimer);
+    if (popover && (popover.pinned || popover.x === x)) return;
+    later(HOVER_OPEN, () => { if (btn.isConnected) openPopover(btn, x, false); });
+  }
+
+  function openPopover(btn, x, pinned) {
     closePopover();
-    if (again) return;
     const range = x.end_line > x.line ? `lines ${x.line}-${x.end_line}` : `line ${x.line}`;
-    const box = el('div', { class: 'riskpop', role: 'dialog' },
+    const box = el('div', { class: 'riskpop', role: 'dialog', onmouseenter: () => clearTimeout(hoverTimer), onmouseleave: leavePopover },
       el('button', { class: 'x', title: 'Close', text: '✕', onclick: closePopover }),
       el('div', { class: 'rphead' }, el('span', { class: `rchip rk${x.level}`, text: `risk: ${RISK_NAME[x.level]}` }),
         el('span', { class: 'muted', text: `${range}${x.side === 'old' ? ' (old)' : ''} · AI` })),
-      x.title ? el('div', { class: 'rptitle', text: x.title }) : null,
-      x.why ? el('p', { text: x.why }) : null,
-      x.check ? el('p', {}, el('span', { class: 'rplabel', text: 'Check ' }), x.check) : null);
+      x.title ? el('div', { class: 'rptitle', md: x.title }) : null,
+      x.why ? el('div', { class: 'rptext', md: x.why }) : null,
+      x.check ? el('div', { class: 'rptext' }, el('span', { class: 'rplabel', text: 'Check ' }), formatted(x.check)) : null);
     document.body.append(box);
     const b = btn.getBoundingClientRect();
     const left = Math.min(b.right + 8, window.innerWidth - box.offsetWidth - 12);
     box.style.left = `${Math.max(12, left) + window.scrollX}px`;
     box.style.top = `${b.top - 6 + window.scrollY}px`;
-    popover = { box, x };
+    popover = { box, x, pinned };
   }
 
   function numCell(f, side, n, cls) {
     if (n === null || n === undefined) return el('td', { class: `num empty` });
     const level = riskOf(f, side, n);
     const starts = f.fragments.filter((x) => x.side === side && fragmentStart(f, x) === n);
-    const infos = starts.map((x) => el('button', { class: 'rinfo', text: 'i', title: `AI comment: ${RISK_NAME[x.level]} risk`,
-      onclick: (e) => { e.stopPropagation(); openPopover(e.currentTarget, x); } }));
+    const infos = starts.map((x) => el('button', { class: 'rinfo', text: 'i', 'aria-label': `AI comment: ${RISK_NAME[x.level]} risk`,
+      title: '', // the popover is the tooltip; an empty title also hides the one of the cell
+      onmouseenter: (e) => hoverInfo(e.currentTarget, x), onmouseleave: leavePopover,
+      onclick: (e) => { e.stopPropagation(); clickInfo(e.currentTarget, x); } }));
     return el('td', { class: `num ${cls} ${level ? `rk${level}` : ''} ${infos.length ? 'hasinfo' : ''}`,
       id: side === 'new' ? lineId(f.path, n) : null, text: String(n),
       title: level ? `${RISK_NAME[level]} risk · comment on this line (shift-click for a range)` : 'Comment on this line (shift-click for a range)',
@@ -496,8 +522,8 @@
   const LEVEL_NAME = { read: 'Read line by line', skim: 'Skim', skip: 'Skip' };
   const LEVEL_HINT = {
     read: 'Risky changes. Read every line and mark each file Viewed.',
-    skim: 'Lower risk. Glance through them, then accept them together.',
-    skip: 'Mechanical changes, found by the rules and never by the LLM. Collapsed; accept them together.',
+    skim: 'Lower risk. Glance through them; mark a file Viewed, or accept the rest together.',
+    skip: 'Mechanical changes, found by the rules and never by the LLM. Collapsed; accept them together, or mark a file you looked into Viewed.',
   };
   const filesAt = (group, level) => files.filter((f) => f.group === group && f.level === level);
   const finished = () => files.length > 0 && files.every(isDone);
@@ -527,13 +553,16 @@
 
   // ---------- one file ----------
 
-  // "Viewed" is in the head of a "read" file and in a bar below its diff. Marking a file collapses it: after a
-  // click in the head the head stays in place, after a click below the diff what follows the file does.
+  // "Viewed" is in the head of a file and in a bar below its diff. Marking a file collapses it: after a click in the
+  // head the head stays in place, after a click below the diff what follows the file does. In a "skim" or "skip"
+  // file it takes the place of the acceptance.
   function viewedBox(f, where) {
     const check = el('input', { type: 'checkbox' });
-    check.checked = isDone(f);
+    const marks = f.level === 'read' ? state.viewed : state.looked;
+    check.checked = marks[f.path] === f.hash;
     check.addEventListener('change', () => {
-      if (check.checked) state.viewed[f.path] = f.hash; else delete state.viewed[f.path];
+      if (check.checked) marks[f.path] = f.hash; else delete marks[f.path];
+      if (f.level !== 'read') delete state.accepted[f.path];
       save();
       const box = () => document.getElementById(fileId(f.path));
       if (where === 'head') keepPlace(() => box().querySelector('.fhead'), 'top', () => refresh(f));
@@ -545,6 +574,7 @@
   function fileSection(f) {
     const changed = isChanged(f);
     const done = isDone(f);
+    const byViewed = f.level === 'read' || !!state.looked[f.path];
     const box = el('section', { class: `file ${f.level} ${done ? 'collapsed' : ''}`, id: fileId(f.path) });
     const name = f.status === 'renamed' && f.old_path && f.old_path !== f.path ? `${f.old_path} → ${f.path}` : f.path;
     const head = el('div', { class: 'fhead' },
@@ -553,7 +583,7 @@
       movedMark(f),
       el('span', { class: 'path', text: name, title: 'Show or hide the diff', onclick: () => box.classList.toggle('collapsed') }),
       el('span', { class: 'muted', text: `+${f.add} −${f.del}` }),
-      changed ? el('span', { class: 'tag accent', text: f.level === 'read' ? 'changed since viewed' : 'changed since accepted' }) : null,
+      changed ? el('span', { class: 'tag accent', text: byViewed ? 'changed since viewed' : 'changed since accepted' }) : null,
       el('button', { class: 'btn small', text: 'Comment on file', onclick: () => {
         box.classList.remove('collapsed');
         const slot = box.querySelector('.filenotes');
@@ -562,9 +592,9 @@
           save(); refresh(f);
         }, () => renderFile(f)));
       } }));
-    if (f.level === 'read') head.append(viewedBox(f, 'head'));
-    else if (done) head.append(el('span', { class: 'tag positive', text: 'accepted' }));
-    box.append(head, el('div', { class: 'freason' }, el('strong', { text: `Why ${f.level}: ` }), f.reason || 'no reason given',
+    if (done && !byViewed) head.append(el('span', { class: 'tag positive', text: 'accepted' }));
+    head.append(viewedBox(f, 'head'));
+    box.append(head, el('div', { class: 'freason' }, el('strong', { text: `Why ${f.level}: ` }), formatted(f.reason || 'no reason given'),
       el('span', { class: 'muted', text: ` (${sourceLabel(f)})` })));
     // The orange and red fragments, highest first: what makes the file worth reading line by line.
     const high = f.fragments.filter((x) => x.level >= 4).sort((a, b) => b.level - a.level || a.line - b.line);
@@ -572,17 +602,17 @@
       box.append(el('ul', { class: 'riskyparts' }, high.map((x) => el('li', {},
         el('a', { class: `rchip rk${x.level}`, href: x.side === 'new' ? `#${lineId(f.path, fragmentStart(f, x) || x.line)}` : `#${fileId(f.path)}`,
           text: `${x.end_line > x.line ? `lines ${x.line}-${x.end_line}` : `line ${x.line}`}${x.side === 'old' ? ' (old)' : ''}` }),
-        ' ', x.title || RISK_NAME[x.level]))));
+        ' ', formatted(x.title || RISK_NAME[x.level])))));
     }
     if (changed) {
       const diff = f.since && f.since[markOf(f)];
-      const what = f.level === 'read' ? 'marked it Viewed' : 'accepted it';
+      const what = byViewed ? 'marked it Viewed' : 'accepted it';
       const det = el('details', { class: 'since', open: true },
         el('summary', { text: diff ? `What changed since you ${what}` : `Changed since you ${what} (that version is not in this review)` }));
       if (diff) det.append(el('pre', {}, diff.map((ln) => el('div', { class: ln[0] === '+' ? 'p' : ln[0] === '-' ? 'm' : '', text: ln }))));
       box.append(det);
     }
-    if (f.summary) box.append(el('div', { class: 'fsummary', text: f.summary }));
+    if (f.summary) box.append(el('div', { class: 'fsummary', md: f.summary }));
     const notes = el('div', { class: 'filenotes note' });
     for (const x of f.findings) if (x.line === null) { const n = llmNote(f, x); if (n) notes.append(n); }
     for (const c of commentsFor(f.path)) if (c.line === null || c.line === undefined) notes.append(myNote(f, c));
@@ -590,7 +620,7 @@
     if (f.binary) box.append(el('div', { class: 'note', text: 'Binary file, no diff.' }));
     else if (!f.hunks.length) box.append(el('div', { class: 'note', text: 'No content changes.' }));
     else { highlightFile(f); box.append(state.view === 'unified' ? unifiedTable(f) : splitTable(f)); }
-    if (f.level === 'read') box.append(el('div', { class: 'ffoot' }, viewedBox(f, 'foot')));
+    box.append(el('div', { class: 'ffoot' }, viewedBox(f, 'foot')));
     return box;
   }
 
@@ -601,25 +631,30 @@
 
   // ---------- level sections ----------
 
-  // The bulk acceptance of a "skim" or "skip" level of one group, in the level head and below its last file. After
-  // a click in the head the head stays in place, after a click at the bottom what follows the level does.
+  // The bulk acceptance of a "skim" or "skip" level of one group, in the level head and below its last file: it takes
+  // the files not done yet, and Undo clears the whole level, Viewed included. After a click in the head the head
+  // stays in place, after a click at the bottom what follows the level does.
   function levelActions(group, level, where) {
     const list = filesAt(group, level);
+    const left = list.filter((f) => !isDone(f));
     const section = () => document.getElementById(`level-${group}-${level}`);
     const set = (accept) => {
       const change = () => {
-        for (const f of list) { if (accept) state.accepted[f.path] = f.hash; else delete state.accepted[f.path]; }
+        for (const f of accept ? left : list) {
+          delete state.looked[f.path];
+          if (accept) state.accepted[f.path] = f.hash; else delete state.accepted[f.path];
+        }
         save(); refreshAll();
       };
       if (where === 'head') keepPlace(() => section().querySelector('.lhead'), 'top', change);
       else keepPlace(section, 'bottom', change);
     };
-    if (list.every(isDone)) {
-      return [el('span', { class: 'tag positive', text: 'accepted' }),
+    if (!left.length) {
+      return [el('span', { class: 'tag positive', text: list.every(isLooked) ? 'viewed' : 'accepted' }),
         el('button', { class: 'btn small', text: 'Undo', onclick: () => set(false) })];
     }
     return [el('button', { class: 'btn small primary',
-      text: level === 'skim' ? `Accept ${count(list.length, 'file')} as skimmed` : `Accept ${count(list.length, 'file')} on evidence`,
+      text: level === 'skim' ? `Accept ${count(left.length, 'file')} as skimmed` : `Accept ${count(left.length, 'file')} on evidence`,
       onclick: () => set(true) })];
   }
 
@@ -632,6 +667,8 @@
     if (level === 'read') {
       head.append(el('span', { class: `tag ${done === list.length ? 'positive' : ''}`, text: `${done} of ${list.length} viewed` }));
     } else {
+      const looked = list.filter(isLooked).length;
+      if (looked && looked < list.length) head.append(el('span', { class: 'tag', text: `${looked} of ${list.length} viewed` }));
       head.append(...levelActions(group, level, 'head'));
     }
     return head;
@@ -656,7 +693,7 @@
     return [...sets].map(([reason, fs]) => {
       const key = `${group}:${reason}`;
       const det = el('details', { class: 'mech', open: openSets.has(key) },
-        el('summary', {}, el('span', { class: 'label', text: reason }),
+        el('summary', {}, el('span', { class: 'label', mdline: reason }),
           el('span', { class: 'muted', text: ` ${count(fs.length, 'file')}, ${linesOf(fs)} changed lines ` }), movedInSet(fs)),
         fs.map(fileSection));
       det.addEventListener('toggle', () => { if (det.open) openSets.add(key); else openSets.delete(key); });
@@ -681,9 +718,9 @@
       list.length ? LEVELS.map((level) => levelSection(group, level)) : el('p', { class: 'muted', text: GROUP_EMPTY[group] }));
   }
 
-  // ---------- intent, risk map, evidence, design ----------
+  // ---------- intent, evidence, design ----------
 
-  const bullets = (items) => el('ul', {}, items.map((t) => el('li', { text: t })));
+  const bullets = (items) => el('ul', {}, items.map((t) => el('li', { md: t })));
   const stale = () => (data.overview_version && data.overview_version !== data.version
     ? el('span', { class: 'tag accent', text: `written for version ${data.overview_version}` }) : null);
   const boxHead = (title) => el('div', { class: 'bhead' }, el('h2', { text: title }), stale());
@@ -695,87 +732,17 @@
     if (!it) { box.append(el('p', { class: 'muted', text: 'No intent was written for this review.' })); return box; }
     const verdict = { yes: ['positive', 'the diff does it'], partly: ['accent', 'the diff does it partly'], no: ['bug', 'the diff does not do it'] }[it.matches];
     box.append(...[
-      it.summary ? el('p', { class: 'lead', text: it.summary }) : null,
-      verdict || it.verdict ? el('p', {}, verdict ? el('span', { class: `tag ${verdict[0]}`, text: verdict[1] }) : null, it.verdict ? ` ${it.verdict}` : '') : null,
+      it.summary ? el('div', { class: 'lead', md: it.summary }) : null,
+      verdict || it.verdict ? el('div', { class: 'verdict' }, verdict ? el('span', { class: `tag ${verdict[0]}`, text: verdict[1] }) : null, it.verdict ? [' ', formatted(it.verdict)] : null) : null,
       it.sources.length ? sub('Sources', el('ul', { class: 'marks' }, it.sources.map((s) => el('li', {},
         el('span', { class: `tag ${s.read ? 'positive' : 'bug'}`, text: s.read ? 'read' : 'not read' }), ' ',
         safeUrl(s.url) ? el('a', { href: s.url, target: '_blank', rel: 'noopener', text: s.label }) : el('span', { text: s.label }),
-        s.note ? el('span', { class: 'muted', text: ` ${s.note}` }) : null)))) : null,
+        s.note ? el('span', { class: 'muted' }, ' ', formatted(s.note, true)) : null)))) : null,
       it.beyond.length ? sub('Beyond the intent', bullets(it.beyond)) : null,
       it.missing.length ? sub('Missing from the diff', bullets(it.missing)) : null,
       it.checklist.length ? sub('Checklist', el('ul', { class: 'marks' }, it.checklist.map((c) => el('li', {},
-        el('span', { class: `tag ${c.state === 'done' ? 'positive' : c.state === 'missing' ? 'bug' : ''}`, text: c.state }), ' ', c.text,
+        el('span', { class: `tag ${c.state === 'done' ? 'positive' : c.state === 'missing' ? 'bug' : ''}`, text: c.state }), ' ', formatted(c.text),
         c.source ? el('span', { class: 'muted', text: ` (${c.source})` }) : null)))) : null].filter(Boolean));
-    return box;
-  }
-
-  function splitBox() {
-    const box = el('div', { class: 'warn' },
-      el('strong', { text: `"Read line by line" is ${data.read_lines} changed lines, over the limit of ${data.split_above}.` }),
-      ' Consider splitting the change before the review.');
-    if (!data.split.length) { box.append(el('div', { class: 'muted', text: 'No split was proposed yet.' })); return box; }
-    box.append(el('ol', {}, data.split.map((p) => el('li', {}, el('strong', { text: p.title }), p.why ? ` ${p.why}` : '',
-      p.files.length ? el('div', { class: 'muted mono', text: p.files.join(', ') }) : null))));
-    const added = state.comments.find((c) => isSplit(c) && !c.sent);
-    const sent = !added && state.comments.some((c) => isSplit(c) && c.sent);
-    const check = el('input', { type: 'checkbox', checked: !!added || sent, disabled: sent, onchange: () => {
-      if (check.checked) {
-        state.comments.push({ id: uid(), path: null, side: 'new', line: null, start_line: null, text: '', note: '',
-                              origin: 'split', sent: false, version: data.version });
-      } else {
-        state.comments = state.comments.filter((c) => c !== added);
-      }
-      save(); refreshAll();
-    } });
-    box.append(el('label', { class: 'check' }, check, 'Add the split proposal to the review',
-      sent ? el('span', { class: 'tag positive', text: 'sent', title: 'Copied into a prompt. "Clear sent" in the Prompt section removes it.' }) : null));
-    if (added) {
-      const note = el('textarea', { class: 'field', rows: 2, placeholder: 'Note for the author, shown above the list of parts (optional)' });
-      note.value = added.note || '';
-      note.addEventListener('input', () => { added.note = note.value; save(); refreshComments(); });
-      box.append(note);
-    }
-    return box;
-  }
-
-  function riskBox() {
-    const rules = data.rules || {};
-    const box = el('section', { class: 'box', id: 'risk' }, el('div', { class: 'bhead' }, el('h2', { text: 'Risk map' })),
-      el('p', { class: 'muted', text: `${rules.file ? `Rules: ${rules.file} from ${rules.from}, then the built-in rules.` : 'Rules: built-in only, the base branch has no .agents/review-rules.toml.'} The LLM rates the files no rule rated and can only raise a level. The path gives the group of a file; the LLM can move it.` }));
-    if (rules.error) box.append(el('p', { class: 'warn', text: `Rules file: ${rules.error}.` }));
-    if (data.read_lines > data.split_above) box.append(splitBox());
-    const t = el('table', { class: 'map risk' },
-      el('colgroup', {}, el('col', { class: 'level' }), el('col', { class: 'path' }), el('col', {})));
-    for (const group of GROUPS) {
-      if (!groupShown(group)) continue;
-      const all = filesIn(group);
-      t.append(el('tr', { class: 'grow' }, el('td', { colspan: 3 },
-        el('a', { href: `#group-${group}`, text: GROUP_NAME[group] }),
-        el('span', { class: 'muted', text: all.length ? ` ${count(all.length, 'file')}, ${linesOf(all)} changed lines` : ` ${GROUP_EMPTY[group]}` }))));
-      for (const level of LEVELS) {
-        const fs = filesAt(group, level);
-        if (!fs.length) continue;
-        t.append(el('tr', { class: 'lrow' },
-          el('td', {}, el('a', { class: `tag ${level}`, href: `#level-${group}-${level}`, text: LEVEL_NAME[level] })),
-          el('td', { colspan: 2, class: 'muted', text: `${count(fs.length, 'file')}, ${linesOf(fs)} changed lines` })));
-        if (level === 'skip') {
-          const sets = new Map();
-          for (const f of fs) sets.set(f.reason, [...(sets.get(f.reason) || []), f]);
-          for (const [reason, set] of sets) {
-            t.append(el('tr', {}, el('td'),
-              el('td', {}, el('div', { class: 'pathrow' }, el('span', { text: count(set.length, 'file') }), movedInSet(set))),
-              el('td', { text: reason })));
-          }
-        } else {
-          for (const f of fs) {
-            t.append(el('tr', {}, el('td'),
-              el('td', {}, el('div', { class: 'pathrow' }, pathLine(f.path, true), movedMark(f))),
-              el('td', {}, f.reason, el('span', { class: 'muted', text: ` (${sourceLabel(f)})` }))));
-          }
-        }
-      }
-    }
-    box.append(t);
     return box;
   }
 
@@ -804,7 +771,7 @@
     box.append(sub('Changed behaviour and the tests that check it', ev.behaviours.length
       ? [el('ul', { class: 'marks behaviours' }, ev.behaviours.map((b) => el('li', {},
           el('span', { class: `tag ${b.tests.length ? 'positive' : 'bug'}`, text: b.tests.length ? count(b.tests.length, 'test') : 'no test' }),
-          el('div', {}, el('div', { class: 'what', text: b.text }),
+          el('div', {}, el('div', { class: 'what', md: b.text }),
             b.tests.map((t) => el('div', { class: 'ref' }, testRef(t))),
             b.files.length ? el('div', { class: 'ref' }, el('span', { class: 'muted', text: 'Code: ' }),
               b.files.map((p, i) => [i ? ', ' : null, codeRef(p)])) : null)))),
@@ -813,20 +780,89 @@
     if (ev.tests.length) {
       box.append(sub('Tests in this change', el('ul', { class: 'marks testfiles' }, ev.tests.map((t) => el('li', {},
         el('span', { class: `tag ${t.verdict === 'weak' ? 'bug' : 'positive'}`, text: t.verdict }),
-        el('div', {}, el('div', {}, pathLine(t.path, !!byPath[t.path])), t.note ? el('div', { text: t.note }) : null))))));
+        el('div', {}, el('div', {}, pathLine(t.path, !!byPath[t.path])), t.note ? el('div', { md: t.note }) : null))))));
     }
     return box;
+  }
+
+  // Mermaid comes from the CDN, pinned with SRI, and only when the review has diagrams; the page does not wait for
+  // it. Labels are written by the LLM from the content of the PR: Mermaid runs in strict mode with text labels, and
+  // links are taken out of the finished SVG. A diagram that cannot be drawn shows its code.
+  const loadMermaid = () => new Promise((resolve, reject) => {
+    const s = el('script', { src: data.mermaid.url, integrity: data.mermaid.sri, crossorigin: 'anonymous', referrerpolicy: 'no-referrer' });
+    s.onload = () => {
+      window.mermaid.initialize({
+        startOnLoad: false, securityLevel: 'strict', suppressErrorRendering: true, htmlLabels: false, theme: 'base',
+        fontFamily: 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif',
+        themeVariables: { primaryColor: '#FFFFFF', primaryBorderColor: '#87867F', primaryTextColor: '#141413', lineColor: '#87867F',
+                          secondaryColor: '#F0EEE6', tertiaryColor: '#FAF9F5', fontSize: '14px' },
+      });
+      resolve(window.mermaid);
+    };
+    s.onerror = () => reject(new Error('Mermaid did not load from the CDN'));
+    document.head.append(s);
+  });
+
+  // The page adds these classes to flowcharts and state diagrams; the LLM only puts `:::added` on a node.
+  const CHANGE = { added: ['new', '#DCEBCB', '#788C5D'], changed: ['changed', '#FBE6B8', '#C8962A'], removed: ['removed', '#F8D3C7', '#B4342A'] };
+  const CLASS_DEFS = Object.entries(CHANGE).map(([k, [, fill, stroke]]) =>
+    `classDef ${k} fill:${fill},stroke:${stroke},color:#141413${k === 'removed' ? ',stroke-dasharray:5 3' : ''}`).join('\n');
+  const takesClasses = (code) => /^\s*(flowchart|graph|stateDiagram)/.test(code.replace(/^\s*%%.*$/gm, ''));
+
+  function enlarge(svg) {
+    const [, , w, h] = (svg.getAttribute('viewBox') || '0 0 800 600').split(/\s+/).map(Number);
+    const big = svg.cloneNode(true);
+    // As large as the window allows, but never below the natural size: a very large diagram scrolls.
+    const scale = Math.max(1, Math.min((window.innerWidth * 0.96 - 48) / w, (window.innerHeight * 0.94 - 72) / h));
+    big.style.maxWidth = 'none';
+    big.style.width = `${w * scale}px`;
+    big.style.height = `${h * scale}px`;
+    const box = el('dialog', { class: 'zoom', onclick: (e) => { if (e.target === box) box.close(); }, onclose: () => box.remove() },
+      el('button', { class: 'x', title: 'Close', text: '✕', onclick: () => box.close() }), el('div', { class: 'zoomed' }, big));
+    document.body.append(box);
+    box.showModal();
+  }
+
+  // Drawn once; a redraw of the page reuses the same nodes.
+  let figures = null;
+  function diagrams() {
+    const list = data.design.diagrams;
+    if (figures || !list.length) return figures || [];
+    const slots = list.map((d) => el('div', { class: 'drawing' }, el('span', { class: 'muted', text: 'Drawing the diagram…' })));
+    figures = list.map((d, i) => {
+      const used = takesClasses(d.code) ? Object.keys(CHANGE).filter((k) => new RegExp(`(:::|\\bclass\\s.*\\s)${k}\\b`).test(d.code)) : [];
+      return el('figure', { class: 'diagram' }, d.title ? el('figcaption', { mdline: d.title }) : null, slots[i],
+        used.length ? el('div', { class: 'legend muted' }, used.map((k) => el('span', {}, el('i', { class: k }), CHANGE[k][0]))) : null);
+    });
+    const failed = (slot, d, why) => slot.replaceChildren(
+      el('div', { class: 'muted', text: `The diagram could not be drawn: ${why}. Its code:` }), el('pre', { class: 'code', text: d.code }));
+    loadMermaid().then(async (mermaid) => {
+      for (const [i, d] of list.entries()) {
+        try {
+          const { svg } = await mermaid.render(`diagram-${i}`, takesClasses(d.code) ? `${d.code}\n${CLASS_DEFS}` : d.code);
+          const tpl = document.createElement('template');
+          tpl.innerHTML = svg;
+          const node = tpl.content.querySelector('svg');
+          node.querySelectorAll('a').forEach((a) => a.replaceWith(...a.childNodes));
+          slots[i].replaceChildren(el('button', { class: 'draw', title: 'Enlarge', 'aria-label': 'Enlarge the diagram', onclick: () => enlarge(node) }, node));
+        } catch (e) {
+          failed(slots[i], d, String((e && e.message) || e).split('\n')[0].replace(/[.:]\s*$/, ''));
+        }
+      }
+    }).catch((e) => list.forEach((d, i) => failed(slots[i], d, e.message)));
+    return figures;
   }
 
   function designBox() {
     const d = data.design;
     const box = el('section', { class: 'box', id: 'design' }, boxHead('Design'));
     if (!d) { box.append(el('p', { class: 'muted', text: 'No design description was written for this review.' })); return box; }
-    if (d.text) box.append(el('div', { class: 'prose', text: d.text }));
+    if (d.text) box.append(el('div', { class: 'prose', md: d.text }));
+    box.append(...diagrams());
     if (d.questions.length) {
       box.append(sub('Check yourself', [
         el('p', { class: 'muted', text: 'Answer in your head, then open the answer. Nothing here blocks the review.' }),
-        d.questions.map((q) => el('details', { class: 'quiz' }, el('summary', { text: q.q }), el('div', { class: 'prose', text: q.a })))]));
+        d.questions.map((q) => el('details', { class: 'quiz' }, el('summary', { mdline: q.q }), el('div', { class: 'prose', md: q.a })))]));
     }
     return box;
   }
@@ -836,7 +872,8 @@
   const RECORD = [['read', 'Read line by line'], ['skimmed', 'Skimmed'], ['evidence', 'Accepted on evidence'], ['open', 'Not reviewed yet']];
   function record() {
     const paths = (level, done) => files.filter((f) => f.level === level && isDone(f) === done).map((f) => f.path);
-    return { read: paths('read', true), skimmed: paths('skim', true), evidence: paths('skip', true),
+    return { read: paths('read', true), skimmed: files.filter((f) => (f.level === 'skim' && isDone(f)) || isLooked(f)).map((f) => f.path),
+             evidence: files.filter((f) => f.level === 'skip' && isDone(f) && !isLooked(f)).map((f) => f.path),
              open: files.filter((f) => !isDone(f)).map((f) => f.path) };
   }
 
@@ -976,12 +1013,12 @@
     const where = line === null || line === undefined ? (path === null ? '' : 'file') : `L${line}${side_ === 'old' ? ' (old)' : ''}`;
     const target = path === null ? 'general' : line !== null && line !== undefined && side_ !== 'old' ? lineId(path, line) : fileId(path);
     return el('a', { class: `pc ${handled ? 'done' : ''}`, href: `#${target}`, title: text, onclick: () => { if (path !== null) showFile(path); } },
-      el('span', { class: `tag mini ${tagClass}`, text: tag }), el('span', { class: 'ln', text: where }), el('span', { class: 'tx', text }));
+      el('span', { class: `tag mini ${tagClass}`, text: tag }), el('span', { class: 'ln', text: where }), el('span', { class: 'tx', mdline: text }));
   }
 
   function commentsView() {
     const all = side.filter === 'all';
-    const mineRow = (c) => noteRow(c.path, isSplit(c) ? 'split' : 'you', 'me', c.line, c.side, textOf(c), c.sent);
+    const mineRow = (c) => noteRow(c.path, 'you', 'me', c.line, c.side, c.text, c.sent);
     const general = state.comments.filter((c) => c.path === null && (all || !c.sent));
     const blocks = [];
     if (general.length) blocks.push(el('div', { class: 'pf', text: 'Whole review' }), general.map(mineRow));
@@ -1010,7 +1047,7 @@
     return el('nav', { class: 'side' },
       el('div', { class: 'tabs' }, tab('files', `Files (${files.length})`),
         tab('comments', 'Comments', waiting ? el('b', { text: String(waiting), title: 'waiting for you' }) : null)),
-      jump([['intent', 'Intent'], ['risk', 'Risk map'], ['evidence', 'Evidence'], ['design', 'Design']]),
+      jump([['intent', 'Intent'], ['evidence', 'Evidence'], ['design', 'Design']]),
       side.tab === 'files' ? filesView() : commentsView(),
       jump([['record', 'Review record'], ['prompt', 'Prompt']]));
   }
@@ -1037,7 +1074,7 @@
       const f = byPath[c.path];
       let where = '(whole review)';
       if (c.path !== null) where = c.line === null || c.line === undefined ? `${c.path} (file)` : `${c.path}:${rangeLabel(c)} (${c.side === 'old' ? 'old' : 'new'} side)`;
-      lines.push(`${i + 1}. ${where}${c.origin === 'llm' ? ` [accepted LLM ${c.kind || 'note'}]` : isSplit(c) ? ' [split proposal]' : ''}`);
+      lines.push(`${i + 1}. ${where}${c.origin === 'llm' ? ` [accepted LLM ${c.kind || 'note'}]` : ''}`);
       if (f && c.line !== null && c.line !== undefined) {
         const from = c.start_line || c.line;
         for (let n = from; n <= c.line && n < from + 3; n++) {
@@ -1045,7 +1082,7 @@
           if (s !== null) lines.push(`   > ${s.trim().slice(0, 160)}`);
         }
       }
-      for (const t of textOf(c).split('\n')) lines.push(`   ${t}`);
+      for (const t of c.text.split('\n')) lines.push(`   ${t}`);
       lines.push('');
     });
     return lines.join('\n').trimEnd() + '\n';
@@ -1085,10 +1122,7 @@
         copyFailed = !(await copyText(text));
         if (copyFailed) { refreshPrompt(); return; }
         const at = new Date().toISOString();
-        for (const c of open) {
-          if (isSplit(c)) c.text = textOf(c);
-          c.sent = true; c.sent_at = at;
-        }
+        for (const c of open) { c.sent = true; c.sent_at = at; }
         state.last = { text, at, count: open.length || last.count };
         save();
         copiedUntil = Date.now() + 2000;
@@ -1137,8 +1171,9 @@
         url ? el('a', { href: url, target: '_blank', rel: 'noopener', text: `#${m.number}` }) : el('span', { text: `#${m.number}` }),
         el('span', { text: `version ${data.version} of ${data.versions.length} · ${data.at.replace('T', ' ').slice(0, 16)}` }),
         hljs ? null : el('span', { class: 'nosyntax', text: 'no syntax colours: highlight.js did not load from the CDN' })),
-      el('h1', { text: m.title || STORE }),
-      data.summary ? el('div', { class: 'summary', text: data.summary }) : null,
+      el('h1', { mdline: m.title || STORE }),
+      data.summary ? el('div', { class: 'summary', md: data.summary }) : null,
+      data.rules && data.rules.error ? el('p', { class: 'warn', text: `Rules file: ${data.rules.error}.` }) : null,
       el('div', { class: 'tools' },
         el('button', { class: 'btn', text: state.view === 'unified' ? 'Side by side' : 'Unified', onclick: () => {
           state.view = state.view === 'unified' ? 'split' : 'unified'; save(); refreshAll();
@@ -1156,6 +1191,8 @@
       renderFile(f);
       const head = app.querySelector(`#level-${f.group}-${f.level} > .lhead`);
       if (head) head.replaceWith(levelHead(f.group, f.level));
+      const foot = app.querySelector(`#level-${f.group}-${f.level} > .lfoot`);
+      if (foot) foot.replaceWith(levelFoot(f.group, f.level));
     }
     refreshSide();
     app.querySelector('#record').replaceWith(recordBox());
@@ -1165,17 +1202,11 @@
     const box = app.querySelector('#prompt');
     if (box) box.replaceWith(promptBox());
   }
-  // After a change in the note of the split proposal: the rest of the page stays, so the note field keeps the focus.
-  function refreshComments() {
-    app.querySelector('section.general').replaceWith(generalBox());
-    refreshSide();
-    refreshPrompt();
-  }
   function refreshAll() {
     const y = window.scrollY;
     const old = app.querySelector('nav.side');
     const top = old ? old.scrollTop : 0;
-    app.replaceChildren(sideList(), el('div', { class: 'main' }, header(), intentBox(), riskBox(), evidenceBox(), designBox(),
+    app.replaceChildren(sideList(), el('div', { class: 'main' }, header(), intentBox(), evidenceBox(), designBox(),
       GROUPS.map(groupSection), generalBox(), recordBox(), promptBox()));
     app.querySelector('nav.side').scrollTop = top;
     window.scrollTo(0, y);

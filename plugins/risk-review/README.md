@@ -26,12 +26,13 @@ It is separate from `html-review`: its own folder, page and state. Use one or th
 From the top:
 
 - **Intent:** what the change is meant to do, whether the diff does it, what goes beyond it and what is missing. Sources: the PR title, description and linked issues, the ticket (when the session has a ticket tool), and a spec in the repo. A source that could not be read is listed as not read.
-- **Risk map:** every file with its group, its level and the reason.
 - **Evidence:** the CI checks of the PR, the changed behaviours with the tests that check them and the files they are in, behaviour changes without a test, and weak tests (tautological, or checking the implementation). A test links to its line in the diff, a file to its diff. The agent runs nothing.
-- **Design:** how the change works, and 2 or 3 questions with hidden answers to check your own understanding. They block nothing.
-- **The diff, in groups and levels:** production code, then test code, then other files, each group in three levels; side by side or unified, coloured by line and by changed words, with syntax colours from highlight.js (loaded from jsDelivr, pinned with SRI). In "read" and "skim" files every fragment of the change has a risk from the LLM: its line numbers are dark green (very low), green, yellow, orange or red (critical), and an (i) at its first line opens the AI comment: why this level and what to check. An orange or red fragment makes a "skim" file "read".
+- **Design:** how the change works, up to 3 Mermaid diagrams when they help (data flow, dependencies, calls, states, data model) with new, changed and removed parts in colour, and 2 or 3 questions with hidden answers to check your own understanding. They block nothing. A click enlarges a diagram. Mermaid is loaded from jsDelivr, pinned with SRI, only when there is a diagram; one that cannot be drawn shows its code.
+- **The diff, in groups and levels:** production code, then test code, then other files, each group in three levels; side by side or unified, coloured by line and by changed words, with syntax colours from highlight.js (loaded from jsDelivr, pinned with SRI). In "read" and "skim" files every fragment of the change has a risk from the LLM: its line numbers are dark green (very low), green, yellow, orange or red (critical), and hovering the (i) at its first line shows the AI comment: why this level and what to check. A click on (i) keeps it open. An orange or red fragment makes a "skim" file "read".
 - **Review record:** what you read line by line, what you skimmed, what you accepted on evidence. It stays on the page and in the prompt; nothing of it goes to the PR.
 - **Prompt:** a "Copy prompt" button: your comments and the accepted findings, to paste back into the session. Copying marks them sent; with no new comments the button copies the last prompt again.
+
+Names in backticks and code blocks are shown as code in every text on the page.
 
 The side panel has two tabs. **Files** shows one group at a time (tabs Production / Test / Other, a clay dot when something waits in the group; a click also scrolls the diff to the group), each level as a directory tree, and a comment icon next to a file: clay while an LLM finding waits for your decision or a comment of yours is not yet copied into a prompt, grey when everything there is handled. "Skip" files are listed only when they have a finding or a comment. **Comments** lists the comments on the whole review, then the findings and your comments by file, with a Waiting / All filter; a click goes to the line.
 
@@ -39,7 +40,7 @@ On the page you comment on a line (click a line number, shift-click for a range)
 
 ## Groups
 
-The diff, the Risk map and the file list are split into groups, and every group has its own levels:
+The diff and the file list are split into groups, and every group has its own levels:
 
 | Group | What is in it |
 |---|---|
@@ -54,10 +55,10 @@ The script sets the group from the path. The LLM can move a file that the path g
 | Level | What you do | Done when |
 |---|---|---|
 | Read line by line | read every line; the orange and red fragments are listed under the file head | each file is marked Viewed |
-| Skim | glance through | one click accepts the level in a group |
-| Skip | nothing; mechanical changes, collapsed with their reason | one click accepts the level in a group |
+| Skim | glance through | each file is marked Viewed, or one click accepts the rest of the level in a group |
+| Skip | nothing; mechanical changes, collapsed with their reason | the same as Skim |
 
-"Viewed" is in the file head, which stays at the top of the window while you read the file, and below the diff. The button that accepts a level is in the level head and below its last file. After a click at the bottom the file or the level collapses and what follows it stays in place.
+"Viewed" is in the file head, which stays at the top of the window while you read the file, and below the diff. The button that accepts a level takes the files not marked yet; it is in the level head and below its last file. Its Undo clears the whole level, Viewed included. In the review record a "skip" file marked Viewed counts as skimmed. After a click at the bottom the file or the level collapses and what follows it stays in place.
 
 Who decides:
 
@@ -69,15 +70,11 @@ Text in the PR cannot lower a level, and a marker the change adds itself does no
 
 Findings: only `bug` and `risk` that the agent checked a second time in the code and wrote evidence for, and real questions. Nits are off.
 
-Above 400 changed lines in "Read line by line" the page warns and proposes a split. A checkbox adds it to the review as a comment on the whole review, with your note above the list of parts; until you copy the prompt it follows the proposal of the current page.
-
 ## Rules file
 
 Optional, one file in the repo: `.agents/review-rules.toml`. It is read from the base branch, so a change cannot bring its own rules. A change to the file itself is "read".
 
 ```toml
-split_above = 400   # changed lines in "read" before the page proposes a split
-
 [[rule]]
 name   = "auth"
 level  = "read"
@@ -99,7 +96,7 @@ reason = "Generated, not written by hand."
 
 - `level`: `read`, `skim` or `skip`. `paths`: globs like in `.gitignore`: `**` crosses folders, `*` stays in one, a pattern without `/` matches the name in any folder; case does not matter. `name` and `reason` are shown on the page.
 - Rules are checked top to bottom, before the built-in ones. A rule matches the new or the old path of a renamed file.
-- A rule that is not valid is left out and the page shows the error.
+- A rule that is not valid is left out and the page shows the error in its header.
 
 Built-in rules, used when no rule of the repo matches:
 

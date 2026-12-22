@@ -257,13 +257,12 @@ a.mono { text-underline-offset: 3px; }
 table.diff td.num.rk1, table.diff td.num.rk2, table.diff td.num.rk3, table.diff td.num.rk4, table.diff td.num.rk5 { background: var(--rk); color: var(--rk-text); }
 table.diff td.num.hasinfo { position: relative; }
 .rinfo { position: absolute; left: 3px; top: 2px; width: 15px; height: 15px; padding: 0; border-radius: 50%; border: 1.3px solid var(--gray-500); background: var(--white); color: var(--gray-700); font: italic 700 10px/12px Georgia, serif; text-align: center; cursor: pointer; }
-.rinfo:hover { box-shadow: 0 0 0 2px var(--gray-300); }
 .rchip { display: inline-block; font: 600 11px var(--sans); padding: 1px 8px; border-radius: 999px; background: var(--rk); color: var(--rk-text); white-space: nowrap; text-decoration: none; }
 .riskpop { position: absolute; z-index: 30; width: 360px; max-width: calc(100vw - 24px); background: var(--white); border: 1px solid var(--gray-300); border-radius: 10px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.14); padding: 10px 14px; font-size: 13px; line-height: 1.45; }
 .riskpop .x { position: absolute; right: 8px; top: 6px; border: 0; background: none; color: var(--gray-500); cursor: pointer; }
 .riskpop .rphead { display: flex; gap: 8px; align-items: center; margin-right: 18px; font-size: 12px; }
 .riskpop .rptitle { font-weight: 600; color: var(--slate); margin-top: 6px; }
-.riskpop p { margin: 4px 0 0; white-space: pre-wrap; }
+.riskpop .rptext { margin: 4px 0 0; white-space: pre-wrap; }
 .riskpop .rplabel { font: 600 11px var(--mono); color: var(--gray-500); text-transform: uppercase; letter-spacing: 0.04em; }
 .cmt .evidence { margin-top: 4px; font-size: 13px; white-space: pre-wrap; }
 
@@ -273,35 +272,22 @@ details.mech > summary .label { color: var(--slate); font-weight: 600; }
 details.mech[open] > summary { border-bottom: 1px solid var(--gray-300); }
 details.mech > .file { margin: 10px; }
 
-/* ---------- intent, risk map, evidence, design, record ---------- */
+/* ---------- intent, evidence, design, record ---------- */
 
 .box { border: 1px solid var(--gray-300); border-radius: 10px; background: var(--white); padding: 14px 16px; margin-bottom: 16px; }
 .box > .bhead { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 6px; }
 .box h3 { font: 600 12px var(--mono); text-transform: uppercase; letter-spacing: 0.05em; color: var(--gray-500); margin: 12px 0 4px; }
-.box p, .box li, .box td { font-size: 14px; }
-.box p { max-width: 110ch; }
-.box p.lead { font-size: 16px; color: var(--slate); margin-bottom: 6px; }
+.box p, .box .verdict, .box li, .box td { font-size: 14px; }
+.box p, .box .lead, .box .verdict { max-width: 110ch; }
+.box .lead { font-size: 16px; color: var(--slate); margin-bottom: 6px; }
 .box ul, .box ol { padding-left: 20px; max-width: 110ch; }
 .box ul.marks { list-style: none; padding-left: 0; display: grid; gap: 4px; }
 .box .prose { white-space: pre-wrap; max-width: 110ch; font-size: 14px; color: var(--slate); }
-.box .warn { background: #FFF8F2; border: 1px solid var(--clay); border-radius: 8px; padding: 8px 12px; margin: 8px 0; font-size: 14px; color: var(--slate); }
-.box .warn ol { margin: 6px 0 8px; }
-.box .warn label.check { display: inline-flex; gap: 8px; align-items: center; font-weight: 600; cursor: pointer; }
-.box .warn label.check input { margin: 0; accent-color: var(--clay); }
-.box .warn textarea { display: block; margin-top: 6px; max-width: 110ch; }
+.box .warn, header.review .warn { background: #FFF8F2; border: 1px solid var(--clay); border-radius: 8px; padding: 8px 12px; margin: 8px 0; font-size: 14px; color: var(--slate); }
 .box table.map { border-collapse: collapse; margin-top: 6px; width: 100%; }
 .box table.map td { padding: 3px 12px 3px 0; vertical-align: top; border-top: 1px solid var(--gray-150); }
-.box table.map tr.lrow td { border-top: 0; padding-top: 10px; }
-.box table.map tr.grow td { border-top: 0; padding-top: 16px; font-weight: 600; color: var(--slate); }
-.box table.map tr.grow + tr.lrow td { padding-top: 4px; }
-.box table.map tr.grow a { color: var(--slate); text-decoration: none; }
-.box table.map tr.grow .muted { font-weight: 400; }
-.box table.map.risk, .box table.map.record { table-layout: fixed; }
-.box table.map.risk col.level { width: 150px; }
-.box table.map.risk col.path { width: 34%; }
+.box table.map.record { table-layout: fixed; }
 .box table.map.record col.label { width: 210px; }
-.box .pathrow { display: flex; gap: 6px; align-items: center; }
-.box .pathrow .pathline { min-width: 0; }
 
 /* A path on one line: when it does not fit, its start is cut and its end stays (the text itself stays left to right). */
 .pathline { display: inline-block; max-width: 100%; vertical-align: bottom; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }
@@ -324,3 +310,21 @@ details.quiz > .prose { margin-top: 6px; padding-top: 6px; border-top: 1px solid
 .side h4 a { color: var(--slate); text-decoration: none; }
 .side ul.jump { margin-bottom: 4px; }
 .side ul.jump a { direction: ltr; }
+
+/* ---------- code in texts, diagrams ---------- */
+
+pre.code { font: 12px/1.5 var(--mono); background: var(--gray-150); color: var(--slate); border-radius: 6px; padding: 8px 10px; margin: 6px 0; white-space: pre; overflow-x: auto; max-width: 110ch; }
+figure.diagram { margin: 14px 0; }
+figure.diagram figcaption { font-size: 14px; font-weight: 600; color: var(--slate); margin-bottom: 6px; }
+.diagram .draw { display: block; width: 100%; padding: 12px; border: 1px solid var(--gray-300); border-radius: 8px; background: var(--ivory); cursor: zoom-in; }
+.diagram .draw svg { display: block; margin: 0 auto; max-width: 100%; max-height: 70vh; height: auto; }
+.diagram .legend { display: flex; gap: 14px; margin-top: 6px; font-size: 12px; }
+.diagram .legend span { display: inline-flex; gap: 5px; align-items: center; }
+.diagram .legend i { width: 12px; height: 12px; border-radius: 3px; border: 1px solid; }
+.diagram .legend i.added { background: #DCEBCB; border-color: #788C5D; }
+.diagram .legend i.changed { background: #FBE6B8; border-color: #C8962A; }
+.diagram .legend i.removed { background: #F8D3C7; border-color: #B4342A; border-style: dashed; }
+dialog.zoom { margin: auto; max-width: 96vw; max-height: 94vh; padding: 0; border: 1px solid var(--gray-300); border-radius: 10px; background: var(--ivory); }
+dialog.zoom::backdrop { background: rgba(20, 20, 19, 0.5); }
+dialog.zoom .zoomed { padding: 36px 24px 24px; }
+dialog.zoom .x { position: fixed; margin: 8px 0 0 12px; border: 0; background: none; color: var(--gray-700); font-size: 16px; cursor: pointer; }

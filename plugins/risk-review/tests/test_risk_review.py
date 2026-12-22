@@ -124,10 +124,11 @@ class RulesTest(unittest.TestCase):
         self.assertFalse(hit("*.sql", "a.sqlite"))
 
     def test_rules_file(self):
+        # split_above is a key of older versions: ignored, not an error
         out = rr.parse_rules('split_above = 150\n[[rule]]\nname = "ui"\nlevel = "skim"\npaths = ["ui/**"]\nreason = "R"\n')
-        self.assertEqual((out["file"], out["split_above"], out["error"]), (True, 150, None))
+        self.assertEqual((out["file"], out["error"]), (True, None))
         self.assertEqual(out["rules"], [{"name": "ui", "level": "skim", "paths": ["ui/**"], "reason": "R"}])
-        self.assertEqual(rr.parse_rules(None), {"file": False, "split_above": 400, "rules": [], "error": None})
+        self.assertEqual(rr.parse_rules(None), {"file": False, "rules": [], "error": None})
 
     def test_a_broken_rule_is_left_out_and_reported(self):
         out = rr.parse_rules('[[rule]]\nlevel = "ignore"\npaths = ["a/**"]\n[[rule]]\nlevel = "read"\npaths = ["b/**"]\n')
@@ -136,7 +137,6 @@ class RulesTest(unittest.TestCase):
         broken = rr.parse_rules("[[rule]\nlevel = ")
         self.assertEqual(broken["rules"], [])
         self.assertIn("not valid TOML", broken["error"])
-        self.assertEqual(rr.parse_rules("split_above = 0\n")["split_above"], 400)
 
     def test_builtin_rules(self):
         patch = "".join(one_file(p, ["a = 1"], ["a = 2"]) for p in (
@@ -306,7 +306,7 @@ class PrReviewTest(unittest.TestCase):
         (self.repo / "ui" / "label.py").write_text("TEXT = 'a'\n")
         (self.repo / ".agents").mkdir()
         (self.repo / ".agents" / "review-rules.toml").write_text(
-            'split_above = 2\n[[rule]]\nname = "ui"\nlevel = "skim"\npaths = ["ui/**"]\nreason = "Display only."\n')
+            '[[rule]]\nname = "ui"\nlevel = "skim"\npaths = ["ui/**"]\nreason = "Display only."\n')
         git(self.repo, "add", ".")
         git(self.repo, "commit", "-qm", "init")
         git(self.repo, "switch", "-qc", "feature/proj-12-x")
@@ -338,7 +338,7 @@ class PrReviewTest(unittest.TestCase):
                          {"calc.py": (None, ""), "ui/label.py": ("skim", "rule:ui"), "new.md": (None, "")})
         self.assertEqual(out["not_rated"], ["calc.py", "new.md"])
         self.assertEqual(out["needs_llm"], ["calc.py", "new.md", "ui/label.py"])
-        self.assertEqual(out["rules"], {"file": ".agents/review-rules.toml", "from": "main", "error": None, "split_above": 2})
+        self.assertEqual(out["rules"], {"file": ".agents/review-rules.toml", "from": "main", "error": None})
         self.assertTrue(out["needs_overview"])
         self.assertIsNone(out["checks"])
         intent = json.loads(Path(out["intent_file"]).read_text())
@@ -354,7 +354,7 @@ class PrReviewTest(unittest.TestCase):
         self.assertEqual(levels["ui/label.py"], ("skim", "rule:ui"))
         self.assertEqual(levels["calc.py"], (None, ""))
         self.assertEqual(levels[".agents/review-rules.toml"], ("read", "built-in:rules-file"))
-        self.assertEqual(out["rules"]["split_above"], 2)
+        self.assertIsNone(out["rules"]["error"])
 
     def test_render_levels_findings_overview_and_escaping(self):
         first = self.cli("start", "7")
@@ -368,7 +368,6 @@ class PrReviewTest(unittest.TestCase):
             "evidence": {"behaviours": [{"text": "adds 0", "tests": []}], "tests": [{"path": "t.py", "verdict": "weak"}]},
             "design": {"text": "D", "questions": [{"q": "Q1", "a": "A1"}, {"q": "no answer"}, {"q": "Q2", "a": "A2"},
                                                   {"q": "Q3", "a": "A3"}, {"q": "Q4", "a": "A4"}]},
-            "split": [{"title": "Part 1", "why": "W", "files": ["calc.py"]}],
             "files": {
                 "calc.py": {"summary": "calc", "level": "read", "reason": "Changes every sum.",
                             "risky": [{"line": 2, "text": "the sum"}, {"line": 90, "text": "outside the diff"}],
@@ -388,7 +387,6 @@ class PrReviewTest(unittest.TestCase):
         self.assertEqual(out["moved_by_llm"], ["ui/label.py"])             # the LLM moved it; its level stays
         self.assertEqual(out["dropped_findings"], 2)                       # the nit and the risk without evidence
         self.assertEqual(out["read_by_default"], ["new.md"])               # "skip" from the LLM is not a level
-        self.assertEqual(out["split"], {"limit": 2, "over": True, "proposal": True})
         page = (folder / "index.html").read_text()
         self.assertNotIn("<script>alert", page)
         self.assertNotIn("<img", page)
@@ -406,14 +404,21 @@ class PrReviewTest(unittest.TestCase):
         self.assertEqual((files["ui/label.py"]["level"], files["ui/label.py"]["source"], files["ui/label.py"]["rule"]),
                          ("read", "llm-raised", "rule:ui gave skim"))
         self.assertEqual(files["new.md"]["findings"][0]["text"], "<img src=x onerror=alert(1)>")
-        self.assertEqual((data["summary"], data["read_lines"], data["split_above"]), ("S", 5, 2))
-        self.assertEqual(data["split"], [{"title": "Part 1", "why": "W", "files": ["calc.py"]}])
+        self.assertEqual((data["summary"], out["read_lines"]), ("S", 5))
         self.assertEqual(data["intent"]["matches"], "partly")
         self.assertEqual([s["read"] for s in data["intent"]["sources"]], [True, False, True])
         self.assertEqual(data["intent"]["checklist"], [{"text": "C", "source": "", "state": "unclear"}])
         self.assertEqual(data["evidence"]["behaviours"], [{"text": "adds 0", "tests": [], "files": []}])
         self.assertEqual([q["q"] for q in data["design"]["questions"]], ["Q1", "Q2", "Q3"])   # at most 3, with an answer
         self.assertEqual(data["rules"], {"file": ".agents/review-rules.toml", "error": None, "from": "main"})
+
+    def test_diagrams_lose_their_own_config_and_are_at_most_three(self):
+        code = "---\nconfig:\n  securityLevel: loose\n---\n%%{init: {'theme': 'dark'}}%%\nflowchart LR\n  A --> B:::added"
+        out = rr.clean_overview({"design": {"text": "D", "diagrams": [
+            {"title": "T", "code": code}, {"title": "no code"}, "x", *[{"code": "flowchart LR"}] * 3]}})["design"]["diagrams"]
+        self.assertEqual(out[0], {"title": "T", "code": "flowchart LR\n  A --> B:::added"})
+        self.assertEqual(len(out), 3)
+        self.assertEqual(rr.clean_overview({"design": {"text": "D"}})["design"]["diagrams"], [])
 
     def test_fragments_raise_skim_and_report_unrated_lines(self):
         folder = Path(self.cli("start", "7")["dir"])
