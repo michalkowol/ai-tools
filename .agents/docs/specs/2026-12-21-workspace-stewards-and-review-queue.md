@@ -1,6 +1,6 @@
 ---
 created: 2026-12-21
-updated: 2026-12-21
+updated: 2026-12-22
 status: implemented
 format: 2
 ---
@@ -194,7 +194,7 @@ Why: As in the current workspace description.
 <a name="d9"></a>
 ### D9: Which PRs does pr-steward look after in workspace mode?
 
-Round 1 · from Q9 · topic: pr-steward
+Round 1 · from Q9 · topic: pr-steward · amended by [D25](#d25)
 
 **Chosen: A, All my open PRs except drafts** (recommended). Author = me, repos of the workspace. A draft is not ready to be looked after. A PR comes under care when it leaves draft.
 
@@ -241,9 +241,9 @@ Why: The steward cleans up after itself: clean worktrees only, and only its own.
 </details>
 
 <a name="d12"></a>
-### D12: How does the pr-steward loop work in workspace mode?
+### ~~D12: How does the pr-steward loop work in workspace mode?~~
 
-Round 1 · from Q12 · topic: pr-steward
+Round 1 · from Q12 · topic: pr-steward · superseded by [D26](#d26)
 
 **Chosen: A, /loop 1h from outside, no 7-day limit** (recommended). I start `/loop 1h /stewards:pr` myself, like dependency-steward. The skill creates no cron jobs. A PR is looked after as long as it is open.
 
@@ -328,7 +328,7 @@ Why: Each skill gets its own directory ([D14](#d14)) simply by starting its sess
 <a name="d17"></a>
 ### D17: How does dependency-steward find repos on GitHub?
 
-Round 2 · from Q17 · topic: dependency-steward
+Round 2 · from Q17 · topic: dependency-steward · amended by [D25](#d25)
 
 **Chosen: Other.**
 
@@ -380,7 +380,7 @@ Why: A single PR, also one where I am not a reviewer, can be reviewed without ru
 <a name="d20"></a>
 ### D20: Which arguments stay in pr-steward?
 
-Round 2 · from Q20 · topic: pr-steward
+Round 2 · from Q20 · topic: pr-steward · amended by [D27](#d27)
 
 **Chosen: A, Only manual** (recommended). `manual` applies to the whole run. The PR number goes away: [D9](#d9) sets the scope.
 
@@ -428,3 +428,30 @@ After implementation · 2026-12-21
 **Choice:** `rr start` needs a PR (number or URL); without one it fails. `RISK_REVIEW_HOME` stays and keeps one folder per PR, `$RISK_REVIEW_HOME/<owner>/<repo>/pr-<n>/`; the `branch-<name>` folders are gone with the local mode ([D18](#d18)). The page shows only the pull request mode.
 
 Why: No decision covered the script interface; the variable costs a few lines and does not depend on the local mode.
+
+<a name="d25"></a>
+### D25: What about PRs in archived repos?
+
+After implementation · 2026-12-22 · amends [D9](#d9), [D17](#d17)
+
+**Choice:** They are left out: pr-steward, dependency-steward and risk-review search with `--archived=false`.
+
+Why: A PR in an archived repo can no longer change, and https://github.com/pulls/reviews hides it, so the risk-review queue now matches that page.
+
+<a name="d26"></a>
+### D26: How do the steward loops work in workspace mode?
+
+After implementation · 2026-12-22
+
+**Choice:** Each steward makes a pass right away and then creates one hourly cron job for the whole workspace itself, dependency-steward only in its work window. `/loop 1h` is not needed. There is still no 7-day limit. The details are in [2026-12-22-stewards-create-their-own-loop](2026-12-22-stewards-create-their-own-loop.md).
+
+Why: Starting the loop by hand was easy to forget, and then the steward ran only once.
+
+<a name="d27"></a>
+### D27: Which arguments do the stewards take now that they create the loop?
+
+After implementation · 2026-12-22 · amends [D20](#d20)
+
+**Choice:** pr-steward takes `manual`, `once` (also `once manual`) and `stop`; dependency-steward takes `once`, `force` and `stop`. `once` makes a single pass without a loop, `stop` ends the loop.
+
+Why: With the loop as the default ([D26](#d26)) a single pass and the end of the loop need their own arguments; see D4 and D5 of [2026-12-22-stewards-create-their-own-loop](2026-12-22-stewards-create-their-own-loop.md).
