@@ -57,6 +57,6 @@ reading_list = ""
 base_url = "https://example.atlassian.net"
 
 [knowledge]
-# Folder of the knowledge base: md files built by /daily-workflow:inbox knowledge from Slack to-dos and the
+# Folder of the knowledge base: md files built by /daily-workflow:knowledge from Slack Saved and the
 # followed channels, and by the Inbox outcome "Reference". Relative to ~/.ai/worklog, or an absolute path.
 dir = "knowledge"

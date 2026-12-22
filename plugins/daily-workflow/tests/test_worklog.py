@@ -1609,6 +1609,23 @@ class KnowledgeTest(WorklogTestCase):
         self.assertTrue(channels["#proj-alerts"]["first_run"])
         self.assertEqual(self.run_cli("knowledge", "record", "#team-proj").returncode, 2)
 
+    def test_whole_saved_list_is_due_once_a_week(self):
+        def saved():
+            return json.loads(self.run_cli("knowledge", "start").stdout)["saved"]
+
+        self.assertEqual((saved()["last_full"], saved()["full_due"]), ("", True))
+        self.assertTrue(saved()["since"].startswith((core.now().date() - dt.timedelta(days=30)).isoformat()))
+        self.assertEqual(saved()["since_epoch"], int(core.parse_ts(saved()["since"]).timestamp()))
+        for days, due in ((6, False), (7, True)):
+            cursor = (core.now() - dt.timedelta(days=days)).isoformat(timespec="seconds")
+            out = self.run_cli("knowledge", "record", "--cursor", cursor, "--saved-full", "#team-proj")
+            self.assertEqual(out.returncode, 0, out.stderr)
+            self.assertEqual((saved()["last_full"], saved()["full_due"]), (cursor, due))
+        self.run_cli("knowledge", "record", "--cursor", core.now_iso(), "#team-proj")
+        self.assertEqual(saved()["last_full"], cursor)
+        knowledge.add([{"file": "notes.md", "title": "A note", "summary": "x"}])
+        self.assertEqual(saved()["last_full"], cursor)
+
     def test_add_writes_topic_files_the_requests_list_and_the_index(self):
         out = self.run_cli("knowledge", "add", stdin=self.lines(
             {"file": "event-pipeline.md", "title": "Event pipeline", "about": "How events are consumed and retried."},
@@ -1641,6 +1658,8 @@ class KnowledgeTest(WorklogTestCase):
             "- 2026-11-21 · DM, Bob: Asks for a review of the retry PR. [thread](https://team.slack.com/archives/D1/p1700000000000200)\n"))
         index = (self.home / "knowledge" / "README.md").read_text()
         self.assertIn("| [event-pipeline.md](event-pipeline.md) | Event pipeline | How events are consumed and retried. | 2 |", index)
+        self.assertTrue(json.loads(self.run_cli("knowledge", "start").stdout)["first_run"])  # no run recorded yet
+        knowledge.record(core.now_iso(), ["#team-proj"])
         start = json.loads(self.run_cli("knowledge", "start").stdout)
         self.assertFalse(start["first_run"])
         self.assertEqual(start["files"][0]["about"], "How events are consumed and retried.")

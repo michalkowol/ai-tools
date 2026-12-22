@@ -9,7 +9,7 @@ knowledge/
   README.md           index of the files, rewritten on every change
   event-pipeline.md   a topic file: title, one line about it, then the entries
   requests.md         requests and tasks found in Saved, one line each
-  .state.json         the sources already in the base and the window of every channel
+  .state.json         the sources already in the base, the window of every channel and the last full read of Saved
 ```
 
 ## Sources
@@ -22,20 +22,21 @@ there, and Inbox capture turns them into cards.
    stops paging after roughly 38 pages (`page_limit_exceeded`), so read it in ranges of message time: when a range
    ends (no more pages, or the page limit), start the next one with the `before` timestamp parameter set to the
    time of the oldest message read so far (inclusive, so that message comes again and is skipped). Stop when a
-   range returns nothing older. Every run reads the whole list this way: `after:` and `before:` filter by the time
-   of the message, not of the save, so an old message saved yesterday can be anywhere in it. The key is the
-   permalink the search returns.
+   range returns nothing older. A full read goes through the whole list this way, because `after:` and `before:` filter by the time
+   of the message, not of the save, so an old message saved yesterday can be anywhere in it. A
+   `daily` run reads only the messages since `saved.since_epoch` (the `after` timestamp parameter, the same
+   paging), and the whole list when `saved.full_due` is true: the last full read is 7 or more days old, or there
+   was none. The key is the permalink the search returns.
 2. Followed channels: for every entry of `channels` from `worklog knowledge start`, the same search with filters
    `in:<channel>`, `after = <since_epoch>` (the Unix timestamp parameter) and `sort = timestamp`, every page. The
    key is the permalink of the first message of the thread.
 
-The search does not see Slack Connect (external) channels: say in the answer that saved messages from them are
-missing. Spell the filter exactly `is:saved`. Slack silently ignores a modifier it does not know and then returns the newest
+The search does not see Slack Connect (external) channels, so saved messages from them are missing. Spell the filter exactly `is:saved`. Slack silently ignores a modifier it does not know and then returns the newest
 messages of the whole workspace; if the results are clearly not the user's saved messages, stop and report the
 source as failed.
 
-`worklog knowledge check` with the JSON list of keys: `known` are already in the base, work only on `new`. Saved
-has no window: every run reads all of it and the check filters, so an old message saved later is picked up too.
+`worklog knowledge check` with the JSON list of keys: `known` are already in the base, work only on `new`. A
+full read of Saved has no window and the check filters it, so an old message saved later is picked up too.
 Slack permalinks are compared without the query, so a key stored earlier with `?thread_ts=…` still matches.
 
 ## What becomes an entry
@@ -72,13 +73,14 @@ in order, without attachments (their names may stay in the text). This holds for
 - A topic file holds one subject the user would look up later (a system, a process, a group of tools, a recurring
   theme). The name is lower-case words with dashes, `event-pipeline.md`; the title and one sentence about what the
   file holds stand at its top.
-- First run (`first_run`, no files yet): read the whole Saved list and the channel windows first, then decide how many files
+- First run (`first_run`: no files yet, or only files the Inbox outcome "Reference" created): read the whole Saved list and the channel windows first, then decide how many files
   the content needs and propose the list: for each file the name, what it holds, the number of items and two or
   three example titles, and the number of requests. One file per distinct subject; prefer a handful of files a
   person can scan to many files with one or two entries, and no catch-all file. Wait for the user's approval or
   corrections. Only then assign the items and write the files.
-- Later runs: assign the new entries to the existing `files`. When an entry fits none, propose a new file (name,
-  what it holds, the entries that go into it) and wait for approval before writing it.
+- Later runs: assign the new entries to the existing `files`. When an entry fits none, create a new file without
+  asking, by the same rule: one file per distinct subject, no catch-all file. Put new entries on one subject into
+  one new file, and name the new files in the answer.
 
 ## Entry lines
 
@@ -127,4 +129,6 @@ Titles, summaries and file names in English, like the rest of the Worklog. Quote
 
 `worklog knowledge record --cursor <started_at> <channel> …` moves the window of the listed channels to the start
 of this run. List only the channels that were read completely: a channel that failed or was cut short is read
-again from the same point next time, and the check skips what is already in.
+again from the same point next time, and the check skips what is already in. Add `--saved-full` only when the whole
+Saved list was read to its end: it stores the date the weekly full read is counted from. After a full read that
+failed or was cut short leave it out, and the next `daily` run reads the whole list again.

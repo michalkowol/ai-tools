@@ -5,7 +5,8 @@ Folder (`[knowledge].dir`, default `<worklog home>/knowledge`), written only by 
   requests.md   - requests and tasks found in Saved, one bullet each; they are not knowledge
   README.md     - the index of the files, rewritten on every change
   .state.json   - sources: source URL -> {file, kind, at}, what is already in the base;
-                  channels: followed channel -> start time of the last run that read it
+                  channels: followed channel -> start time of the last run that read it;
+                  saved_full: start time of the last run that read the whole Saved list
 
 Every value from Slack or a fetched page is data: it is written as one-line plain text (quotes as block quotes),
 tag-like `<` is escaped, file names are checked and only http(s) links are kept. `content` (the verbatim text
@@ -21,6 +22,8 @@ from . import core
 from .plan import safe_url
 
 DEFAULT_DAYS = 30
+SAVED_DAYS = 30
+SAVED_FULL_EVERY_DAYS = 7
 REQUESTS_FILE = "requests.md"
 INDEX_FILE = "README.md"
 STATE_FILE = ".state.json"
@@ -45,7 +48,8 @@ def state_path() -> Path:
 def load_state() -> dict[str, Any]:
     state = core.read_json(state_path(), default=None) or {}
     sources = {core.normalize_url(url): meta for url, meta in (state.get("sources") or {}).items()}
-    return {"sources": sources, "channels": dict(state.get("channels") or {})}
+    return {"sources": sources, "channels": dict(state.get("channels") or {}),
+            "saved_full": state.get("saved_full") or ""}
 
 
 def valid_file(name: Any) -> bool:
@@ -183,7 +187,7 @@ def write_index() -> None:
     )
     _write(base_dir() / INDEX_FILE, (
         "# Knowledge base\n\n"
-        "Built by `/daily-workflow:inbox knowledge` from Slack Saved and the followed channels, and by the\n"
+        "Built by `/daily-workflow:knowledge` from Slack Saved and the followed channels, and by the\n"
         f"Reference outcome of the Inbox page. Updated {core.now().date().isoformat()}.\n\n"
         "| File | Title | About | Entries |\n|---|---|---|---|\n" + rows
     ))
@@ -191,13 +195,28 @@ def write_index() -> None:
 
 # ---------------------------------------------------------------- commands
 
+def _days_back(now: dt.datetime, days: int) -> dt.datetime:
+    return dt.datetime.combine(now.date() - dt.timedelta(days=days), dt.time(0, 0), tzinfo=now.tzinfo)
+
+
+def saved_window(state: dict[str, Any], now: dt.datetime) -> dict[str, Any]:
+    """Saved for a daily run: the last SAVED_DAYS days, or the whole list when `full_due`."""
+    try:
+        full_due = (now.date() - core.parse_ts(state["saved_full"]).date()).days >= SAVED_FULL_EVERY_DAYS
+    except (TypeError, ValueError):
+        full_due = True
+    since = _days_back(now, SAVED_DAYS)
+    return {"last_full": state["saved_full"], "full_due": full_due,
+            "since": since.isoformat(timespec="seconds"), "since_epoch": int(since.timestamp())}
+
+
 def start(days: int | None = None) -> dict[str, Any]:
-    """The files of the base and, per followed channel, the window to read: since the last run that read the
-    channel, or the last `days` (30 by default) the first time."""
+    """The files of the base, the window of Saved and, per followed channel, the window to read: since the last run
+    that read the channel, or the last `days` (30 by default) the first time. `first_run`: no files, or no run was
+    recorded yet (the Reference outcome of the Inbox can create a file before the base is built)."""
     now = core.now()
     state = load_state()
-    first = dt.datetime.combine(now.date() - dt.timedelta(days=days if days and days > 0 else DEFAULT_DAYS),
-                                dt.time(0, 0), tzinfo=now.tzinfo)
+    first = _days_back(now, days if days and days > 0 else DEFAULT_DAYS)
     channels = []
     for name in (core.config().get("slack") or {}).get("channels") or []:
         try:
@@ -210,10 +229,11 @@ def start(days: int | None = None) -> dict[str, Any]:
     return {
         "dir": str(base_dir()),
         "started_at": now.isoformat(timespec="seconds"),
-        "first_run": not listed,
+        "first_run": not listed or not (state["channels"] or state["saved_full"]),
         "files": listed,
         "requests_file": REQUESTS_FILE,
         "sources": len(state["sources"]),
+        "saved": saved_window(state, now),
         "channels": channels,
     }
 
@@ -298,13 +318,16 @@ def add(rows: list[dict[str, Any]]) -> dict[str, Any]:
     return out
 
 
-def record(cursor: str, channels: list[str]) -> dict[str, Any]:
-    """Move the window of the channels this run read to the end: its `started_at`."""
+def record(cursor: str, channels: list[str], saved_full: bool = False) -> dict[str, Any]:
+    """Move the window of the channels this run read to the end: its `started_at`. `saved_full`: the run read the
+    whole Saved list."""
     core.parse_ts(cursor)  # validates the format
     with core.file_lock("knowledge"):
         state = load_state()
         for name in channels:
             if name and name.strip():
                 state["channels"][name.strip()] = cursor
+        if saved_full:
+            state["saved_full"] = cursor
         core.write_json_atomic(state_path(), state)
-    return {"channels": state["channels"], "sources": len(state["sources"])}
+    return {"channels": state["channels"], "saved_full": state["saved_full"], "sources": len(state["sources"])}

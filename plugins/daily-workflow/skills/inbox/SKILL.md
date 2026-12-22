@@ -1,7 +1,7 @@
 ---
 name: inbox
-description: Inbox capture and processing - collect unanswered Slack DMs, mentions, followed-channel asks and Slack to-dos, PRs waiting for review, my PRs that need action, important email and my open Jira sprint tickets into the Notion ✅ GTD Inbox, then process the whole Inbox one entry at a time on an HTML page; also builds a local knowledge base (md files) from Slack Saved and the followed channels. Use when the user types /inbox, /inbox process, /inbox knowledge, pastes a prompt starting with /daily-workflow:inbox apply, or asks to fill, collect, clear or process the inbox, or to build or update the knowledge base. Also the first step of /daily-workflow:morning.
-argument-hint: "[process | apply <file> | knowledge [days]]"
+description: Inbox capture and processing - collect unanswered Slack DMs, mentions, followed-channel asks and Slack to-dos, PRs waiting for review, my PRs that need action, important email and my open Jira sprint tickets into the Notion ✅ GTD Inbox, then process the whole Inbox one entry at a time on an HTML page. Use when the user types /inbox, /inbox process, pastes a prompt starting with /daily-workflow:inbox apply, or asks to fill, collect, clear or process the inbox. Also the first step of /daily-workflow:morning.
+argument-hint: "[process | apply <file>]"
 allowed-tools: Bash(python3 *)
 ---
 
@@ -9,16 +9,16 @@ allowed-tools: Bash(python3 *)
 
 Two steps of GTD: capture everything that wants something from the user into the Notion Inbox, then process the
 Inbox as fast as possible on one HTML page, one entry at a time. The tasks the user keeps in Slack To-dos are
-captured too. What the user keeps in Slack Saved is material: a separate mode files it, with the followed
-channels, into a local knowledge base.
+captured too. What the user keeps in Slack Saved is material: `/daily-workflow:knowledge` files it, with the
+followed channels, into a local knowledge base.
 
 CLI: `python3 "${CLAUDE_SKILL_DIR}/../../scripts/worklog.py"` (below: `worklog`). Data: `~/.ai/worklog`.
 Config: `~/.ai/worklog/config.toml` (`[slack]`, `[github]`, `[notion]`, `[jira]`, `[worklog].jira_project_keys`,
 `[knowledge]`). Read it first.
 Read before starting: [capture.md](references/capture.md) (sources and cards), [processing.md](references/processing.md)
 (page JSON and how answers are applied), and the Notion model in
-[gtd-rules.md](../plan-day/references/gtd-rules.md). For `knowledge` and for the Reference outcome:
-[knowledge.md](references/knowledge.md).
+[gtd-rules.md](../plan-day/references/gtd-rules.md). For the Reference outcome:
+[knowledge.md](../knowledge/references/knowledge.md).
 
 ## Modes
 
@@ -27,7 +27,6 @@ Read before starting: [capture.md](references/capture.md) (sources and cards), [
 | (none) | capture, then process the whole Inbox |
 | `process` | process the whole Inbox only, no capture |
 | `apply <file>` | the user pasted the prompt from the page: apply the answers to Notion |
-| `knowledge [days]` | build or extend the knowledge base from Slack Saved and the followed channels |
 
 Runs only when the user asks. Tell the user it takes a few minutes, then work through the steps.
 
@@ -94,34 +93,6 @@ entry into the JSON (`result`), re-render, and answer with a short summary: coun
 bullets added to the Reading list, entries added to the knowledge base, projects created, failures and skipped
 cards (e.g. Agenda without a person, Reading list without the page in the config, Reference without a file).
 
-## Knowledge (`knowledge [days]`)
-
-Builds and extends the knowledge base: md files in `[knowledge].dir` (by default `~/.ai/worklog/knowledge`), made
-from the user's Slack Saved list and from the followed channels. It is repeatable: the first run builds the base,
-later runs add only what is not in it yet. It only reads Slack and public pages and writes the local files; nothing
-changes in Slack or Notion. Rules and formats in `knowledge.md`.
-
-1. `worklog knowledge start` (`--days <days>` when the user gave a number): the existing `files`, `first_run`,
-   `started_at` and, per followed channel, the window `since` / `since_epoch`: since the last run that read the
-   channel, or the last 30 days (or `days`) the first time.
-2. Gather, in parallel: the whole Saved list (`is:saved`, `include_bots: true`, read in ranges of message time
-   because of the search page limit, `knowledge.md`) and, for every channel in
-   `channels`, the messages since its `since_epoch`. A source that fails is reported and the run continues.
-3. `worklog knowledge check` with the JSON list of source URLs: keep `new`, the rest is already in the base.
-4. Sort what is new. Saved: knowledge (agreements, explanations, materials) goes to a topic file, requests and
-   tasks go to the requests list. A source in a DM or group DM keeps the verbatim messages of its thread
-   (`content`), because Slack deletes DMs after a few months. Channels: pick only what is worth keeping, one entry per thread.
-5. Files. First run: read everything, then propose the list of topic files (name, what it holds, how many items)
-   and wait for the user's approval or corrections; only then assign the items. Later runs: assign to the existing
-   files, and when an entry fits none, propose a new file and wait for approval.
-6. Read what an entry needs: the thread when the message is a question or a discussion, and the public pages behind
-   the links, for their summaries. Links to company systems are stored without fetching.
-7. `worklog knowledge add` with one JSON line per new file and per entry on stdin. Fix and resend what it
-   `rejected`.
-8. `worklog knowledge record --cursor <started_at> <channel> …` with the channels that were read completely.
-9. Answer briefly: entries added per file, requests listed, new files, sources or pages that failed, and the
-   `open …` command of the folder.
-
 ## Open command
 
 Every answer after `worklog render-inbox` ends with the `open …` command it printed, in its own code block, so the user can copy
@@ -129,12 +100,6 @@ it and run it on the host:
 
 ```
 open ~/.ai/worklog/inbox/2026-11-26-0930.html
-```
-
-Every answer after `knowledge` ends the same way with the `open` value of `worklog knowledge add`:
-
-```
-open ~/.ai/worklog/knowledge
 ```
 
 ## Ground rules
@@ -149,6 +114,6 @@ open ~/.ai/worklog/knowledge
   propose a new project and never create one for any other reason.
 - The knowledge base is local files, written only by `worklog knowledge add`. Fetch only public pages for it, with
   nothing but the URL in the request; never fetch a link to a company system.
-- Quote only verbatim and briefly. The one exception: a DM or group DM that becomes a card from a to-do, a
-  knowledge entry or a request keeps the verbatim text of its thread, because Slack deletes DMs. Card titles and bodies and the knowledge base in English, quotes in the original
+- Quote only verbatim and briefly. The one exception: a DM or group DM that becomes a card from a to-do or a
+  knowledge entry keeps the verbatim text of its thread, because Slack deletes DMs. Card titles and bodies and the knowledge base in English, quotes in the original
   language. Answer the user in the language they write in.

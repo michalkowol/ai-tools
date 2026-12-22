@@ -17,7 +17,7 @@ parameter, not the day filter) and `sort = timestamp`. Page through results unti
 4. Slack To-dos: filters `is:todos after:<todos_after>` and `include_bots: true` (alerts and other bot messages
    are returned only with it), without the `after` timestamp parameter: the to-dos whose message is at most 30
    days old, whatever the cursor says. Older to-dos stay in Slack. Capture never reads Saved: the user keeps
-   material there, and only the `knowledge` mode reads it (`knowledge.md`).
+   material there, and only `/daily-workflow:knowledge` reads it.
 
 Before keeping a message from 1-3, open its thread once (`slack_read_thread`). Drop it when the user replied after
 it or added any reaction to it. Several messages in one thread make one candidate: the thread permalink is the key.
@@ -50,7 +50,7 @@ To-dos (4):
   that read To-dos adds `{"source": "Slack To-dos (Slack Connect)", "reason": "not visible to the API"}` to
   `missing_sources` of the page JSON and says so in the answer.
 - `worklog inbox check` lists under `knowledge` the URLs that the knowledge base already stores as knowledge
-  (`knowledge.md`): such a to-do gets no card. A to-do the base lists as a request still gets one.
+  ([knowledge.md](../../knowledge/references/knowledge.md)): such a to-do gets no card. A to-do the base lists as a request still gets one.
 
 ## GitHub
 

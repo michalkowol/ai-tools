@@ -1,17 +1,19 @@
 # daily-workflow
 
-Personal Claude Code plugin with five parts that share one local Worklog:
+Personal Claude Code plugin with six parts that share one local Worklog:
 
 - **Work Logger**: hooks write a Technical Checkpoint after every response and after git, PR, test and Jira events,
   without any LLM. A detached headless Haiku call turns them into Worklog Entries every 15 minutes of work and before
   compaction. `/daily-workflow:worklog` forces it now.
 - **Morning**: `/daily-workflow:morning` is the one command for the start of the day. It runs the Inbox, the 3-day
-  plan and the day plan one after another and goes on after each prompt you paste back.
+  plan and the day plan one after another and goes on after each prompt you paste back. In the background it extends
+  the knowledge base.
 - **Inbox**: `/daily-workflow:inbox` captures unanswered Slack messages, Slack to-dos, PRs waiting for review,
   own PRs that need action, important email and your open sprint tickets into the Notion GTD Inbox, then renders
   the whole Inbox as an HTML page that shows one entry at a time with the AI proposal already chosen. PRs under 10 changed files waiting for review get no card:
-  a recurring code review card in Notion covers them. `/daily-workflow:inbox knowledge` keeps a local knowledge
-  base: md files built from Slack Saved and from the followed channels.
+  a recurring code review card in Notion covers them.
+- **Knowledge**: `/daily-workflow:knowledge` keeps a local knowledge base: md files built from Slack Saved and from
+  the followed channels. Run it once to build the base; after that Morning extends it every day.
 - **3-day plan**: `/daily-workflow:plan-3-days` shows the Notion cards of this week on a board with the next three
   working days. You drag every card to a day, into the Backlog or into Done (cards that are already resolved,
   e.g. a merged PR, start there), can write a note for AI on any card and can add cards that are not in Notion
@@ -42,7 +44,7 @@ into `[notion].reading_list`. `[knowledge].dir` is the folder of the knowledge b
 |---|---|
 | `/daily-workflow:worklog` | checkpoint and summary of this session now, prints the new entries |
 | `/daily-workflow:worklog today`, `… jira PROJ-1234` | read the Worklog |
-| `/daily-workflow:morning` | the Inbox, the 3-day plan and the day plan in this order; after each pasted prompt the next step starts by itself |
+| `/daily-workflow:morning` | the Inbox, the 3-day plan and the day plan in this order; after each pasted prompt the next step starts by itself; the knowledge base is extended in the background |
 | `/daily-workflow:plan-3-days` | the board with the cards of this week and the next three working days, `open …` command for the host |
 | `/daily-workflow:plan-3-days apply …` | the prompt copied from the board: sets Status and Reminder of the cards in Notion, creates the cards added on the board, carries out the notes written on cards and creates or moves the Deep Work blocks |
 | `/daily-workflow:plan-day` | day plan: catch-up of unsummarized sessions, sources, today's tasks from the board, `open …` command for the host |
@@ -52,7 +54,7 @@ into `[notion].reading_list`. `[knowledge].dir` is the folder of the knowledge b
 | `/daily-workflow:inbox` | capture into the Notion Inbox, then the processing page with a proposal for every Inbox card |
 | `/daily-workflow:inbox process` | only the processing page, no capture |
 | `/daily-workflow:inbox apply …` | the prompt copied from the processing page: applies the answers to Notion |
-| `/daily-workflow:inbox knowledge [days]` | builds or extends the knowledge base from every Slack to-do and the followed channels |
+| `/daily-workflow:knowledge [days]` | builds or extends the knowledge base from the whole Slack Saved list and the followed channels |
 
 ### Morning
 
@@ -60,6 +62,12 @@ into `[notion].reading_list`. `[knowledge].dir` is the folder of the knowledge b
 it set: the Inbox (new cards, sprint tickets among them), the 3-day plan (which day every card is done), the day
 plan (today). It stops twice, at the Inbox page and at the board; paste the prompt of the page into the same
 session and the next step starts. A step with nothing to show (an empty Inbox, no card for the board) is skipped.
+
+At the same time a background agent extends the knowledge base: Saved messages of the last 30 days and what is new in
+the followed channels, and once a week the whole Saved list, because Slack cannot filter by the day a message was
+saved. Its short result (entries per file, new requests with links, failures) comes with the first answer after it
+finishes, and a failure stops nothing. Without a knowledge base Morning only names the command that builds it.
+
 The chain is remembered only by the session: after a compaction, or when you paste a prompt into another session,
 run the next step by hand with its own command. Every step also works alone.
 
@@ -170,11 +178,11 @@ Trash. Nothing is ever changed in Slack.
 
 The knowledge base (`open ~/.ai/worklog/knowledge`) is a folder of md files: topic files with one entry per
 source (date, summary, a short quote, the source and its links, with a summary of public pages behind them) and
-`requests.md`, a list of the requests and tasks found in Saved. `/daily-workflow:inbox knowledge` reads the whole
+`requests.md`, a list of the requests and tasks found in Saved. `/daily-workflow:knowledge` reads the whole
 Saved list (in ranges of message time, because the search stops paging after a few hundred results) and the
 followed channels (`[slack].channels`: the last 30 days the first time, or the number of days given,
 then only what is new), proposes the list of files on the first run and waits for your approval, and later adds
-only what is not in the base yet; it asks before it creates a new file. Summaries are in English, quotes in the
+only what is not in the base yet; when an entry fits no file, it creates a new one and names it in the answer. Summaries are in English, quotes in the
 original. Slack deletes DMs after a few months, so an entry, a request or an Inbox card from a DM keeps the
 verbatim text of its thread. Links to company systems are never fetched. Capture creates no card for a to-do the
 base already holds as knowledge.
@@ -196,7 +204,7 @@ base already holds as knowledge.
   inbox/assets/                           page style and components and base.css, copied on every render
   state/inbox.json                        inbox cursor and 30-day registry of captured URLs
   knowledge/<topic>.md, requests.md       knowledge base: topic files and the list of requests
-  knowledge/README.md, .state.json        its index; the sources already in the base and the channel windows
+  knowledge/README.md, .state.json        its index; the sources already in the base, the channel windows and the last full read of Saved
   meetings/                               daily transcripts
   config.toml
   locks/, logs/                           per-session locks and logs (not committed)

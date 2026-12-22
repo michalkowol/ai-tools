@@ -211,7 +211,7 @@ card. Look up the entry by `id` in the page JSON, ignore unknown ids.
   material). Then move the Inbox card to Trash. Empty `reading_list`: skip the card, leave it in the Inbox and
   report that the page address is missing in the config.
 - `reference`: build one knowledge entry from the card and its source (format and the rules for threads and linked
-  pages in `knowledge.md`): `file` from the line, `url` = the source URL, and for a file that does not exist yet a
+  pages in [knowledge.md](../../knowledge/references/knowledge.md)): `file` from the line, `url` = the source URL, and for a file that does not exist yet a
   file line first. A source in a DM or group DM also gets `content`: the messages of its thread, read again with
   `slack_read_thread`, or taken from the card body when Slack no longer has them. Pipe it into
   `worklog knowledge add`, then move the Inbox card to Trash, also when `add` skipped

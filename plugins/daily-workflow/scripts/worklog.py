@@ -16,7 +16,7 @@ Usage (the most common ones):
   worklog.py render-plan-3-days plan-3-days/2026-11-23.json
   worklog.py plan-3-days-apply plan-3-days/2026-11-23.json < pasted-lines  # the cards with their notes, the Backlog rule and the Deep Work windows from the board
   worklog.py plan-3-days-result plan-3-days/2026-11-23.json < result-lines # what became of the notes on cards and of the cards added on the page
-  worklog.py knowledge start|files|check|add|record  # local knowledge base (md files) from Slack to-dos and channels
+  worklog.py knowledge start|files|check|add|record  # local knowledge base (md files) from Slack Saved and channels
 """
 from __future__ import annotations
 
@@ -258,8 +258,9 @@ def cmd_inbox(args) -> int:
 
 
 def cmd_knowledge(args) -> int:
-    """The knowledge base: `start` (files and channel windows), `files`, `check` (source URLs already in the
-    base), `add` (file and entry lines on stdin), `record` (move the window of the channels that were read)."""
+    """The knowledge base: `start` (files, Saved and channel windows), `files`, `check` (source URLs already in the
+    base), `add` (file and entry lines on stdin), `record` (move the window of the channels that
+    were read, `--saved-full`: the whole Saved list was read)."""
     core.ensure_home()
     if args.action == "start":
         data = knowledge.start(args.days)
@@ -273,7 +274,7 @@ def cmd_knowledge(args) -> int:
         if not args.cursor:
             print("[knowledge] record needs --cursor <started_at>", file=sys.stderr)
             return 2
-        data = knowledge.record(args.cursor, read_list(args.items))
+        data = knowledge.record(args.cursor, read_list(args.items), args.saved_full)
     data["open"] = f"open {host_path(knowledge.base_dir())}"
     dump(data)
     return 0
@@ -417,6 +418,7 @@ def main(argv: list[str] | None = None) -> int:
                                             "(or a JSON list on stdin)")
     p.add_argument("--days", type=int, help="start: days to read from a channel the first time (default 30)")
     p.add_argument("--cursor", help="record: the started_at of this run")
+    p.add_argument("--saved-full", action="store_true", help="record: this run read the whole Saved list")
     p.set_defaults(func=cmd_knowledge)
 
     p = sub.add_parser("render-inbox", help="render an inbox JSON into the processing page")

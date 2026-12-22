@@ -48,7 +48,7 @@ A spec follows the code after the implementation too. The implementer adds its o
 
 ## Plugin `daily-workflow`
 
-Work Logger hooks that record work from parallel Claude Code sessions into a local Worklog (`~/.ai/worklog`), plus `/daily-workflow:morning` (the Inbox, the 3-day plan and the day plan in order; each also runs alone as `/daily-workflow:inbox`, `/daily-workflow:plan-3-days` and `/daily-workflow:plan-day`) and `/daily-workflow:worklog`. Setup and usage: [plugins/daily-workflow/README.md](plugins/daily-workflow/README.md).
+Work Logger hooks that record work from parallel Claude Code sessions into a local Worklog (`~/.ai/worklog`), plus `/daily-workflow:morning` (the Inbox, the 3-day plan and the day plan in order, with the knowledge base extended in the background; each also runs alone as `/daily-workflow:inbox`, `/daily-workflow:plan-3-days`, `/daily-workflow:plan-day` and `/daily-workflow:knowledge`) and `/daily-workflow:worklog`. Setup and usage: [plugins/daily-workflow/README.md](plugins/daily-workflow/README.md).
 
 ## Plugin `html-review`
 

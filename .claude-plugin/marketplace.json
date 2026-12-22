@@ -21,7 +21,7 @@
     },
     {
       "name": "daily-workflow",
-      "description": "Work Logger hooks that log work from parallel sessions into a local Worklog, a Morning command that runs the Inbox, a 3-day plan board and the day plan in order, and an Inbox that captures Slack messages and to-dos, PRs, email and sprint tickets into Notion and keeps a local knowledge base",
+      "description": "Work Logger hooks that log work from parallel sessions into a local Worklog, a Morning command that runs the Inbox, a 3-day plan board and the day plan in order, an Inbox that captures Slack messages and to-dos, PRs, email and sprint tickets into Notion, and a local knowledge base built from Slack",
       "source": "./plugins/daily-workflow",
       "category": "productivity"
     },
