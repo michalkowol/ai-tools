@@ -15,9 +15,28 @@ Personal slash commands, skills and hooks for Claude Code, packaged as a plugin 
 
 Restart Claude Code (or run `/reload-plugins`) afterwards.
 
+Then turn on auto-update, which is off by default for this marketplace: run `/plugin`, open the Marketplaces tab, select `michalkowol` and enable auto-update. The same setting in `~/.claude/settings.json`:
+
+```json
+{
+  "extraKnownMarketplaces": {
+    "michalkowol": {
+      "source": { "source": "github", "repo": "michalkowol/ai-tools" },
+      "autoUpdate": true
+    }
+  }
+}
+```
+
+Every push to `main` is a release: auto-update downloads whatever lands there, including scripts and hooks, without asking.
+
+Without an SSH key for GitHub, set the environment variable `CLAUDE_CODE_PLUGIN_PREFER_HTTPS=1`, otherwise installing and updating from `/plugin` fails.
+
 ## Update
 
-Push the changes first, the marketplace is fetched from GitHub (not needed when it was added from a local path). Then run:
+With auto-update on, Claude Code updates the plugins in the background, up to 10 minutes after the first message of an interactive session. The new version works from the next start, or right away after `/reload-plugins`. A plugin is updated only when its `version` has changed.
+
+To update now, or without auto-update:
 
 ```bash
 /plugin marketplace update michalkowol
@@ -28,7 +47,9 @@ Push the changes first, the marketplace is fetched from GitHub (not needed when 
 /plugin update risk-review@michalkowol
 ```
 
-Restart Claude Code (or run `/reload-plugins`) afterwards. Bump `version` in the changed plugin's `.claude-plugin/plugin.json` with every change, otherwise `update` may not see it.
+Restart Claude Code (or run `/reload-plugins`) afterwards.
+
+Neither way updates the copies of the `html-spec` skill in projects: after a new version of `html-spec`, run `/html-spec:init` in the project again and commit the result.
 
 ## Plugin `mk`
 

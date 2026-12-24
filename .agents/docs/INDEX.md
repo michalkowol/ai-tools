@@ -4,6 +4,7 @@
 
 | Date | Title | Status | File |
 |------|-------|--------|------|
+| 2026-12-22 | Automatic updates of the ai-tools plugins | implemented | [2026-12-22-plugin-auto-update.md](specs/2026-12-22-plugin-auto-update.md) |
 | 2026-12-22 | daily-workflow: Morning also collects knowledge | implemented | [2026-12-22-morning-collects-knowledge.md](specs/2026-12-22-morning-collects-knowledge.md) |
 | 2026-12-22 | risk-review: diagrams in Design, no Risk map, the AI comment on hover, Viewed for every file | implemented | [2026-12-22-risk-review-diagrams-hover-viewed.md](specs/2026-12-22-risk-review-diagrams-hover-viewed.md) |
 | 2026-12-22 | pr-steward and dependency-steward create their own loop | implemented | [2026-12-22-stewards-create-their-own-loop.md](specs/2026-12-22-stewards-create-their-own-loop.md) |
