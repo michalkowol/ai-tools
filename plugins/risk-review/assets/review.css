@@ -272,34 +272,17 @@ details.mech > summary .label { color: var(--slate); font-weight: 600; }
 details.mech[open] > summary { border-bottom: 1px solid var(--gray-300); }
 details.mech > .file { margin: 10px; }
 
-/* ---------- intent, evidence, design, record ---------- */
+/* ---------- design, prompt ---------- */
 
 .box { border: 1px solid var(--gray-300); border-radius: 10px; background: var(--white); padding: 14px 16px; margin-bottom: 16px; }
 .box > .bhead { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 6px; }
 .box h3 { font: 600 12px var(--mono); text-transform: uppercase; letter-spacing: 0.05em; color: var(--gray-500); margin: 12px 0 4px; }
-.box p, .box .verdict, .box li, .box td { font-size: 14px; }
-.box p, .box .lead, .box .verdict { max-width: 110ch; }
-.box .lead { font-size: 16px; color: var(--slate); margin-bottom: 6px; }
+.box p, .box li { font-size: 14px; }
+.box p { max-width: 110ch; }
 .box ul, .box ol { padding-left: 20px; max-width: 110ch; }
-.box ul.marks { list-style: none; padding-left: 0; display: grid; gap: 4px; }
 .box .prose { white-space: pre-wrap; max-width: 110ch; font-size: 14px; color: var(--slate); }
+.box .mismatch { white-space: pre-wrap; max-width: 110ch; }
 .box .warn, header.review .warn { background: #FFF8F2; border: 1px solid var(--clay); border-radius: 8px; padding: 8px 12px; margin: 8px 0; font-size: 14px; color: var(--slate); }
-.box table.map { border-collapse: collapse; margin-top: 6px; width: 100%; }
-.box table.map td { padding: 3px 12px 3px 0; vertical-align: top; border-top: 1px solid var(--gray-150); }
-.box table.map.record { table-layout: fixed; }
-.box table.map.record col.label { width: 210px; }
-
-/* A path on one line: when it does not fit, its start is cut and its end stays (the text itself stays left to right). */
-.pathline { display: inline-block; max-width: 100%; vertical-align: bottom; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }
-
-.box ul.behaviours { gap: 0; }
-.box ul.behaviours > li, .box ul.testfiles > li { display: grid; grid-template-columns: 84px minmax(0, 1fr); column-gap: 10px; align-items: start; }
-.box ul.behaviours > li { padding: 7px 0; border-top: 1px solid var(--gray-150); }
-.box ul.behaviours > li > .tag, .box ul.testfiles > li > .tag { justify-self: start; margin-top: 2px; }
-.box ul.behaviours .what { color: var(--slate); }
-.box ul.behaviours .ref { margin-top: 2px; }
-.box ul.testfiles > li { grid-template-columns: 52px minmax(0, 1fr); }
-
 table.diff td.num[id] { scroll-margin-top: 56px; }
 table.diff td.num:target { color: var(--white); background: var(--clay); }
 details.quiz { border: 1px solid var(--gray-300); border-radius: 8px; padding: 6px 10px; margin: 6px 0; max-width: 110ch; }

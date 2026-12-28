@@ -1,6 +1,6 @@
 # risk-review
 
-Code review by risk on an HTML page. Most code is written by agents now, so there is more of it than anyone reads line by line. This page does not ask you to: it says what the change is meant to do, which files need every line read and why, and what evidence stands behind the rest.
+Code review by risk on an HTML page. Most code is written by agents now, so there is more of it than anyone reads line by line. This page does not ask you to: it says how the change works, which files need every line read and why, and what is wrong with it.
 
 ```
 /plugin install risk-review@michalkowol
@@ -17,19 +17,27 @@ Start the session in an empty directory of its own, not in a repo. The skill kee
 <root>/<repo>/<n>-<slug>    worktree of PR <n> on branch pr-<n>, e.g. 412-add-filters
 ```
 
-Without an argument it reads the PRs waiting for your review (https://github.com/pulls/reviews), clones a repo it does not have yet, removes the worktrees of PRs that are merged or closed or that you reviewed and left the list (clean worktrees only), creates a worktree for every new PR, reviews every new PR and every PR with new commits, and ends with an `open <repo>/<n>-<slug>/.risk-review/index.html` command per PR. PRs opened by bots (Renovate, Dependabot, Snyk …) get no review: `/mk:dependency-steward` handles them. Git talks to GitHub through `gh auth git-credential`, passed with `-c`, so the global git config stays as it is. The skill never writes to GitHub: you publish the pending review.
+Without an argument it reads the PRs waiting for your review (https://github.com/pulls/reviews), clones a repo it does not have yet, removes the worktrees of PRs that are merged or closed or that you reviewed and left the list (clean worktrees only), creates a worktree for every new PR, reviews every new PR and every PR with new commits, and ends with the next steps. PRs opened by bots (Renovate, Dependabot, Snyk …) get no review: `/mk:dependency-steward` handles them. Git talks to GitHub through `gh auth git-credential`, passed with `-c`, so the global git config stays as it is. The skill never writes to GitHub: you publish the pending review.
 
 It is separate from `html-review`: its own folder, page and state. Use one or the other for a change.
+
+## Next steps
+
+Every answer of the skill (after the queue, after one PR, after `apply`, after the comments are posted) ends with a table of the PRs that wait for your move, each with one next step, and under it the commands in the same order, each in its own block:
+
+| # | PR | Title | Next step |
+|---|---|---|---|
+| 1 | org/shop#398 | Refund twice | Publish the pending review in GitHub |
+| 2 | org/shop#412 | Add filters | Review: 120 lines to read, 2 AI findings. CI red: build |
+
+Started reviews come first (a pending review to publish, comments to post), then the pages to read, from the fewest lines. CI is mentioned only when it is red. The list comes from `risk_review.py next <root>`, which only reads: the queue, your reviews and the CI state from GitHub, and the pages in the workspace. What you marked on a page stays in the browser, so the table does not know how far you got.
 
 ## The page
 
 From the top:
 
-- **Intent:** what the change is meant to do, whether the diff does it, what goes beyond it and what is missing. Sources: the PR title, description and linked issues, the ticket (when the session has a ticket tool), and a spec in the repo. A source that could not be read is listed as not read.
-- **Evidence:** the CI checks of the PR, the changed behaviours with the tests that check them and the files they are in, behaviour changes without a test, and weak tests (tautological, or checking the implementation). A test links to its line in the diff, a file to its diff. The agent runs nothing.
-- **Design:** how the change works, up to 3 Mermaid diagrams when they help (data flow, dependencies, calls, states, data model) with new, changed and removed parts in colour, and 2 or 3 questions with hidden answers to check your own understanding. They block nothing. A click enlarges a diagram. Mermaid is loaded from jsDelivr, pinned with SRI, only when there is a diagram; one that cannot be drawn shows its code.
+- **Design:** a short paragraph when the diff does not do what the PR, the ticket or the spec asks for, or does more (nothing when they match); then how the change works, up to 3 Mermaid diagrams when they help (data flow, dependencies, calls, states, data model) with new, changed and removed parts in colour, and 2 or 3 questions with hidden answers to check your own understanding. They block nothing. A click enlarges a diagram. Mermaid is loaded from jsDelivr, pinned with SRI, only when there is a diagram; one that cannot be drawn shows its code.
 - **The diff, in groups and levels:** production code, then test code, then other files, each group in three levels; side by side or unified, coloured by line and by changed words, with syntax colours from highlight.js (loaded from jsDelivr, pinned with SRI). In "read" and "skim" files every fragment of the change has a risk from the LLM: its line numbers are dark green (very low), green, yellow, orange or red (critical), and hovering the (i) at its first line shows the AI comment: why this level and what to check. A click on (i) keeps it open. An orange or red fragment makes a "skim" file "read".
-- **Review record:** what you read line by line, what you skimmed, what you accepted on evidence. It stays on the page and in the prompt; nothing of it goes to the PR.
 - **Prompt:** a "Copy prompt" button: your comments and the accepted findings, to paste back into the session. Copying marks them sent; with no new comments the button copies the last prompt again.
 
 Names in backticks and code blocks are shown as code in every text on the page.
@@ -58,7 +66,7 @@ The script sets the group from the path. The LLM can move a file that the path g
 | Skim | glance through | each file is marked Viewed, or one click accepts the rest of the level in a group |
 | Skip | nothing; mechanical changes, collapsed with their reason | the same as Skim |
 
-"Viewed" is in the file head, which stays at the top of the window while you read the file, and below the diff. The button that accepts a level takes the files not marked yet; it is in the level head and below its last file. Its Undo clears the whole level, Viewed included. In the review record a "skip" file marked Viewed counts as skimmed. After a click at the bottom the file or the level collapses and what follows it stays in place.
+"Viewed" is in the file head, which stays at the top of the window while you read the file, and below the diff. The button that accepts a level takes the files not marked yet; it is in the level head and below its last file. Its Undo clears the whole level, Viewed included. After a click at the bottom the file or the level collapses and what follows it stays in place.
 
 Who decides:
 
@@ -68,7 +76,7 @@ Who decides:
 
 Text in the PR cannot lower a level, and a marker the change adds itself does not count.
 
-Findings: only `bug` and `risk` that the agent checked a second time in the code and wrote evidence for, and real questions. Nits are off.
+Findings: only `bug` and `risk` that the agent checked a second time in the code and wrote evidence for, and real questions. A missing or weak test is a `risk` only when a mistake there would really hurt. Nits are off.
 
 ## Rules file
 

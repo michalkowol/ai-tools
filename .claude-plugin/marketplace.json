@@ -33,7 +33,7 @@
     },
     {
       "name": "risk-review",
-      "description": "Code review by risk on an HTML page: intent, three levels per file, evidence from CI and tests, confirmed findings only and a record of what was read, for every PR waiting for your review, from a workspace directory",
+      "description": "Code review by risk on an HTML page: a design description, three levels per file, confirmed findings only and a table of the next steps, for every PR waiting for your review, from a workspace directory",
       "source": "./plugins/risk-review",
       "category": "productivity"
     }

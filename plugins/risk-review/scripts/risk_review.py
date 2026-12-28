@@ -3,19 +3,21 @@
 
 Subcommands:
   start PR          save the diff of the PR (number or URL) as a new version when it changed, rate every file with
-                    the rules (read, skim, skip or not rated), collect the CI checks and the intent data, print it
+                    the rules (read, skim, skip or not rated), collect the intent data, print it
   render DIR        write DIR/index.html and DIR/assets/ from the versions and the LLM file
   payload DIR       read review comments (JSON on stdin), check them against the diff, write a pending review payload;
                     a comment the LLM wrote ("llm": true) ends with the AI line
+  next [ROOT]       the PRs of the queue that wait for my move, in the order to take them, each with its next step;
+                    ROOT is the workspace directory (default: the current one). Only reads from GitHub
 
 Review folder: .risk-review/ in the root of the repo (one review per worktree), or
 $RISK_REVIEW_HOME/<owner>/<repo>/pr-<n> when the variable is set. Written only by this script:
   .gitignore        "*", so the folder ignores itself and never shows in git status
-  review.json       mode, repo, PR, key and the list of versions
-  v<N>.json         the diff of version N: files (hunks, a content hash, the level from the rules), the rules, checks
+  review.json       mode, repo, PR, key, the list of versions and what `render` counted on the page
+  v<N>.json         the diff of version N: files (hunks, a content hash, the level from the rules), the rules
   v<N>.patch        the raw diff of version N, for the LLM
   intent-v<N>.json  what the script knows about the intent: PR title and body, linked issues, ticket keys, specs
-  llm-v<N>.json     intent, evidence, design, levels and findings written for version N (by the agent)
+  llm-v<N>.json     design, levels and findings written for version N (by the agent)
   payload-v<N>.json the pending review payload built by `payload`
   index.html        the page; assets/ holds review.css and review.js
 
@@ -41,6 +43,7 @@ import subprocess
 import sys
 import tomllib
 import urllib.parse
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ASSETS_DIR = Path(__file__).resolve().parent.parent / "assets"
@@ -494,7 +497,7 @@ def repo_slug() -> str:
 
 def pr_info(ref: str) -> dict:
     p = subprocess.run(["gh", "pr", "view", ref, "--json",
-                        "number,url,title,body,state,headRefName,baseRefName,headRefOid,statusCheckRollup"],
+                        "number,url,title,body,state,headRefName,baseRefName,headRefOid"],
                        capture_output=True, text=True)
     if p.returncode != 0:
         fail(f"gh pr view {ref} failed: {p.stderr.strip()[:300]}")
@@ -589,7 +592,6 @@ def cmd_start(ref: str) -> None:
     folder = review_folder(repo, f"pr-{pr['number']}")
     prepare_folder(folder, meta["key"])
     threads = pr_threads(repo, pr["number"])
-    checks = pr_checks(pr.get("statusCheckRollup"))
     pr["issues"] = pr_issues(repo, pr["number"])
     files = build_files(patch)
     rules = parse_rules(repo_rules_text(meta))
@@ -601,13 +603,13 @@ def cmd_start(ref: str) -> None:
         and last.get("meta", {}).get("head") == meta["head"]
     if same:
         n = versions[-1]["n"]
-        # PR threads, checks and the rules on the base branch can change without a code change
-        last.update({"threads": threads, "checks": checks, "rules": rules, "files": files})
+        # PR threads and the rules on the base branch can change without a code change
+        last.update({"threads": threads, "rules": rules, "files": files})
         write_json(folder / f"v{n}.json", last)
     else:
         n = (versions[-1]["n"] + 1) if versions else 1
         write_json(folder / f"v{n}.json", {"n": n, "at": now, "meta": meta, "files": files, "threads": threads,
-                                           "checks": checks, "rules": rules})
+                                           "rules": rules})
         (folder / f"v{n}.patch").write_text(patch, encoding="utf-8")
         versions.append({"n": n, "at": now, "head": meta["head"]})
     review.update({**meta, "versions": versions})
@@ -618,7 +620,7 @@ def cmd_start(ref: str) -> None:
         "mode": meta["mode"], "key": meta["key"], "dir": str(folder), "version": n, "new_version": not same,
         "patch": str(folder / f"v{n}.patch"), "intent_file": str(folder / f"intent-v{n}.json"),
         "llm_file": str(folder / f"llm-v{n}.json"), "llm_written": bool(llm_now),
-        "needs_overview": not any(llm_now.get(k) for k in OVERVIEW),
+        "needs_overview": not llm_now.get("design"),
         # "skip" files need no entry: the agent writes one only to raise the level
         "needs_llm": [f["path"] for f in files if f["det"]["level"] != "skip" and not llm_covers(folder, n, f)],
         "not_rated": [f["path"] for f in files if f["det"]["level"] is None],
@@ -627,8 +629,6 @@ def cmd_start(ref: str) -> None:
         "rules": {"file": RULES_FILE if rules["file"] else None, "from": meta["base_branch"],
                   "error": rules["error"]},
         "read_lines": sum(f["add"] + f["del"] for f in files if f["det"]["level"] == "read"),
-        "checks": None if checks is None else {s: sum(1 for c in checks if c["state"] == s)
-                                                for s in sorted({c["state"] for c in checks})},
         "threads": len(threads), "url": meta["url"],
     }, ensure_ascii=False, indent=1))
 
@@ -756,11 +756,6 @@ def raise_for_fragments(level: dict, fragments: list[dict]) -> dict:
 RISK_NAMES = {1: "very low", 2: "low", 3: "medium", 4: "high", 5: "critical"}
 
 
-OVERVIEW = ("intent", "evidence", "design")
-
-
-def _texts(v, limit: int = 60) -> list[str]:
-    return [str(x).strip() for x in (v if isinstance(v, list) else []) if isinstance(x, (str, int, float)) and str(x).strip()][:limit]
 
 
 def _dicts(v, limit: int = 60) -> list[dict]:
@@ -779,27 +774,10 @@ def clean_diagram(v) -> str:
 
 def clean_overview(llm: dict) -> dict:
     """The parts of the LLM file about the whole change, reduced to the fields the page shows."""
-    part = lambda k: llm.get(k) if isinstance(llm.get(k), dict) else {}
-    intent, evidence, design = part("intent"), part("evidence"), part("design")
+    design = llm.get("design") if isinstance(llm.get("design"), dict) else {}
     return {
-        "intent": {
-            "summary": _text(intent.get("summary")),
-            "matches": intent.get("matches") if intent.get("matches") in ("yes", "partly", "no") else "",
-            "verdict": _text(intent.get("verdict")),
-            "sources": [{"label": _text(x.get("label")), "url": _text(x.get("url")), "read": x.get("read") is not False,
-                         "note": _text(x.get("note"))} for x in _dicts(intent.get("sources")) if _text(x.get("label"))],
-            "beyond": _texts(intent.get("beyond")), "missing": _texts(intent.get("missing")),
-            "checklist": [{"text": _text(x.get("text")), "source": _text(x.get("source")),
-                           "state": x.get("state") if x.get("state") in ("done", "missing", "unclear") else "unclear"}
-                          for x in _dicts(intent.get("checklist")) if _text(x.get("text"))],
-        } if intent else None,
-        "evidence": {
-            "behaviours": [{"text": _text(x.get("text")), "tests": _texts(x.get("tests")), "files": _texts(x.get("files"))}
-                           for x in _dicts(evidence.get("behaviours")) if _text(x.get("text"))],
-            "tests": [{"path": _text(x.get("path")), "verdict": "weak" if x.get("verdict") == "weak" else "ok",
-                       "note": _text(x.get("note"))} for x in _dicts(evidence.get("tests")) if _text(x.get("path"))],
-        } if evidence else None,
         "design": {
+            "mismatch": _text(design.get("mismatch")),
             "text": _text(design.get("text")),
             "questions": [{"q": _text(x.get("q")), "a": _text(x.get("a"))} for x in _dicts(design.get("questions"))
                           if _text(x.get("q")) and _text(x.get("a"))][:3],
@@ -818,7 +796,7 @@ def cmd_render(folder: Path) -> None:
     overview_src, overview_v, summary = {}, None, llm_now.get("summary")
     for v in reversed(versions):
         llm = llm_now if v["n"] == current["n"] else (read_json(folder / f"llm-v{v['n']}.json") or {})
-        if overview_v is None and any(llm.get(k) for k in OVERVIEW):
+        if overview_v is None and llm.get("design"):
             overview_src, overview_v = llm, v["n"]
         summary = summary or llm.get("summary")
     by_path_old: dict[str, dict[str, list[str]]] = {}
@@ -869,7 +847,7 @@ def cmd_render(folder: Path) -> None:
         "rules": {"file": RULES_FILE if rules.get("file") else None, "error": rules.get("error"),
                   "from": current["meta"].get("base_branch")},
         "mermaid": {"url": MERMAID_URL, "sri": MERMAID_SRI},
-        "checks": current.get("checks"), "files": files, "threads": current.get("threads") or [],
+        "files": files, "threads": current.get("threads") or [],
     }
     blob = json.dumps(data, ensure_ascii=False).replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
     title = f"Risk review: {current['meta'].get('title') or review['key']}"
@@ -887,6 +865,8 @@ def cmd_render(folder: Path) -> None:
     for name in ASSETS:
         shutil.copyfile(ASSETS_DIR / name, folder / "assets" / name)
     (folder / "index.html").write_text(html, encoding="utf-8")
+    review["page"] = {"version": current["n"], "read_lines": read_lines, "findings": sum(len(f["findings"]) for f in files)}
+    write_json(folder / "review.json", review)
     print(json.dumps({
         "page": str(folder / "index.html"), "version": current["n"],
         "levels": {k: sum(1 for f in files if f["level"] == k) for k in ("read", "skim", "skip")},
@@ -929,6 +909,10 @@ def comment_body(c: dict) -> str:
     if body.endswith(AI_LINE):
         body = body[: -len(AI_LINE)].rstrip()
     return f"{body}\n\n{AI_LINE}" if body and c.get("llm") is True else body
+
+
+def payload_command(review: dict, path: Path) -> str:
+    return f"gh api -X POST repos/{review['repo']}/pulls/{review['number']}/reviews --input {shell_path(path)}"
 
 
 def cmd_payload(folder: Path, comments: list) -> None:
@@ -982,8 +966,96 @@ def cmd_payload(folder: Path, comments: list) -> None:
     print(json.dumps({
         "payload": str(path), "comments": len(out), "ai_line": sum(c["body"].endswith(AI_LINE) for c in out),
         "rejected": rejected,
-        "command": f"gh api -X POST repos/{review['repo']}/pulls/{review['number']}/reviews --input {shell_path(path)}",
+        "command": payload_command(review, path),
     }, ensure_ascii=False, indent=1))
+
+
+# ---------------------------------------------------------------- next steps
+
+STEPS = ("finish", "send", "read", "review")  # "finish" and "send" are reviews already started
+
+
+def is_bot(author: dict | None) -> bool:
+    login = str((author or {}).get("login") or "")
+    return (author or {}).get("type") == "Bot" or bool((author or {}).get("is_bot")) or login.endswith("[bot]") \
+        or login.startswith("app/")
+
+
+def local_reviews(root: Path) -> dict[tuple[str, int], Path]:
+    """(repo, PR number) -> review folder, for every worktree of the workspace."""
+    folders = list(root.glob(f"*/*/{REPO_DIR}/review.json"))
+    if os.environ.get("RISK_REVIEW_HOME"):
+        folders += Path(os.environ["RISK_REVIEW_HOME"]).expanduser().glob("*/*/pr-*/review.json")
+    out = {}
+    for p in sorted(folders):
+        review = read_json(p) or {}
+        if review.get("repo") and review.get("number") and review.get("versions"):
+            out[(review["repo"].lower(), review["number"])] = p.parent
+    return out
+
+
+def my_reviews(repo: str, number: int, me: str) -> list[dict]:
+    """My reviews of the PR, oldest first. GitHub shows a pending review only to its author."""
+    raw = run(["gh", "api", "--paginate", f"repos/{repo}/pulls/{number}/reviews?per_page=100", "--jq",
+               ".[] | {login: .user.login, state, commit_id, submitted_at, html_url}"])
+    return [r for r in map(json.loads, raw.splitlines()) if str(r.get("login") or "").lower() == me.lower()]
+
+
+def next_step(pr: dict, reviews: list[dict], folder: Path | None, requested: bool, root: Path) -> dict | None:
+    """What I do next with this PR, or None when it does not wait for me."""
+    if pr.get("state") != "OPEN":
+        return None
+    repo = pr_repo(pr["url"])
+    review = (read_json(folder / "review.json", {}) or {}) if folder else {}
+    last = (review.get("versions") or [{}])[-1]
+    page = review.get("page") or {}
+    sent = [(dt.datetime.fromisoformat(r["submitted_at"]).timestamp(), r.get("commit_id")) for r in reviews if r.get("submitted_at")]
+    row = {"pr": f"{repo}#{pr['number']}", "url": pr["url"], "title": pr.get("title") or "",
+           "ci_failed": [c["name"] for c in pr_checks(pr.get("statusCheckRollup")) or [] if c["state"] == "fail"]}
+    pending = next((r for r in reviews if r.get("state") == "PENDING"), None)
+    if pending:
+        return {**row, "step": "finish", "link": pending.get("html_url") or pr["url"]}
+    payload = folder / f"payload-v{last.get('n')}.json" if folder else None
+    data = read_json(payload) if payload else None
+    if data and data.get("comments") and not any(
+            at > payload.stat().st_mtime and commit == data.get("commit_id") for at, commit in sent):
+        return {**row, "step": "send", "comments": len(data["comments"]), "command": payload_command(review, payload)}
+    # Not on the list: a PR reviewed by its URL. It waits until I submit a review of the version on the page.
+    if not requested and (not last or any(at > dt.datetime.fromisoformat(last["at"]).timestamp() for at, _ in sent)):
+        return None
+    ready = folder and (folder / "index.html").exists() and page.get("version", last.get("n")) == last.get("n")
+    if not ready or last.get("head") != pr["headRefOid"]:
+        return {**row, "step": "review", "new_commits": bool(ready), "command": f"/risk-review:review {row['pr']}"}
+    index = folder.resolve() / "index.html"
+    path = index.relative_to(root) if index.is_relative_to(root) else index
+    return {**row, "step": "read", "read_lines": page.get("read_lines"), "findings": page.get("findings"),
+            "open": f"open {shell_path(path)}"}
+
+
+def step_order(row: dict) -> tuple:
+    lines = row.get("read_lines")
+    return (STEPS.index(row["step"]), lines is None, lines or 0, row["pr"])
+
+
+def cmd_next(root: Path) -> None:
+    root = root.resolve()
+    me = run(["gh", "api", "user", "--jq", ".login"]).strip()
+    found = json.loads(run(["gh", "search", "prs", "--review-requested=@me", "--state=open", "--archived=false",
+                            "--limit", "100", "--json", "number,url,author"]))
+    local = local_reviews(root)
+    queue = {(pr_repo(p["url"]).lower(), p["number"]): True for p in found if not is_bot(p.get("author"))}
+    for key in local:
+        queue.setdefault(key, False)
+
+    def step(item):
+        (repo, number), requested = item
+        pr = json.loads(run(["gh", "pr", "view", str(number), "--repo", repo, "--json",
+                             "number,url,title,state,headRefOid,statusCheckRollup"]))
+        return next_step(pr, my_reviews(repo, number, me), local.get((repo, number)), requested, root)
+
+    with ThreadPoolExecutor(8) as pool:
+        rows = sorted((r for r in pool.map(step, queue.items()) if r), key=step_order)
+    print(json.dumps([{"n": i, **r} for i, r in enumerate(rows, 1)], ensure_ascii=False, indent=1))
 
 
 def main(argv: list[str]) -> None:
@@ -994,6 +1066,8 @@ def main(argv: list[str]) -> None:
         cmd_start(args[0])
     elif cmd == "render" and args:
         cmd_render(Path(args[0]).expanduser())
+    elif cmd == "next":
+        cmd_next(Path(args[0] if args else ".").expanduser())
     elif cmd == "payload" and args:
         try:
             comments = json.load(sys.stdin)

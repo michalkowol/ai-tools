@@ -4,6 +4,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "risk_review.py"
@@ -340,7 +341,6 @@ class PrReviewTest(unittest.TestCase):
         self.assertEqual(out["needs_llm"], ["calc.py", "new.md", "ui/label.py"])
         self.assertEqual(out["rules"], {"file": ".agents/review-rules.toml", "from": "main", "error": None})
         self.assertTrue(out["needs_overview"])
-        self.assertIsNone(out["checks"])
         intent = json.loads(Path(out["intent_file"]).read_text())
         self.assertEqual(intent["ticket_candidates"], ["PROJ-12", "PROJ-34"])
         self.assertEqual(intent["specs"], [".agents/docs/specs/2026-01-01-sum.md"])
@@ -361,12 +361,8 @@ class PrReviewTest(unittest.TestCase):
         folder = Path(first["dir"])
         (folder / "llm-v1.json").write_text(json.dumps({
             "summary": "S",
-            "intent": {"summary": "I", "matches": "partly", "verdict": "V", "beyond": ["B"],
-                       "sources": [{"label": "Request", "read": True}, {"label": "PROJ-12", "read": False, "note": "no tool"},
-                                   {"label": "x", "url": "javascript:alert(1)"}],
-                       "checklist": [{"text": "C", "state": "bogus"}]},
-            "evidence": {"behaviours": [{"text": "adds 0", "tests": []}], "tests": [{"path": "t.py", "verdict": "weak"}]},
-            "design": {"text": "D", "questions": [{"q": "Q1", "a": "A1"}, {"q": "no answer"}, {"q": "Q2", "a": "A2"},
+            "intent": {"summary": "from an older LLM file"},
+            "design": {"mismatch": "Also changes the label.", "text": "D", "questions": [{"q": "Q1", "a": "A1"}, {"q": "no answer"}, {"q": "Q2", "a": "A2"},
                                                   {"q": "Q3", "a": "A3"}, {"q": "Q4", "a": "A4"}]},
             "files": {
                 "calc.py": {"summary": "calc", "level": "read", "reason": "Changes every sum.",
@@ -405,10 +401,9 @@ class PrReviewTest(unittest.TestCase):
                          ("read", "llm-raised", "rule:ui gave skim"))
         self.assertEqual(files["new.md"]["findings"][0]["text"], "<img src=x onerror=alert(1)>")
         self.assertEqual((data["summary"], out["read_lines"]), ("S", 5))
-        self.assertEqual(data["intent"]["matches"], "partly")
-        self.assertEqual([s["read"] for s in data["intent"]["sources"]], [True, False, True])
-        self.assertEqual(data["intent"]["checklist"], [{"text": "C", "source": "", "state": "unclear"}])
-        self.assertEqual(data["evidence"]["behaviours"], [{"text": "adds 0", "tests": [], "files": []}])
+        self.assertEqual(data["design"]["mismatch"], "Also changes the label.")
+        self.assertFalse({"intent", "evidence", "checks"} & set(data))
+        self.assertEqual(json.loads((folder / "review.json").read_text())["page"], {"version": 1, "read_lines": 5, "findings": 3})
         self.assertEqual([q["q"] for q in data["design"]["questions"]], ["Q1", "Q2", "Q3"])   # at most 3, with an answer
         self.assertEqual(data["rules"], {"file": ".agents/review-rules.toml", "error": None, "from": "main"})
 
@@ -446,7 +441,7 @@ class PrReviewTest(unittest.TestCase):
     def test_a_new_version_keeps_unchanged_files_and_the_older_overview(self):
         folder = Path(self.cli("start", "7")["dir"])
         (folder / "llm-v1.json").write_text(json.dumps({
-            "intent": {"summary": "I"}, "design": {"text": "D"},
+            "design": {"text": "D"},
             "files": {"calc.py": {"level": "skim", "reason": "old"}, "ui/label.py": {"summary": "label"},
                       "new.md": {"level": "skim", "reason": "Text."}}}))
         (self.repo / "calc.py").write_text("def add(a, b):\n    return a + b + 1\n")
@@ -458,13 +453,100 @@ class PrReviewTest(unittest.TestCase):
         self.assertEqual((files["calc.py"]["level"], files["calc.py"]["source"]), ("read", "default"))
         self.assertEqual(len(files["calc.py"]["since"]), 1)
         self.assertEqual((files["new.md"]["level"], files["new.md"]["llm_version"]), ("skim", 1))
-        self.assertEqual((data["overview_version"], data["version"], data["intent"]["summary"]), (1, 2, "I"))
+        self.assertEqual((data["overview_version"], data["version"], data["design"]["text"]), (1, 2, "D"))
         self.assertEqual([f["path"] for f in data["files"]], ["calc.py", "ui/label.py", "new.md"])  # read first
 
     def test_start_needs_a_pull_request(self):
         p = subprocess.run([sys.executable, str(SCRIPT), "start"], cwd=self.repo, env=self.env,
                            capture_output=True, text=True)
         self.assertNotEqual(p.returncode, 0)
+
+
+class NextTest(unittest.TestCase):
+    AT = "2026-01-10T10:00:00+00:00"
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name).resolve()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def folder(self, number, lines=10, payload=None, version=1, rendered=1):
+        d = self.root / "shop" / f"{number}-x" / ".risk-review"
+        d.mkdir(parents=True)
+        (d / "review.json").write_text(json.dumps({
+            "repo": "org/shop", "number": number, "versions": [{"n": version, "at": self.AT, "head": "h1"}],
+            "page": {"version": rendered, "read_lines": lines, "findings": 2}}))
+        (d / "index.html").write_text("")
+        if payload is not None:
+            (d / f"payload-v{version}.json").write_text(json.dumps({"commit_id": "h1", "comments": payload}))
+            os.utime(d / f"payload-v{version}.json", (1768046400, 1768046400))  # 2026-01-10T12:00Z
+        return d
+
+    def step(self, folder, reviews=(), requested=True, **pr):
+        pr = {"number": 1, "url": "https://github.com/org/shop/pull/1", "title": "T", "state": "OPEN", "headRefOid": "h1", **pr}
+        return rr.next_step(pr, list(reviews), folder, requested, self.root)
+
+    def submitted(self, at, commit="h1"):
+        return {"state": "COMMENTED", "commit_id": commit, "submitted_at": at}
+
+    def test_a_page_to_read_and_red_ci(self):
+        row = self.step(self.folder(1), statusCheckRollup=[
+            {"name": "build", "status": "COMPLETED", "conclusion": "FAILURE"},
+            {"name": "lint", "status": "COMPLETED", "conclusion": "SUCCESS"}])
+        self.assertEqual((row["step"], row["read_lines"], row["findings"], row["ci_failed"]), ("read", 10, 2, ["build"]))
+        self.assertEqual(row["open"], "open shop/1-x/.risk-review/index.html")
+
+    def test_no_page_new_commits_and_a_version_not_rendered(self):
+        row = self.step(None)
+        self.assertEqual((row["step"], row["new_commits"], row["command"]), ("review", False, "/risk-review:review org/shop#1"))
+        self.assertTrue(self.step(self.folder(1), headRefOid="h2")["new_commits"])
+        self.assertEqual(self.step(self.folder(2, version=2, rendered=1))["step"], "review")
+
+    def test_comments_wait_until_they_are_posted_and_published(self):
+        folder = self.folder(1, payload=[{"path": "a"}])
+        row = self.step(folder)
+        self.assertEqual((row["step"], row["comments"]), ("send", 1))
+        self.assertIn("repos/org/shop/pulls/1/reviews", row["command"])
+        pending = {"state": "PENDING", "commit_id": "h1", "submitted_at": None, "html_url": "https://github.com/x"}
+        self.assertEqual(self.step(folder, [pending])["link"], "https://github.com/x")
+        self.assertEqual(self.step(folder, [self.submitted("2026-01-10T11:00:00Z")])["step"], "send")   # an older review
+        self.assertEqual(self.step(folder, [self.submitted("2026-01-10T13:00:00Z")])["step"], "read")   # asked again
+        self.assertEqual(self.step(self.folder(2, payload=[]))["step"], "read")
+
+    def test_a_pr_that_is_not_on_the_list(self):
+        folder = self.folder(1)
+        self.assertEqual(self.step(folder, requested=False)["step"], "read")
+        self.assertEqual(self.step(folder, [self.submitted("2026-01-09T10:00:00Z")], requested=False)["step"], "read")
+        self.assertIsNone(self.step(folder, [self.submitted("2026-01-10T11:00:00Z")], requested=False))
+        self.assertIsNone(self.step(folder, state="MERGED"))
+
+    def test_the_queue_in_order_without_bots(self):
+        self.folder(1, lines=50)
+        self.folder(2, lines=5)
+        self.folder(3, lines=90, payload=[{"path": "a"}])
+        url = "https://github.com/org/shop/pull/{}"
+        calls = []
+
+        def run(args, cwd=None, check=True):
+            calls.append(args)
+            if args[1:3] == ["api", "user"]:
+                return "me\n"
+            if args[1] == "search":
+                return json.dumps([{"number": n, "url": url.format(n), "author": {"login": a}}
+                                   for n, a in ((1, "alice"), (2, "bob"), (4, "alice"), (5, "app/renovate"))])
+            if args[1] == "api":
+                return json.dumps({"login": "alice", "state": "APPROVED", "submitted_at": "2026-02-01T10:00:00Z"}) + "\n"
+            return json.dumps({"number": int(args[3]), "url": url.format(args[3]), "title": "T", "state": "OPEN", "headRefOid": "h1"})
+
+        with mock.patch.object(rr, "run", run), mock.patch.dict(os.environ), mock.patch("builtins.print") as out:
+            os.environ.pop("RISK_REVIEW_HOME", None)
+            rr.cmd_next(self.root)
+        rows = json.loads(out.call_args[0][0])
+        self.assertEqual([(r["n"], r["pr"], r["step"]) for r in rows], [
+            (1, "org/shop#3", "send"), (2, "org/shop#2", "read"), (3, "org/shop#1", "read"), (4, "org/shop#4", "review")])
+        self.assertFalse([a for a in calls if "-X" in a or "--input" in a])
 
 
 class RepoFolderTest(unittest.TestCase):

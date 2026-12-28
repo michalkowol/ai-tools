@@ -65,67 +65,13 @@
   const byPath = Object.fromEntries(files.map((f) => [f.path, f]));
   const lineId = (path, n) => `${fileId(path)}-L${n}`;
 
-  // ---------- paths and test references ----------
-
-  // A test reference is "path::name"; one without "::" is a path when that file is in the review, else free text.
-  const parseTest = (ref) => {
-    const i = ref.indexOf('::');
-    if (i >= 0) return { path: ref.slice(0, i), name: ref.slice(i + 2) };
-    return byPath[ref] ? { path: ref, name: '' } : { path: null, name: ref };
-  };
-
-  // The file name, with as many parent folders as it takes when another file of the page has the same name.
-  const known = new Set(files.map((f) => f.path));
-  if (data.evidence) {
-    for (const b of data.evidence.behaviours) {
-      b.files.forEach((p) => known.add(p));
-      for (const t of b.tests) { const { path } = parseTest(t); if (path) known.add(path); }
-    }
-  }
-  const short = new Map();
-  const shortName = (path) => {
-    if (short.has(path)) return short.get(path);
-    const parts = path.split('/');
-    let name = path;
-    for (let i = parts.length - 1; i > 0; i--) {
-      const tail = parts.slice(i).join('/');
-      if (![...known].some((p) => p !== path && (p === tail || p.endsWith(`/${tail}`)))) { name = tail; break; }
-    }
-    short.set(path, name);
-    return name;
-  };
-
-  // The line of a test in the diff of its file, on the new side: the first added line, else the first context
-  // line, on which the last part of the name stands as a whole word.
-  const testLine = (f, name) => {
-    const word = /\s/.test(name.trim()) ? name.trim() : name.trim().replace(/[[(].*$/, '').split(/::|[#.]/).pop();
-    if (!word) return null;
-    const re = new RegExp(`(^|[^\\w$])${word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^\\w$])`);
-    let ctx = null;
-    for (const h of f.hunks) for (const r of h.rows) {
-      if (!r.r || !re.test(r.r.s)) continue;
-      if (r.k !== 'ctx') return r.r.n;
-      if (ctx === null) ctx = r.r.n;
-    }
-    return ctx;
-  };
-
-  // A link into the diff, to a line or to the file. A collapsed file opens first, then the browser scrolls.
+  // Opens a collapsed file before the browser scrolls to it.
   const showFile = (path) => {
     const box = document.getElementById(fileId(path));
     if (!box) return;
     box.classList.remove('collapsed');
     const group = box.closest('details');
     if (group) group.open = true;
-  };
-  const diffLink = (path, line, attrs, ...kids) => el('a', Object.assign({}, attrs,
-    { href: `#${line ? lineId(path, line) : fileId(path)}`, onclick: () => showFile(path) }), kids);
-
-  // A path on one line: when it does not fit, its start is cut and its end stays, as in the side list.
-  const pathLine = (path, link) => {
-    const attrs = { class: 'pathline mono', title: path };
-    const text = el('bdi', { text: path });
-    return link ? el('a', Object.assign(attrs, { href: `#${fileId(path)}` }), text) : el('span', attrs, text);
   };
 
   // ---------- anchors ----------
@@ -654,7 +600,7 @@
         el('button', { class: 'btn small', text: 'Undo', onclick: () => set(false) })];
     }
     return [el('button', { class: 'btn small primary',
-      text: level === 'skim' ? `Accept ${count(left.length, 'file')} as skimmed` : `Accept ${count(left.length, 'file')} on evidence`,
+      text: level === 'skim' ? `Accept ${count(left.length, 'file')} as skimmed` : `Accept ${count(left.length, 'file')} without reading`,
       onclick: () => set(true) })];
   }
 
@@ -718,72 +664,12 @@
       list.length ? LEVELS.map((level) => levelSection(group, level)) : el('p', { class: 'muted', text: GROUP_EMPTY[group] }));
   }
 
-  // ---------- intent, evidence, design ----------
+  // ---------- design ----------
 
-  const bullets = (items) => el('ul', {}, items.map((t) => el('li', { md: t })));
   const stale = () => (data.overview_version && data.overview_version !== data.version
     ? el('span', { class: 'tag accent', text: `written for version ${data.overview_version}` }) : null);
   const boxHead = (title) => el('div', { class: 'bhead' }, el('h2', { text: title }), stale());
   const sub = (title, body) => el('div', { class: 'sub' }, el('h3', { text: title }), body);
-
-  function intentBox() {
-    const it = data.intent;
-    const box = el('section', { class: 'box', id: 'intent' }, boxHead('Intent'));
-    if (!it) { box.append(el('p', { class: 'muted', text: 'No intent was written for this review.' })); return box; }
-    const verdict = { yes: ['positive', 'the diff does it'], partly: ['accent', 'the diff does it partly'], no: ['bug', 'the diff does not do it'] }[it.matches];
-    box.append(...[
-      it.summary ? el('div', { class: 'lead', md: it.summary }) : null,
-      verdict || it.verdict ? el('div', { class: 'verdict' }, verdict ? el('span', { class: `tag ${verdict[0]}`, text: verdict[1] }) : null, it.verdict ? [' ', formatted(it.verdict)] : null) : null,
-      it.sources.length ? sub('Sources', el('ul', { class: 'marks' }, it.sources.map((s) => el('li', {},
-        el('span', { class: `tag ${s.read ? 'positive' : 'bug'}`, text: s.read ? 'read' : 'not read' }), ' ',
-        safeUrl(s.url) ? el('a', { href: s.url, target: '_blank', rel: 'noopener', text: s.label }) : el('span', { text: s.label }),
-        s.note ? el('span', { class: 'muted' }, ' ', formatted(s.note, true)) : null)))) : null,
-      it.beyond.length ? sub('Beyond the intent', bullets(it.beyond)) : null,
-      it.missing.length ? sub('Missing from the diff', bullets(it.missing)) : null,
-      it.checklist.length ? sub('Checklist', el('ul', { class: 'marks' }, it.checklist.map((c) => el('li', {},
-        el('span', { class: `tag ${c.state === 'done' ? 'positive' : c.state === 'missing' ? 'bug' : ''}`, text: c.state }), ' ', formatted(c.text),
-        c.source ? el('span', { class: 'muted', text: ` (${c.source})` }) : null)))) : null].filter(Boolean));
-    return box;
-  }
-
-  function evidenceBox() {
-    const ev = data.evidence;
-    const box = el('section', { class: 'box', id: 'evidence' }, boxHead('Evidence'));
-    const ci = !data.checks || !data.checks.length ? el('p', { class: 'muted', text: 'GitHub reports no checks for this pull request.' })
-      : el('ul', { class: 'marks' }, data.checks.map((c) => el('li', {},
-        el('span', { class: `tag ${c.state === 'pass' ? 'positive' : c.state === 'fail' ? 'bug' : ''}`, text: c.state || '?' }), ' ',
-        safeUrl(c.url) ? el('a', { href: c.url, target: '_blank', rel: 'noopener', text: c.name }) : c.name)));
-    box.append(sub('CI', ci));
-    if (!ev) { box.append(el('p', { class: 'muted', text: 'No test evidence was written for this review.' })); return box; }
-    const bare = ev.behaviours.filter((b) => !b.tests.length).length;
-    const testRef = (ref) => {
-      const { path, name } = parseTest(ref);
-      if (!path) return el('span', { class: 'mono', text: name });
-      const attrs = { class: 'mono', title: ref };
-      const text = name ? `${shortName(path)} › ${name}` : shortName(path);
-      const f = byPath[path];
-      return f ? diffLink(path, name ? testLine(f, name) : null, attrs, text) : el('span', attrs, text);
-    };
-    const codeRef = (path) => {
-      const attrs = { class: 'mono', title: path };
-      return byPath[path] ? diffLink(path, null, attrs, shortName(path)) : el('span', attrs, shortName(path));
-    };
-    box.append(sub('Changed behaviour and the tests that check it', ev.behaviours.length
-      ? [el('ul', { class: 'marks behaviours' }, ev.behaviours.map((b) => el('li', {},
-          el('span', { class: `tag ${b.tests.length ? 'positive' : 'bug'}`, text: b.tests.length ? count(b.tests.length, 'test') : 'no test' }),
-          el('div', {}, el('div', { class: 'what', md: b.text }),
-            b.tests.map((t) => el('div', { class: 'ref' }, testRef(t))),
-            b.files.length ? el('div', { class: 'ref' }, el('span', { class: 'muted', text: 'Code: ' }),
-              b.files.map((p, i) => [i ? ', ' : null, codeRef(p)])) : null)))),
-        bare ? el('p', { class: 'warn', text: `${count(bare, 'behaviour change')} without a test.` }) : null]
-      : el('p', { class: 'muted', text: 'No behaviour changes were listed.' })));
-    if (ev.tests.length) {
-      box.append(sub('Tests in this change', el('ul', { class: 'marks testfiles' }, ev.tests.map((t) => el('li', {},
-        el('span', { class: `tag ${t.verdict === 'weak' ? 'bug' : 'positive'}`, text: t.verdict }),
-        el('div', {}, el('div', {}, pathLine(t.path, !!byPath[t.path])), t.note ? el('div', { md: t.note }) : null))))));
-    }
-    return box;
-  }
 
   // Mermaid comes from the CDN, pinned with SRI, and only when the review has diagrams; the page does not wait for
   // it. Labels are written by the LLM from the content of the PR: Mermaid runs in strict mode with text labels, and
@@ -857,6 +743,7 @@
     const d = data.design;
     const box = el('section', { class: 'box', id: 'design' }, boxHead('Design'));
     if (!d) { box.append(el('p', { class: 'muted', text: 'No design description was written for this review.' })); return box; }
+    if (d.mismatch) box.append(el('div', { class: 'warn mismatch', md: d.mismatch }));
     if (d.text) box.append(el('div', { class: 'prose', md: d.text }));
     box.append(...diagrams());
     if (d.questions.length) {
@@ -865,27 +752,6 @@
         d.questions.map((q) => el('details', { class: 'quiz' }, el('summary', { mdline: q.q }), el('div', { class: 'prose', md: q.a })))]));
     }
     return box;
-  }
-
-  // ---------- review record ----------
-
-  const RECORD = [['read', 'Read line by line'], ['skimmed', 'Skimmed'], ['evidence', 'Accepted on evidence'], ['open', 'Not reviewed yet']];
-  function record() {
-    const paths = (level, done) => files.filter((f) => f.level === level && isDone(f) === done).map((f) => f.path);
-    return { read: paths('read', true), skimmed: files.filter((f) => (f.level === 'skim' && isDone(f)) || isLooked(f)).map((f) => f.path),
-             evidence: files.filter((f) => f.level === 'skip' && isDone(f) && !isLooked(f)).map((f) => f.path),
-             open: files.filter((f) => !isDone(f)).map((f) => f.path) };
-  }
-
-  function recordBox() {
-    const r = record();
-    return el('section', { class: 'box', id: 'record' },
-      el('div', { class: 'bhead' }, el('h2', { text: 'Review record' }),
-        el('span', { class: `tag ${finished() ? 'positive' : ''}`, text: finished() ? 'review finished' : `${r.open.length} of ${count(files.length, 'file')} left` })),
-      el('p', { class: 'muted', text: 'What you read and what you accepted without reading. It stays here and in the prompt; nothing of it goes to the pull request.' }),
-      el('table', { class: 'map record' }, el('colgroup', {}, el('col', { class: 'label' }), el('col', {})),
-        RECORD.map(([k, label]) => el('tr', {}, el('td', { text: `${label} (${r[k].length})` }),
-          el('td', {}, r[k].length ? r[k].map((p) => el('div', {}, pathLine(p, false))) : '-')))));
   }
 
   // ---------- side list: files and comments ----------
@@ -1047,9 +913,9 @@
     return el('nav', { class: 'side' },
       el('div', { class: 'tabs' }, tab('files', `Files (${files.length})`),
         tab('comments', 'Comments', waiting ? el('b', { text: String(waiting), title: 'waiting for you' }) : null)),
-      jump([['intent', 'Intent'], ['evidence', 'Evidence'], ['design', 'Design']]),
+      jump([['design', 'Design']]),
       side.tab === 'files' ? filesView() : commentsView(),
-      jump([['record', 'Review record'], ['prompt', 'Prompt']]));
+      jump([['prompt', 'Prompt']]));
   }
 
   // Redraws the side list and keeps its scroll position.
@@ -1065,11 +931,7 @@
 
   function promptText(list) {
     const head = `Mode: pr. Post these as a pending review in English (${data.meta.url || ''}).`;
-    const r = record();
-    const short = (paths) => (paths.length > 25 ? `${paths.slice(0, 25).join(', ')} and ${paths.length - 25} more` : paths.join(', ') || 'none');
-    const lines = [`/risk-review:review apply ${data.dir}`, `Review ${STORE.replace(/^risk-review:/, '')}, version ${data.version}. ${head}`, '',
-      'Review record (for me, never for the pull request):',
-      ...RECORD.map(([k, label]) => `- ${label.toLowerCase()} (${r[k].length}): ${short(r[k])}`), ''];
+    const lines = [`/risk-review:review apply ${data.dir}`, `Review ${STORE.replace(/^risk-review:/, '')}, version ${data.version}. ${head}`, ''];
     list.forEach((c, i) => {
       const f = byPath[c.path];
       let where = '(whole review)';
@@ -1195,7 +1057,6 @@
       if (foot) foot.replaceWith(levelFoot(f.group, f.level));
     }
     refreshSide();
-    app.querySelector('#record').replaceWith(recordBox());
     app.querySelector('#prompt').replaceWith(promptBox());
   }
   function refreshPrompt() {
@@ -1206,8 +1067,8 @@
     const y = window.scrollY;
     const old = app.querySelector('nav.side');
     const top = old ? old.scrollTop : 0;
-    app.replaceChildren(sideList(), el('div', { class: 'main' }, header(), intentBox(), evidenceBox(), designBox(),
-      GROUPS.map(groupSection), generalBox(), recordBox(), promptBox()));
+    app.replaceChildren(sideList(), el('div', { class: 'main' }, header(), designBox(),
+      GROUPS.map(groupSection), generalBox(), promptBox()));
     app.querySelector('nav.side').scrollTop = top;
     window.scrollTo(0, y);
   }
