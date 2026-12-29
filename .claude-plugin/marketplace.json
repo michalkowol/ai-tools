@@ -26,14 +26,8 @@
       "category": "productivity"
     },
     {
-      "name": "html-review",
-      "description": "Code review on an HTML page: side-by-side diff of a PR or of the local branch, LLM findings, your comments and Viewed marks, with a prompt back to the session",
-      "source": "./plugins/html-review",
-      "category": "productivity"
-    },
-    {
       "name": "risk-review",
-      "description": "Code review by risk on an HTML page: a design description, three levels per file, confirmed findings only and a table of the next steps, for every PR waiting for your review, from a workspace directory",
+      "description": "Code review by risk on an HTML page: a design description, three levels per file, confirmed findings only and the next steps, for every PR waiting for your review and for your own changes before the push",
       "source": "./plugins/risk-review",
       "category": "productivity"
     }

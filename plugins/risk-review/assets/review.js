@@ -21,6 +21,7 @@
 
   const data = JSON.parse(document.getElementById('review-data').textContent);
   const STORE = data.key;
+  const local = data.mode === 'local'; // a self-review: my own changes before the push
 
   const load = () => {
     try { return JSON.parse(localStorage.getItem(STORE)) || {}; } catch (e) { return {}; }
@@ -930,7 +931,8 @@
   // ---------- prompt ----------
 
   function promptText(list) {
-    const head = `Mode: pr. Post these as a pending review in English (${data.meta.url || ''}).`;
+    const head = local ? 'Mode: local. Make these changes, then refresh the page.'
+      : `Mode: pr. Post these as a pending review in English (${data.meta.url || ''}).`;
     const lines = [`/risk-review:review apply ${data.dir}`, `Review ${STORE.replace(/^risk-review:/, '')}, version ${data.version}. ${head}`, ''];
     list.forEach((c, i) => {
       const f = byPath[c.path];
@@ -997,7 +999,7 @@
          last ? `last copied ${clock(last.at)} (${count(last.count, 'comment')})` : null].filter(Boolean).join(' · ');
     return el('section', { class: 'promptbox', id: 'prompt' },
       el('h2', { text: 'Prompt' }),
-      el('p', { class: 'muted', text: 'Paste it into the session: the comments become a pending review in English. '
+      el('p', { class: 'muted', text: `Paste it into the session: ${local ? 'the agent makes the changes and refreshes this page' : 'the comments become a pending review in English'}. `
         + 'Copying marks the comments sent; with no new comments the button copies the last prompt again.' }),
       el('div', { class: 'row' }, copy,
         el('span', { class: 'muted', text: status }),
@@ -1028,9 +1030,10 @@
     const url = safeUrl(m.url);
     return el('header', { class: 'review' },
       el('div', { class: 'eyebrow' },
-        el('span', { class: 'tag accent', text: 'pull request' }),
+        el('span', { class: `tag ${local ? 'positive' : 'accent'}`, text: local ? 'self-review' : 'pull request' }),
         el('span', { text: m.repo }),
-        url ? el('a', { href: url, target: '_blank', rel: 'noopener', text: `#${m.number}` }) : el('span', { text: `#${m.number}` }),
+        local ? null : url ? el('a', { href: url, target: '_blank', rel: 'noopener', text: `#${m.number}` })
+          : el('span', { text: `#${m.number}` }),
         el('span', { text: `version ${data.version} of ${data.versions.length} · ${data.at.replace('T', ' ').slice(0, 16)}` }),
         hljs ? null : el('span', { class: 'nosyntax', text: 'no syntax colours: highlight.js did not load from the CDN' })),
       el('h1', { mdline: m.title || STORE }),

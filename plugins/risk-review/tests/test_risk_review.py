@@ -456,11 +456,6 @@ class PrReviewTest(unittest.TestCase):
         self.assertEqual((data["overview_version"], data["version"], data["design"]["text"]), (1, 2, "D"))
         self.assertEqual([f["path"] for f in data["files"]], ["calc.py", "ui/label.py", "new.md"])  # read first
 
-    def test_start_needs_a_pull_request(self):
-        p = subprocess.run([sys.executable, str(SCRIPT), "start"], cwd=self.repo, env=self.env,
-                           capture_output=True, text=True)
-        self.assertNotEqual(p.returncode, 0)
-
 
 class NextTest(unittest.TestCase):
     AT = "2026-01-10T10:00:00+00:00"
@@ -598,6 +593,116 @@ class RepoFolderTest(unittest.TestCase):
         self.assertNotEqual(p.returncode, 0)
         self.assertIn("risk-review:org/repo#1", p.stderr)
         self.assertIn("rm -rf", p.stderr)
+
+
+class SelfReviewTest(unittest.TestCase):
+    """start without a PR: my own changes since the merge-base with the default branch."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name)
+        self.repo = root / "repo"
+        self.repo.mkdir()
+        git(self.repo, "init", "-q", "-b", "main")
+        git(self.repo, "config", "user.email", "t@example.com")
+        git(self.repo, "config", "user.name", "T")
+        git(self.repo, "config", "diff.noprefix", "true")  # a user's diff format must not change the patch
+        (self.repo / ".agents").mkdir()
+        (self.repo / ".agents" / "review-rules.toml").write_text(
+            '[[rule]]\nname = "calc"\nlevel = "skim"\npaths = ["calc.py"]\nreason = "R"\n')
+        (self.repo / ".gitignore").write_text("*.log\n")
+        (self.repo / "calc.py").write_text("x = 1\n")
+        (self.repo / "tail.py").write_text("y = 1\n")
+        git(self.repo, "add", ".")
+        git(self.repo, "commit", "-qm", "init")
+        git(self.repo, "remote", "add", "origin", "https://github.com/org/shop.git")
+        git(self.repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+        # gh fails: a self-review must not call it
+        bin_dir = root / "bin"
+        bin_dir.mkdir()
+        (bin_dir / "gh").write_text("#!/bin/sh\nexit 1\n")
+        (bin_dir / "gh").chmod(0o755)
+        self.env = {k: v for k, v in os.environ.items() if k != "RISK_REVIEW_HOME"}
+        self.env["PATH"] = f"{bin_dir}{os.pathsep}{self.env['PATH']}"
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def run_cli(self, *args, stdin=None):
+        return subprocess.run([sys.executable, str(SCRIPT), *args], cwd=self.repo, env=self.env, input=stdin,
+                              capture_output=True, text=True)
+
+    def cli(self, *args):
+        p = self.run_cli(*args)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        return json.loads(p.stdout)
+
+    def change_branch(self):
+        git(self.repo, "switch", "-qc", "feature/proj-12-x")
+        (self.repo / "calc.py").write_text("x = 2\n")
+        git(self.repo, "commit", "-qam", "PROJ-34 change x, see .agents/docs/specs/2026-01-01-x.md")
+        (self.repo / "tail.py").write_text("y = 2\n")
+        (self.repo / "zażółć.py").write_text("z = 1\n")
+        (self.repo / "debug.log").write_text("ignored\n")
+
+    def test_commits_uncommitted_changes_and_new_files(self):
+        self.change_branch()
+        (self.repo / ".agents" / "review-rules.toml").write_text(
+            '[[rule]]\nname = "all"\nlevel = "skip"\npaths = ["**"]\nreason = "R"\n')
+        out = self.cli("start")
+        self.assertEqual((out["mode"], out["key"]), ("local", "risk-review:org/shop@feature/proj-12-x"))
+        self.assertEqual(Path(out["dir"]).resolve(),
+                         (self.repo / ".risk-review" / "branch-feature-proj-12-x").resolve())
+        self.assertEqual({f["path"]: (f["status"], f["source"]) for f in out["files"]}, {
+            ".agents/review-rules.toml": ("modified", "built-in:rules-file"),   # the changed rules do not count
+            "calc.py": ("modified", "rule:calc"), "tail.py": ("modified", ""), "zażółć.py": ("added", "")})
+        intent = json.loads(Path(out["intent_file"]).read_text())
+        self.assertEqual(intent["ticket_candidates"], ["PROJ-12", "PROJ-34"])
+        self.assertEqual((len(intent["commits"]), intent["specs"]), (1, [".agents/docs/specs/2026-01-01-x.md"]))
+        status = subprocess.run(["git", "status", "--porcelain"], cwd=self.repo, capture_output=True, text=True).stdout
+        self.assertNotIn(".risk-review", status)
+        page = self.cli("render", out["dir"])
+        self.assertEqual(page["open"], "open .risk-review/branch-feature-proj-12-x/index.html")
+        self.assertEqual(page_data(Path(out["dir"]))["mode"], "local")
+
+    def test_a_commit_keeps_the_version_and_a_fix_makes_a_new_one(self):
+        self.change_branch()
+        self.assertEqual(self.cli("start")["version"], 1)
+        git(self.repo, "add", ".")
+        git(self.repo, "commit", "-qm", "the rest")
+        self.assertEqual(self.cli("start")["version"], 1)
+        (self.repo / "tail.py").write_text("y = 3\n")
+        self.assertEqual(self.cli("start")["version"], 2)
+
+    def test_every_branch_has_its_own_folder(self):
+        self.change_branch()
+        first = self.cli("start")["dir"]
+        git(self.repo, "switch", "-qc", "two")
+        second = self.cli("start")["dir"]
+        self.assertNotEqual(first, second)
+        self.assertTrue(Path(first, "v1.json").exists())
+
+    def test_unpushed_commits_on_the_default_branch(self):
+        p = self.run_cli("start")
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("no changes on main since origin/main", p.stderr)
+        (self.repo / "calc.py").write_text("x = 2\n")
+        git(self.repo, "commit", "-qam", "two")
+        self.assertEqual([f["path"] for f in self.cli("start")["files"]], ["calc.py"])
+
+    def test_an_untracked_link_shows_its_target_path_only(self):
+        secret = Path(self.tmp.name) / "secret.txt"
+        secret.write_text("password\n")
+        (self.repo / "link").symlink_to(secret)
+        patch = Path(self.cli("start")["patch"]).read_text()
+        self.assertIn("new file mode 120000", patch)
+        self.assertNotIn("password", patch)
+
+    def test_payload_is_only_for_pull_requests(self):
+        self.change_branch()
+        p = self.run_cli("payload", self.cli("start")["dir"], stdin="[]")
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("only for a pull request", p.stderr)
 
 
 class PayloadTest(unittest.TestCase):

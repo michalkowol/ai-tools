@@ -9,7 +9,6 @@ Personal slash commands, skills and hooks for Claude Code, packaged as a plugin 
 /plugin install mk@michalkowol
 /plugin install html-spec@michalkowol       # specs, see below
 /plugin install daily-workflow@michalkowol   # optional, see plugins/daily-workflow/README.md
-/plugin install html-review@michalkowol      # optional, see plugins/html-review/README.md
 /plugin install risk-review@michalkowol      # optional, see plugins/risk-review/README.md
 ```
 
@@ -43,7 +42,6 @@ To update now, or without auto-update:
 /plugin update mk@michalkowol
 /plugin update html-spec@michalkowol
 /plugin update daily-workflow@michalkowol
-/plugin update html-review@michalkowol
 /plugin update risk-review@michalkowol
 ```
 
@@ -71,13 +69,9 @@ A spec follows the code after the implementation too. The implementer adds its o
 
 Work Logger hooks that record work from parallel Claude Code sessions into a local Worklog (`~/.ai/worklog`), plus `/daily-workflow:morning` (the Inbox, the 3-day plan and the day plan in order, with the knowledge base extended in the background; each also runs alone as `/daily-workflow:inbox`, `/daily-workflow:plan-3-days`, `/daily-workflow:plan-day` and `/daily-workflow:knowledge`) and `/daily-workflow:worklog`. Setup and usage: [plugins/daily-workflow/README.md](plugins/daily-workflow/README.md).
 
-## Plugin `html-review`
-
-`/html-review:review` renders a code review page for a pull request or for the local changes of a branch: a side-by-side diff, LLM findings, your comments and Viewed marks, with a prompt back to the session. Usage: [plugins/html-review/README.md](plugins/html-review/README.md).
-
 ## Plugin `risk-review`
 
-`/risk-review:review` renders a code review page that sorts a change by risk instead of asking you to read every line: a design description with diagrams and check questions, three levels per file (read line by line, skim, skip) and confirmed findings only. Every answer ends with a table of the next steps in your queue and the pages to open. It runs from a workspace directory: it clones the repos, keeps a worktree per PR waiting for your review and reviews each of them; it is separate from `html-review`. Usage and the rules file: [plugins/risk-review/README.md](plugins/risk-review/README.md).
+`/risk-review:review` renders a code review page that sorts a change by risk instead of asking you to read every line: a design description with diagrams and check questions, three levels per file (read line by line, skim, skip) and confirmed findings only. Every answer ends with the next steps and the pages to open. In a workspace directory it takes the PRs waiting for your review: it clones the repos, keeps a worktree per PR and reviews each of them. In a repo it is a self-review before the push: it shows everything your branch changes, uncommitted changes too, and your comments come back as fixes to make. Usage and the rules file: [plugins/risk-review/README.md](plugins/risk-review/README.md).
 
 ## License
 

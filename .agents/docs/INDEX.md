@@ -4,6 +4,7 @@
 
 | Date | Title | Status | File |
 |------|-------|--------|------|
+| 2026-12-28 | risk-review: self-review before the push, without the html-review plugin | implemented | [2026-12-28-risk-review-self-review-remove-html-review.md](specs/2026-12-28-risk-review-self-review-remove-html-review.md) |
 | 2026-12-28 | risk-review: a table of next steps, a page without Intent, Evidence and Review record | implemented | [2026-12-28-risk-review-next-steps-lean-page.md](specs/2026-12-28-risk-review-next-steps-lean-page.md) |
 | 2026-12-22 | Automatic updates of the ai-tools plugins | implemented | [2026-12-22-plugin-auto-update.md](specs/2026-12-22-plugin-auto-update.md) |
 | 2026-12-22 | daily-workflow: Morning also collects knowledge | implemented | [2026-12-22-morning-collects-knowledge.md](specs/2026-12-22-morning-collects-knowledge.md) |

@@ -1,7 +1,7 @@
 {
   "name": "risk-review",
-  "version": "0.8.0",
-  "description": "Code review by risk on an HTML page: a design description with diagrams and check questions, three levels per file (read line by line, skim, skip), confirmed findings only and a table of the next steps after every answer, for every pull request waiting for my review, from a workspace directory with a clone and a worktree per PR",
+  "version": "0.9.0",
+  "description": "Code review by risk on an HTML page, for the pull requests waiting for my review and for my own changes before the push: a design description with diagrams and check questions, three levels per file (read line by line, skim, skip), confirmed findings only and the next steps after every answer",
   "author": {
     "name": "Michał Kowol",
     "email": "michal.kowol@gmail.com"

@@ -1,28 +1,32 @@
 #!/usr/bin/env python3
-"""risk-review: a code review page that sorts a pull request by risk.
+"""risk-review: a code review page that sorts a pull request, or my own changes before the push, by risk.
 
 Subcommands:
   start PR          save the diff of the PR (number or URL) as a new version when it changed, rate every file with
                     the rules (read, skim, skip or not rated), collect the intent data, print it
+  start             the same for my own changes in this repo (a self-review): everything since the merge-base with the
+                    default branch, committed or not, and untracked files. Reads nothing from GitHub
   render DIR        write DIR/index.html and DIR/assets/ from the versions and the LLM file
   payload DIR       read review comments (JSON on stdin), check them against the diff, write a pending review payload;
                     a comment the LLM wrote ("llm": true) ends with the AI line
   next [ROOT]       the PRs of the queue that wait for my move, in the order to take them, each with its next step;
                     ROOT is the workspace directory (default: the current one). Only reads from GitHub
 
-Review folder: .risk-review/ in the root of the repo (one review per worktree), or
-$RISK_REVIEW_HOME/<owner>/<repo>/pr-<n> when the variable is set. Written only by this script:
+Review folder: .risk-review/ in the root of the repo for a PR (one per worktree), .risk-review/branch-<name>/ for a
+self-review (one per branch), or $RISK_REVIEW_HOME/<owner>/<repo>/pr-<n> and .../branch-<name> when the variable is
+set. Written only by this script:
   .gitignore        "*", so the folder ignores itself and never shows in git status
-  review.json       mode, repo, PR, key, the list of versions and what `render` counted on the page
+  review.json       mode (pr or local), repo, PR or branch, key, the list of versions and what `render` counted on the page
   v<N>.json         the diff of version N: files (hunks, a content hash, the level from the rules), the rules
   v<N>.patch        the raw diff of version N, for the LLM
-  intent-v<N>.json  what the script knows about the intent: PR title and body, linked issues, ticket keys, specs
+  intent-v<N>.json  what the script knows about the intent: PR title and body, linked issues (or the commit
+                    subjects of the branch), ticket keys, specs
   llm-v<N>.json     design, levels and findings written for version N (by the agent)
   payload-v<N>.json the pending review payload built by `payload`
   index.html        the page; assets/ holds review.css and review.js
 
-Levels: "read" (line by line), "skim" and "skip". Rules decide first: .agents/review-rules.toml from the base branch
-(never from the change under review), then the built-in rules; the first rule that matches the path counts. A rule
+Levels: "read" (line by line), "skim" and "skip". Rules decide first: .agents/review-rules.toml from the base branch,
+or from the merge-base in a self-review (never from the change under review), then the built-in rules; the first rule that matches the path counts. A rule
 that says "read" always holds. Otherwise a change with no content (a pure rename, whitespace only) is "skip", then
 the level of the rule, then "skip" for a generated-file marker on an unchanged line. The LLM rates the files no rule
 rated and can only raise a level; it never gives "skip". A file nobody rated is "read".
@@ -57,6 +61,7 @@ HLJS_SRI = "sha384-wjfDDhOPPdjtva8vWBhWeVprSpmxisEu5aYT3q1JyACqXpdKpo3PWZTMVq24M
 MERMAID_URL = "https://cdn.jsdelivr.net/npm/mermaid@13.0.0/dist/mermaid.min.js"
 MERMAID_SRI = "sha384-TxQHtmX41zT7+Usuq2Lc2q3Scx8O5jnvSSzQp9Gc4i6ikEsihcZ8gi3eLehP3b5F"
 MAX_WORD_DIFF = 400
+MAX_UNTRACKED_BYTES = 200_000
 KINDS = ("bug", "risk", "q")
 LEVELS = ("skip", "skim", "read")  # rising
 RULES_FILE = ".agents/review-rules.toml"
@@ -66,11 +71,13 @@ REPO_DIR = ".risk-review"
 
 
 def review_folder(repo: str, leaf: str) -> Path:
-    """.risk-review in the repo root (cwd after start's chdir); RISK_REVIEW_HOME keeps one folder per review."""
+    """In the repo root (cwd after start's chdir): .risk-review for a PR, a subfolder of it for a branch.
+    RISK_REVIEW_HOME keeps one folder per review."""
     base = os.environ.get("RISK_REVIEW_HOME")
     if base:
         return Path(base).expanduser() / slug(repo.split("/")[0]) / slug(repo.split("/")[-1]) / leaf
-    return Path.cwd() / REPO_DIR
+    folder = Path.cwd() / REPO_DIR
+    return folder / leaf if leaf.startswith("branch-") else folder
 
 
 def prepare_folder(folder: Path, key: str) -> None:
@@ -89,7 +96,7 @@ def fail(msg: str, code: int = 1):
 
 
 def run(args: list[str], cwd: str | None = None, check: bool = True) -> str:
-    p = subprocess.run(args, cwd=cwd, capture_output=True, text=True)
+    p = subprocess.run(args, cwd=cwd, capture_output=True, text=True, errors="replace")
     if check and p.returncode != 0:
         fail(f"{' '.join(args[:3])} failed: {p.stderr.strip()[:300]}")
     return p.stdout if p.returncode == 0 else ""
@@ -375,6 +382,8 @@ def parse_rules(text: str | None) -> dict:
 
 def repo_rules_text(meta: dict) -> str | None:
     """The rules file as it is on the base branch: the change under review never supplies its own rules."""
+    if meta["mode"] == "local":
+        return git("show", f"{meta['base']}:{RULES_FILE}", check=False) or None
     ref = urllib.parse.quote(meta["base_branch"], safe="")
     p = subprocess.run(["gh", "api", "-H", "Accept: application/vnd.github.raw",
                         f"repos/{meta['repo']}/contents/{RULES_FILE}?ref={ref}"], capture_output=True, text=True)
@@ -467,12 +476,16 @@ def rate_files(files: list[dict], rules: dict) -> None:
         f["group"] = path_group(f["path"])
 
 
-def intent_data(meta: dict, files: list[dict], pr: dict) -> dict:
+def intent_data(meta: dict, files: list[dict], pr: dict | None) -> dict:
     """What the script can tell about the intent of the change. All of it is data for the agent to read."""
     branch = meta.get("head_branch") or ""
-    out = {"mode": meta["mode"], "branch": branch, "title": pr.get("title") or "", "body": pr.get("body") or "",
-           "url": pr.get("url"), "issues": pr.get("issues") or []}
-    texts = [meta.get("title") or "", out["body"]]
+    out = {"mode": meta["mode"], "branch": branch}
+    if pr:
+        out.update({"title": pr.get("title") or "", "body": pr.get("body") or "", "url": pr.get("url"),
+                    "issues": pr.get("issues") or []})
+        texts = [meta.get("title") or "", out["body"]]
+    else:
+        out["commits"] = texts = git("log", "--format=%s", "-50", f"{meta['base']}..HEAD").splitlines()
     keys = [k.upper() for k in re.findall(r"\b[A-Za-z][A-Za-z0-9]{1,9}-\d+\b", branch)]
     keys += [k for t in texts for k in TICKET.findall(t)]
     out["ticket_candidates"] = list(dict.fromkeys(keys))
@@ -487,12 +500,63 @@ def git(*args: str, check: bool = True) -> str:
     return run(["git", *args], check=check)
 
 
-def repo_slug() -> str:
+def repo_slug() -> str | None:
     url = git("remote", "get-url", "origin", check=False).strip()
     m = re.search(r"[:/]([^/:]+)/([^/]+?)(?:\.git)?$", url)
     if m:
         return f"{m.group(1)}/{m.group(2)}"
-    fail(f"origin is not a GitHub repo: {url or 'no origin remote'}")
+    return None
+
+
+def default_branch() -> str:
+    ref = git("symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD", check=False).strip()
+    for name in (ref, "origin/main", "origin/master", "main", "master"):
+        if name and git("rev-parse", "--verify", "--quiet", f"{name}^{{commit}}", check=False).strip():
+            return name
+    fail("no default branch found (origin/HEAD, main or master)")
+
+
+def untracked_patch() -> str:
+    """Untracked files that are not ignored, as added files of a patch."""
+    out = []
+    for path in git("ls-files", "--others", "--exclude-standard", "-z").split("\0"):
+        p = Path(path)
+        if not path or (p.is_dir() and not p.is_symlink()):  # a directory here is another git repo
+            continue
+        try:
+            # a link is its target path, as in git: the file it points to is not part of the change
+            data = os.fsencode(os.readlink(p)) if p.is_symlink() else p.read_bytes()
+        except OSError:
+            continue
+        out.append(f"diff --git a/{path} b/{path}\nnew file mode {'120000' if p.is_symlink() else '100644'}")
+        if b"\0" in data[:8000] or len(data) > MAX_UNTRACKED_BYTES:
+            out.append(f"Binary files /dev/null and b/{path} differ")
+            continue
+        lines = data.decode("utf-8", "replace").split("\n")
+        if lines[-1] == "":
+            lines.pop()
+        if lines:
+            out.append(f"--- /dev/null\n+++ b/{path}\n@@ -0,0 +1,{len(lines)} @@")
+            out += ["+" + ln for ln in lines]
+    return "\n".join(out) + ("\n" if out else "")
+
+
+def local_change() -> tuple[dict, str]:
+    """(meta, patch) of everything the branch changes since the merge-base, committed or not."""
+    repo = repo_slug() or f"local/{Path.cwd().name}"
+    branch = git("rev-parse", "--abbrev-ref", "HEAD").strip()
+    base_ref = default_branch()
+    base = git("merge-base", "HEAD", base_ref, check=False).strip()
+    if not base:
+        fail(f"HEAD and {base_ref} have no common commit")
+    # the options override a diff format set in the user's git config
+    patch = git("-c", "core.quotePath=false", "diff", "--no-color", "--no-ext-diff", "--no-textconv",
+                "--submodule=short", "--src-prefix=a/", "--dst-prefix=b/", "-M", base) + untracked_patch()
+    if not patch:
+        fail(f"no changes on {branch} since {base_ref}")
+    return {"mode": "local", "repo": repo, "title": f"{branch} vs {base_ref}", "base": base,
+            "head": git("rev-parse", "HEAD").strip(), "head_branch": branch, "base_branch": base_ref,
+            "key": f"risk-review:{repo}@{branch}"}, patch
 
 
 def pr_info(ref: str) -> dict:
@@ -506,7 +570,7 @@ def pr_info(ref: str) -> dict:
 
 def pr_repo(url: str) -> str:
     m = re.search(r"github\.com/([^/]+)/([^/]+)/pull/", url or "")
-    return f"{m.group(1)}/{m.group(2)}" if m else repo_slug()
+    return f"{m.group(1)}/{m.group(2)}" if m else repo_slug() or fail(f"no repo in the PR address: {url}")
 
 
 def pr_threads(repo: str, number: int) -> list[dict]:
@@ -578,21 +642,26 @@ def slug(text: str) -> str:
     return re.sub(r"[^A-Za-z0-9._-]+", "-", text).strip("-") or "x"
 
 
-def cmd_start(ref: str) -> None:
+def cmd_start(ref: str | None) -> None:
     if not git("rev-parse", "--is-inside-work-tree", check=False).strip():
         fail("not inside a git repository")
     os.chdir(git("rev-parse", "--show-toplevel").strip())
-    pr = pr_info(ref)
+    pr = pr_info(ref) if ref else None
     now = dt.datetime.now().astimezone().isoformat(timespec="seconds")
-    repo = pr_repo(pr["url"])
-    patch = run(["gh", "pr", "diff", str(pr["number"]), "--repo", repo])
-    meta = {"mode": "pr", "repo": repo, "number": pr["number"], "url": pr["url"], "title": pr["title"],
-            "head": pr["headRefOid"], "head_branch": pr["headRefName"], "base_branch": pr["baseRefName"],
-            "key": f"risk-review:{repo}#{pr['number']}"}
-    folder = review_folder(repo, f"pr-{pr['number']}")
+    if pr:
+        repo = pr_repo(pr["url"])
+        patch = run(["gh", "pr", "diff", str(pr["number"]), "--repo", repo])
+        meta = {"mode": "pr", "repo": repo, "number": pr["number"], "url": pr["url"], "title": pr["title"],
+                "head": pr["headRefOid"], "head_branch": pr["headRefName"], "base_branch": pr["baseRefName"],
+                "key": f"risk-review:{repo}#{pr['number']}"}
+        folder = review_folder(repo, f"pr-{pr['number']}")
+        threads = pr_threads(repo, pr["number"])
+        pr["issues"] = pr_issues(repo, pr["number"])
+    else:
+        meta, patch = local_change()
+        folder = review_folder(meta["repo"], f"branch-{slug(meta['head_branch'])}")
+        threads = []
     prepare_folder(folder, meta["key"])
-    threads = pr_threads(repo, pr["number"])
-    pr["issues"] = pr_issues(repo, pr["number"])
     files = build_files(patch)
     rules = parse_rules(repo_rules_text(meta))
     rate_files(files, rules)
@@ -600,11 +669,11 @@ def cmd_start(ref: str) -> None:
     versions = review.get("versions") or []
     last = read_json(folder / f"v{versions[-1]['n']}.json") if versions else None
     same = bool(last) and [(f["path"], f["hash"]) for f in last["files"]] == [(f["path"], f["hash"]) for f in files] \
-        and last.get("meta", {}).get("head") == meta["head"]
+        and (not pr or last.get("meta", {}).get("head") == meta["head"])  # committing my own changes changes nothing
     if same:
         n = versions[-1]["n"]
         # PR threads and the rules on the base branch can change without a code change
-        last.update({"threads": threads, "rules": rules, "files": files})
+        last.update({"meta": meta, "threads": threads, "rules": rules, "files": files})
         write_json(folder / f"v{n}.json", last)
     else:
         n = (versions[-1]["n"] + 1) if versions else 1
@@ -629,7 +698,7 @@ def cmd_start(ref: str) -> None:
         "rules": {"file": RULES_FILE if rules["file"] else None, "from": meta["base_branch"],
                   "error": rules["error"]},
         "read_lines": sum(f["add"] + f["del"] for f in files if f["det"]["level"] == "read"),
-        "threads": len(threads), "url": meta["url"],
+        "threads": len(threads), **({"url": meta["url"]} if pr else {}),
     }, ensure_ascii=False, indent=1))
 
 
@@ -1062,8 +1131,8 @@ def main(argv: list[str]) -> None:
     if not argv:
         sys.exit(__doc__)
     cmd, args = argv[0], argv[1:]
-    if cmd == "start" and args:
-        cmd_start(args[0])
+    if cmd == "start":
+        cmd_start(args[0] if args else None)
     elif cmd == "render" and args:
         cmd_render(Path(args[0]).expanduser())
     elif cmd == "next":
