@@ -52,7 +52,7 @@ In SQL, dates are `date:Reminder:start`, `date:Due Date:start`, and the URL is `
 ## 3-day board (`plan-3-days`)
 
 The days are planned on the board of `/daily-workflow:plan-3-days`: every card is put on one of the next three
-working days, into the Backlog or into Done.
+working days, into Later (not for these days) or into Done. The Backlog holds the cards not processed yet.
 
 - On the board: cards that are not Done with a Reminder or a Due Date up to today + 6 days, or with Status Today,
   Today candidates or In progress. Off the board: ♻️ Recurring cards (also when they are in Today), Agenda,
@@ -69,10 +69,11 @@ working days, into the Backlog or into Done.
   and Home cards have their own counter with a limit of 2 light a day.
 - What the pasted prompt of the board saves: the cards of the first day get Status Today and a Reminder on that day
   (an In progress card keeps its Status), the cards of the other days Status Next Actions and a Reminder on their
-  day, Done cards Status Done. Cards left in the Backlog follow the rule chosen on the page; by default they lose
-  the Reminder and stay in Next Actions. The zone is not stored in Notion.
+  day, Done cards Status Done. Cards in Later follow the rule chosen on the page; by default they lose the
+  Reminder and go to Next Actions, and an In progress card always does. Cards left in the Backlog do not change. The zone is not stored in Notion.
 - A note for AI written on a card of the board may change that card: any field and the Status, the body is only
-  appended. It is carried out after the Status and Reminder of the board.
+  appended. It is carried out after the Status and Reminder of the board, so it wins over them and over the
+  rule for Later.
 - A card added on the board ("Add card") is created by the pasted prompt: an action title made from the typed one,
   Category and Estimate from the form (Work and None when not changed), the priority tag when one was chosen, and
   the Status and Reminder of its place like every card of the board. Left in the Backlog it is Next Actions.

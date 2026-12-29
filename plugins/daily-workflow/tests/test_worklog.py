@@ -901,7 +901,7 @@ class Plan3Test(WorklogTestCase):
         self.assertEqual(out.returncode, 0, out.stderr)
         self.assertTrue(out.stdout.startswith("open ") and out.stdout.strip().endswith("plan-3-days/2026-12-15.html"))
         page = path.with_suffix(".html").read_text()
-        self.assertIn('<meta name="daily-workflow-plan-3-days" content="2">', page)
+        self.assertIn('<meta name="daily-workflow-plan-3-days" content="3">', page)
         self.assertIn("<title>3-day plan, Tue 15 to Thu 17 Dec</title>", page)
         self.assertIn('<plan3-board file="plan-3-days/2026-12-15.json" date="2026-12-14" '
                       'generated-at="2026-12-14T18:40:00+01:00" next-day="2026-12-18" next-day-label="Fri 18 Dec">', page)
@@ -956,13 +956,12 @@ class Plan3Test(WorklogTestCase):
             {"id": "c2", "title": "x", "at": "2026-12-16", "zone": "light"},   # Today, planned later: Next Actions
             {"id": "c3", "title": "x", "at": "2026-12-15", "zone": "light"},   # In progress keeps its Status
             {"id": "c4", "title": "x", "at": "2026-12-17", "zone": "light"},   # already there: nothing
-            {"id": "c5", "title": "x", "at": "backlog"},                       # Backlog: no Reminder, Next Actions
+            {"id": "c5", "title": "x", "at": "later"},                         # Later: no Reminder, Next Actions
             {"id": "c6", "title": "x", "at": "done"},
             {"id": "c7", "title": "x", "at": "done"},                          # resolved and left in Done
             {"id": "gone", "title": "x", "at": "backlog"},
             {"id": "c4", "title": "x", "at": "2099-01-01", "zone": "light"},   # not a day of the plan
-            {"id": "c5", "title": "x", "at": "later"},                         # the name of the page format 1
-            {"backlog": "clear"}, {"deep_work": ["w2", "nope"]}, {"note": " keep Thursday free "},
+            {"later": "clear"}, {"deep_work": ["w2", "nope"]}, {"note": " keep Thursday free "},
         )
         self.assertEqual(result["changes"], [
             {"id": "c1", "title": "PROJ-1 <b>deep</b>", "url": "https://www.notion.so/c1", "status": "Today",
@@ -974,11 +973,11 @@ class Plan3Test(WorklogTestCase):
             {"id": "c7", "title": "Card 7", "url": "https://www.notion.so/c7", "status": "Done"},
         ])
         self.assertEqual(result["unchanged"], 1)
-        self.assertEqual(result["unknown"], ["gone", "c4", "c5"])
+        self.assertEqual(result["unknown"], ["gone", "c4"])
         self.assertEqual(result["days"], [{"date": "2026-12-15", "heavy": 1, "light": 1},
                                           {"date": "2026-12-16", "heavy": 0, "light": 1},
                                           {"date": "2026-12-17", "heavy": 0, "light": 1}])
-        self.assertEqual((result["backlog"], result["done"], result["backlog_rule"]), (1, 2, "clear"))
+        self.assertEqual((result["backlog"], result["later"], result["done"], result["later_rule"]), (0, 1, 2, "clear"))
         self.assertEqual(result["deep_work"], [{"id": "w2", "date": "2026-12-17", "start": "11:15", "end": "15:00", "cards": [
             {"title": "PROJ-1 <b>deep</b>", "url": "https://www.notion.so/c1", "day": "2026-12-15"}]}])
         self.assertEqual((result["note"], result["notes"]), ("keep Thursday free", []))
@@ -987,10 +986,10 @@ class Plan3Test(WorklogTestCase):
         self.assertEqual(data["placed"]["c2"], {"at": "2026-12-16", "zone": "light"})
         self.assertEqual(data["cards"][0]["status"], "Today")
         self.assertEqual(data["deep_work"]["chosen"], ["w2"])
-        self.assertEqual(data["backlog"], "clear")
+        self.assertEqual(data["later"], "clear")
         self.assertNotIn("notes", data)
         page = path.with_suffix(".html").read_text()
-        self.assertIn('backlog="clear" applied-at=', page)
+        self.assertIn('later="clear" applied-at=', page)
         self.assertIn('note="keep Thursday free"', page)
         self.assertIn('card-id="c2" href="https://www.notion.so/c2" est="2" category="Work" at="2026-12-16" zone="light"', page)
         self.assertIn('<plan3-window window-id="w1" label="Wed 16 Dec 10:30–13:00"></plan3-window>', page)
@@ -1055,9 +1054,10 @@ class Plan3Test(WorklogTestCase):
         left = {"new": "new-c", "title": "Read the guide", "at": "backlog"}
         ready = {"new": "new-d", "title": "Already done", "at": "done"}
         result = self.apply(first, later, left, ready, {"new": "new-e", "title": "  ", "at": "backlog"},
-                            {"new": "new-f", "title": "x", "at": "2099-01-01"}, {"backlog": "keep"})
-        # The Status and Reminder of the place, like every card; a card left in the Backlog has nothing to keep, so
-        # it is Next Actions. Anything the form does not offer falls back to its default.
+                            {"new": "new-f", "title": "x", "at": "2099-01-01"},
+                            {"new": "new-g", "title": "Try the tool", "at": "later"}, {"later": "keep"})
+        # The Status and Reminder of the place, like every card; a card in the Backlog or in Later has nothing to
+        # keep, so it is Next Actions. Anything the form does not offer falls back to its default.
         self.assertEqual(result["create"], [
             {"new": "new-a", "title": "call the dentist", "category": ["Home"], "estimate": "2 x 🍅", "priority": "P2",
              "status": "Today", "reminder": "2026-12-15"},
@@ -1067,6 +1067,8 @@ class Plan3Test(WorklogTestCase):
              "status": "Next Actions", "reminder": ""},
             {"new": "new-d", "title": "Already done", "category": ["Work"], "estimate": "None", "priority": "",
              "status": "Done", "reminder": ""},
+            {"new": "new-g", "title": "Try the tool", "category": ["Work"], "estimate": "None", "priority": "",
+             "status": "Next Actions", "reminder": ""},
         ])
         self.assertEqual(result["unknown"], ["new-e", "new-f"])
         self.assertEqual([c["id"] for c in result["changes"]], ["c2", "c3", "c7"])   # only cards that are in Notion
@@ -1075,9 +1077,9 @@ class Plan3Test(WorklogTestCase):
         # The cards not created yet are counted where they stand: the zone of the line, or the one of the estimate.
         self.assertEqual(result["days"][0], {"date": "2026-12-15", "heavy": 1, "light": 2})
         self.assertEqual(result["days"][1], {"date": "2026-12-16", "heavy": 1, "light": 1})
-        self.assertEqual((result["backlog"], result["done"]), (3, 2))
+        self.assertEqual((result["backlog"], result["later"], result["done"]), (3, 1, 2))
         data = json.loads(path.read_text())
-        self.assertEqual([n["new"] for n in data["new_cards"]], ["new-a", "new-b", "new-c", "new-d"])
+        self.assertEqual([n["new"] for n in data["new_cards"]], ["new-a", "new-b", "new-c", "new-d", "new-g"])
         self.assertEqual(len(data["cards"]), 7)
         page = path.with_suffix(".html").read_text()
         self.assertNotIn("new-a", page)   # the page keeps its own copy until the card is created
@@ -1135,28 +1137,40 @@ class Plan3Test(WorklogTestCase):
         self.assertEqual(data["placed"]["n1"], {"at": "2026-12-17", "zone": "heavy"})
         self.assertEqual(len(data["cards"]), 9)
 
-    def test_backlog_rules_and_in_progress_cards_left_in_the_backlog(self):
+    def test_later_rules_and_in_progress_cards_put_off(self):
         path = self.write(self.data())
-        lines = [{"id": f"c{i}", "title": "x", "at": "backlog"} for i in range(1, 8)]
-        result = self.apply(*lines, {"backlog": "next_day"})
-        self.assertEqual((result["backlog_rule"], result["backlog"], result["done"]), ("next_day", 7, 0))
+        lines = [{"id": f"c{i}", "title": "x", "at": "later"} for i in range(1, 8)]
+        result = self.apply(*lines, {"later": "next_day"})
+        self.assertEqual((result["later_rule"], result["later"], result["backlog"], result["done"]), ("next_day", 7, 0, 0))
         changed = {c["id"]: c for c in result["changes"]}
-        self.assertEqual(sorted(changed), ["c1", "c2", "c4", "c5", "c6", "c7"])   # the In progress card keeps what it has
         self.assertEqual(changed["c2"], {"id": "c2", "title": "Card 2", "url": "https://www.notion.so/c2",
                                          "status": "Next Actions", "reminder": "2026-12-18"})
         self.assertEqual(changed["c6"]["reminder"], "2026-12-18")
         self.assertNotIn("status", changed["c6"])
-        # Without a rule in the prompt, the rule of the last apply holds.
-        self.assertEqual(self.apply(*lines)["backlog_rule"], "next_day")
-        self.assertIn('backlog="next_day"', path.with_suffix(".html").read_text())
+        # An In progress card is no longer in progress and gets no Reminder, whatever the rule.
+        self.assertEqual(changed["c3"], {"id": "c3", "title": "Card 3", "url": "https://www.notion.so/c3", "status": "Next Actions"})
+        # Without a rule in the prompt, the rule of the last apply holds; the same prompt changes nothing.
+        again = self.apply(*lines)
+        self.assertEqual((again["later_rule"], again["changes"]), ("next_day", []))
+        self.assertIn('later="next_day"', path.with_suffix(".html").read_text())
+        # Planned for a day and put off again, it is a card like any other.
+        self.apply({"id": "c3", "title": "x", "at": "2026-12-16", "zone": "light"})
+        self.assertEqual(self.apply(lines[2])["changes"][0]["reminder"], "2026-12-18")
         data = self.data()
         data.pop("next_day")
         self.write(data)
-        result = self.apply(*lines, {"backlog": "next_day"})   # no next day in the plan: the default rule
-        self.assertEqual(result["backlog_rule"], "clear")
+        result = self.apply(*lines, {"later": "next_day"})   # no next day in the plan: the default rule
+        self.assertEqual(result["later_rule"], "clear")
         self.write(self.data())
-        result = self.apply(*lines, {"backlog": "keep"})
-        self.assertEqual(result["changes"], [])
+        result = self.apply(*lines, {"later": "keep"})
+        self.assertEqual([(c["id"], c["status"]) for c in result["changes"]], [("c3", "Next Actions")])
+
+    def test_cards_left_in_the_backlog_do_not_change(self):
+        for rule in ("clear", "next_day", "keep"):
+            path = self.write(self.data())
+            result = self.apply(*[{"id": f"c{i}", "title": "x", "at": "backlog"} for i in range(1, 8)], {"later": rule})
+            self.assertEqual((result["changes"], result["unchanged"], result["backlog"]), ([], 7, 7))
+            self.assertEqual(json.loads(path.read_text())["cards"][1]["reminder"], "2026-12-17")
 
 
 class GithubEstimateTest(unittest.TestCase):

@@ -1,11 +1,11 @@
 /*
  * daily-workflow 3-day plan page: style.
- * 3-day plan page format 2
+ * 3-day plan page format 3
  *
  * Copied into ~/.ai/worklog/plan-3-days/assets/ by `worklog render-plan-3-days` on every render. Do not edit the copy.
  * The colours, the typefaces, the fields, the buttons and the text tones are in base.css, shared with the Inbox and
  * the day plan pages; this file holds the layout of the board.
- * The page is flat: the card is the only box. The Backlog, the days, their zones and Done are sections set apart by
+ * The page is flat: the card is the only box. The Backlog, the days, their zones, Later and Done are sections set apart by
  * space and a hairline.
  */
 @import url("base.css");
@@ -26,6 +26,8 @@ h3 { margin-bottom: 6px; }
 .th { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 6px; margin-top: 10px; min-height: 28px; }
 .backlog { padding-bottom: 18px; border-bottom: 1px solid var(--line); margin-bottom: 20px; }
+/* wide enough to start the selection box between two cards */
+.backlog .grid { gap: 12px; }
 .done { border-top: 1px solid var(--line); margin-top: 24px; padding-top: 16px; }
 .done .t { text-decoration: line-through; color: var(--muted); }
 .filters { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
@@ -54,8 +56,9 @@ h3 { margin-bottom: 6px; }
 .n.sent { color: var(--muted); }
 .card textarea.field { width: 100%; margin-top: 6px; resize: vertical; }
 
-/* days: columns without boxes */
-.days { display: grid; grid-template-columns: repeat(var(--days, 3), minmax(0, 1fr)); gap: 32px; align-items: start; }
+/* days: columns without boxes; Later is the last column, as high as the highest one, so a card can be dropped anywhere
+   in it */
+.days { display: grid; grid-template-columns: repeat(var(--days, 3), minmax(0, 1fr)); gap: 24px; align-items: start; }
 .dh { display: flex; align-items: baseline; gap: 8px; }
 .time { margin-left: auto; font-size: 13px; }
 .bar { position: relative; height: 4px; background: var(--line); border-radius: 2px; margin: 7px 0; }
@@ -67,9 +70,10 @@ h3 { margin-bottom: 6px; }
 .meet { font-size: 12.5px; color: var(--muted); }
 .zone { border-top: 1px solid var(--line); margin-top: 14px; padding: 7px 0 4px; min-height: 64px; }
 .stack { display: grid; gap: 6px; }
+.later { align-self: stretch; min-height: 120px; }
+.later h2 { font-size: 16px; }
+.later .grid { grid-template-columns: minmax(0, 1fr); }
 .zone.over, .tray.over { background: #F3E9E2; outline: 2px solid var(--clay); outline-offset: 4px; }
-.zone.armed, .tray.armed { cursor: pointer; }
-.zone.armed:hover, .tray.armed:hover { background: #F3E9E2; }
 
 /* under the board */
 .answers { margin-top: 26px; display: grid; gap: 9px; max-width: 900px; }
@@ -81,6 +85,10 @@ h3 { margin-bottom: 6px; }
 .bottom { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; background: var(--ivory); border-top: 1px solid var(--line);
   display: flex; align-items: center; gap: 10px; padding: 9px 28px; }
 .sum { margin-right: auto; font-size: 13px; color: var(--muted); }
+
+/* the box that selects cards, and what is dragged when several cards are */
+.lasso { position: absolute; z-index: 10; border: 1px solid var(--clay); background: rgba(217, 119, 87, .12); pointer-events: none; }
+.ghost { position: absolute; top: -100px; left: 0; background: var(--ink); color: var(--white); border-radius: 6px; padding: 6px 12px; }
 
 @media (max-width: 900px) {
   .days { grid-template-columns: minmax(0, 1fr); }

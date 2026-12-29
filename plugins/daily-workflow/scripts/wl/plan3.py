@@ -6,7 +6,8 @@ text and only http(s) links are kept; the per-run HTML holds content only, the l
 
 The renderer decides where a card starts: in Done when the skill found it resolved (`resolved` holds the reason, e.g.
 a merged PR), on the first day when its Status is Today or In progress, on the day of its Reminder when that is one
-of the plan's days, otherwise in the Backlog. A heavy card (deep focus, or an estimate of 2 x 🍅 or more) starts in
+of the plan's days, otherwise in the Backlog. No card starts in Later: that is where the user puts a card that is
+not for the days of the plan. A heavy card (deep focus, or an estimate of 2 x 🍅 or more) starts in
 the Heavy zone, the others in Light. A placement stored by `apply_lines` wins over that.
 
 The free time of a day is the workday from `[workday]` minus the meetings (a Deep Work block is time to work, so it
@@ -14,7 +15,7 @@ is not subtracted), shown as 🍅 of POMODORO_MINUTES each. A deep focus card wi
 has none) counts as one Deep Work block of `[deep_work].target_minutes` on the time bar.
 
 `apply_lines` takes the lines pasted back from the page (one per card, with the note for AI written on it, the rule
-for the cards left in the Backlog, the chosen Deep Work windows and the note for the whole plan), stores them in the
+for the cards in Later, the chosen Deep Work windows and the note for the whole plan), stores them in the
 JSON and returns the Notion changes: only the Status and Reminder that differ from what the JSON holds. The caller
 applies them, so the JSON then holds the new values. The notes on cards are kept in `notes`; `set_results` stores
 what became of each.
@@ -35,12 +36,12 @@ from . import core
 from . import plan
 from .plan import POMODORO_MINUTES, e, estimate, safe_url
 
-PAGE_FORMAT = "2"
+PAGE_FORMAT = "3"
 ASSETS = (plan.BASE_STYLE, "plan3.css", "plan3-logic.js", "plan3-components.js")
-BACKLOG, DONE = "backlog", "done"
-# What happens to the cards left in the Backlog: no Reminder, a Reminder on the next working day after the plan, no
-# change.
-BACKLOG_RULES = ("clear", "next_day", "keep")
+BACKLOG, LATER, DONE = "backlog", "later", "done"
+# What happens to the cards in Later: no Reminder, a Reminder on the next working day after the plan, no change. A card
+# left in the Backlog was not processed, so nothing changes in it.
+LATER_RULES = ("clear", "next_day", "keep")
 FIRST_DAY_STATUSES = ("Today", "In progress")
 ZONES = ("heavy", "light")
 # What a card added on the page can have: the Notion values of Estimate (None is the default) and the priority tags.
@@ -100,7 +101,7 @@ def start_place(card: dict[str, Any], days: list[str]) -> dict[str, str]:
 
 def place_of(data: dict[str, Any], card: dict[str, Any], days: list[str]) -> dict[str, str]:
     stored = (data.get("placed") or {}).get(str(card.get("id")))
-    if isinstance(stored, dict) and stored.get("at") in (*days, BACKLOG, DONE):
+    if isinstance(stored, dict) and stored.get("at") in (*days, BACKLOG, LATER, DONE):
         return {"at": stored["at"], "zone": stored.get("zone") if stored.get("zone") in ZONES else zone_of(card)}
     return start_place(card, days)
 
@@ -206,10 +207,10 @@ def render(data: dict[str, Any], file_label: str) -> str:
     workday = config.get("workday") or {}
     deep_block = plan.deep_block()
     next_day = iso_day(data.get("next_day"))
-    rule = data.get("backlog") if data.get("backlog") in BACKLOG_RULES else ""
+    rule = data.get("later") if data.get("later") in LATER_RULES else ""
     board = _attrs([
         ("file", file_label), ("date", data.get("date")), ("generated-at", data.get("generated_at")),
-        ("next-day", next_day), ("next-day-label", _date_label(next_day)), ("backlog", rule),
+        ("next-day", next_day), ("next-day-label", _date_label(next_day)), ("later", rule),
         ("applied-at", data.get("applied_at")), ("note", data.get("note")),
     ])
     out = []
@@ -297,7 +298,13 @@ def _target(card: dict[str, Any], at: str, days: list[str], rule: str, next_day:
     if at == DONE:
         return {"status": "Done"}
     if at == BACKLOG:
-        if rule == "keep" or status == "In progress":
+        return {}
+    if at == LATER:
+        # An In progress card is put off on purpose, whatever the rule says. `put_off` keeps that for a prompt pasted
+        # again, when the Status is no longer In progress.
+        if status == "In progress" or card.get("put_off"):
+            return {"status": "Next Actions", "reminder": ""}
+        if rule == "keep":
             return {}
         return {"status": "Next Actions", "reminder": next_day if rule == "next_day" else ""}
     if at == days[0]:
@@ -322,9 +329,9 @@ def _new_card(line: dict[str, Any], title: str, at: str, old: dict[str, Any] | N
 
 
 def apply_lines(data: dict[str, Any], lines: list[dict[str, Any]], at: str = "") -> dict[str, Any]:
-    """Applies the lines pasted from the board. Card lines (`id`, `at`: a day of the plan, `backlog` or `done`,
-    `zone`, and `note` when the user wrote one on the card) are stored in `placed` and `notes`; `{"backlog": …}` is the
-    rule for the cards left in the Backlog, `{"deep_work": […]}` the chosen windows, `{"note": …}` the note for the
+    """Applies the lines pasted from the board. Card lines (`id`, `at`: a day of the plan, `backlog`, `later` or `done`,
+    `zone`, and `note` when the user wrote one on the card) are stored in `placed` and `notes`; `{"later": …}` is the
+    rule for the cards in Later, `{"deep_work": […]}` the chosen windows, `{"note": …}` the note for the
     whole plan. A note the JSON already stores is not returned again, so pasting the same prompt twice carries
     nothing out twice. Returns the Notion changes (only the Status and Reminder that differ, an empty `reminder`
     clears the date), the count per place, the chosen windows with the deep focus cards of their day, the new notes
@@ -332,7 +339,8 @@ def apply_lines(data: dict[str, Any], lines: list[dict[str, Any]], at: str = "")
 
     A line with `new` instead of `id` is a card added on the page (`title`, `estimate`, `category`, `priority`). It is
     kept in `new_cards` and returned in `create` with the Status and Reminder of its place, for the caller to create
-    in Notion; a card left in the Backlog is Next Actions whatever the rule, because it has nothing to keep. The
+    in Notion; a card in the Backlog, or in Later under the rule `keep`, is Next Actions without a
+    Reminder, because it has nothing to keep. The
     pasted lines are the whole board, so a card added on the page that is no longer among them is dropped. Once
     `set_results` stored the Notion page of such a card, its line counts as the line of that card: the same prompt
     pasted again creates nothing. Until then the card is returned again, and so is the note written on it."""
@@ -341,9 +349,9 @@ def apply_lines(data: dict[str, Any], lines: list[dict[str, Any]], at: str = "")
         raise ValueError("the plan JSON needs `days` with at least one `date` (YYYY-MM-DD)")
     cards = {str(c["id"]): c for c in cards_of(data)}
     next_day = iso_day(data.get("next_day"))
-    rule = next((str(line["backlog"]) for line in lines if line.get("backlog") in BACKLOG_RULES),
-                data.get("backlog") or "clear")
-    if rule not in BACKLOG_RULES or (rule == "next_day" and not next_day):
+    rule = next((str(line["later"]) for line in lines if line.get("later") in LATER_RULES),
+                data.get("later") or "clear")
+    if rule not in LATER_RULES or (rule == "next_day" and not next_day):
         rule = "clear"
     placed = dict(data.get("placed") or {})
     notes = notes_of(data)
@@ -365,7 +373,7 @@ def apply_lines(data: dict[str, Any], lines: list[dict[str, Any]], at: str = "")
         if card is not None:
             added, key = False, str(card["id"])
         title = " ".join(str(line.get("title") or "").split()) if added else ""
-        if line.get("at") not in (*days, BACKLOG, DONE) or (added and not title) or (not added and card is None):
+        if line.get("at") not in (*days, BACKLOG, LATER, DONE) or (added and not title) or (not added and card is None):
             unknown.append(key)
             continue
         if added:
@@ -381,7 +389,7 @@ def apply_lines(data: dict[str, Any], lines: list[dict[str, Any]], at: str = "")
             last_note[key] = text
             next_id += 1
     data["placed"] = placed
-    data["backlog"] = rule
+    data["later"] = rule
     if notes or "notes" in data:
         data["notes"] = notes
     create = []
@@ -397,7 +405,12 @@ def apply_lines(data: dict[str, Any], lines: list[dict[str, Any]], at: str = "")
     for card in cards.values():
         where = place_of(data, card, days)
         change = {}
-        for field, value in _target(card, where["at"], days, rule, next_day).items():
+        target = _target(card, where["at"], days, rule, next_day)
+        if where["at"] == LATER and card.get("status") == "In progress":
+            card["put_off"] = True
+        elif where["at"] != LATER:
+            card.pop("put_off", None)
+        for field, value in target.items():
             current = iso_day(card.get(field)) if field == "reminder" else str(card.get(field) or "")
             if current != value:
                 change[field] = value
@@ -435,18 +448,20 @@ def apply_lines(data: dict[str, Any], lines: list[dict[str, Any]], at: str = "")
         data["note"] = note
     data["applied_at"] = at
     counts = {day: {"heavy": 0, "light": 0} for day in days}
-    backlog = done = 0
+    backlog = later = done = 0
     for where in [place_of(data, card, days) for card in cards.values()] + list(pending.values()):
         if where["at"] == BACKLOG:
             backlog += 1
+        elif where["at"] == LATER:
+            later += 1
         elif where["at"] == DONE:
             done += 1
         else:
             counts[where["at"]][where["zone"]] += 1
     return {
         "changes": changes, "unchanged": unchanged, "unknown": list(dict.fromkeys(unknown)),
-        "days": [{"date": day, **counts[day]} for day in days], "backlog": backlog, "done": done,
-        "backlog_rule": rule, "deep_work": blocks, "note": note, "notes": new_notes, "create": create,
+        "days": [{"date": day, **counts[day]} for day in days], "backlog": backlog, "later": later,
+        "done": done, "later_rule": rule, "deep_work": blocks, "note": note, "notes": new_notes, "create": create,
     }
 
 

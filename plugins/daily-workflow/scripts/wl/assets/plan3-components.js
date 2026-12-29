@@ -1,11 +1,11 @@
 /*
  * daily-workflow 3-day plan page: components.
- * 3-day plan page format 2
+ * 3-day plan page format 3
  *
  * Copied into ~/.ai/worklog/plan-3-days/assets/ by `worklog render-plan-3-days` on every render. Do not edit the copy.
  * Light DOM custom elements (no shadow DOM), styled by plan3.css; the logic is in plan3-logic.js. The renderer
  * writes the content:
- *   <plan3-board file date generated-at [next-day next-day-label] [backlog] [applied-at] [note]>
+ *   <plan3-board file date generated-at [next-day next-day-label] [later] [applied-at] [note]>
  *     <plan3-day date name label free>meetings and the note of the day</plan3-day>
  *     <plan3-card card-id [href] [est] [assumed] category [priority] [deep] [due due-label] [pr] [highlight]
  *                 [resolved] [new-id] at zone>title</plan3-card>   new-id: the page id it had as a card added here
@@ -15,10 +15,12 @@
  *     <plan3-deep-note>…</plan3-deep-note>
  *     <plan3-missing source>reason</plan3-missing>
  *   </plan3-board>
- * The page is flat: the Backlog with the filters on top, the days as columns with a Heavy and a Light zone, Done
- * under them. The card is the only box. A day shows its time once (the 🍅 of the Work cards against the free time
- * between the meetings, as a number and a bar), then its Home cards and its deadlines. A card is dragged to a zone,
- * or clicked (Enter on the keyboard) and then the zone is clicked. The filters dim the cards that do not match,
+ * The page is flat: the Backlog (the cards not processed yet) with the filters on top, the days as columns with a
+ * Heavy and a Light zone, Later (the cards not for these days) as the last column, Done under them. The card is the only box. A day shows its time once (the 🍅 of the Work cards against the free time
+ * between the meetings, as a number and a bar), then its Home cards and its deadlines. A card is moved by
+ * dragging only. A box drawn from any empty place selects the cards it touches, Cmd/Ctrl+click adds or removes one,
+ * and dragging one of the selected cards moves them all; Esc or a click on an empty place clears the selection. The
+ * filters dim the cards that do not match,
  * wherever they stand. Every card can get a note for AI.
  * "Add card" next to the Backlog opens a form (title, estimate, category, priority) for a card that is not in Notion
  * yet. Such a card starts in the Backlog, is planned like any other and can be edited and deleted; apply creates it
@@ -100,7 +102,7 @@
       this.key = 'daily-workflow:plan-3-days:' + this.file;
       this.gen = this.getAttribute('generated-at') || '';
       this.filter = { ...L.NO_FILTER };
-      this.selected = null;
+      this.selected = new Set();
       this.editing = null;
       this.form = null;
       this.load();
@@ -112,7 +114,7 @@
     defaults() {
       return {
         place: L.places(this.cards, this.days, {}),
-        backlog: L.BACKLOG_RULES.includes(this.getAttribute('backlog')) ? this.getAttribute('backlog') : 'clear',
+        later: L.LATER_RULES.includes(this.getAttribute('later')) ? this.getAttribute('later') : 'clear',
         deep: this.windows.filter((w) => w.chosen).map((w) => w.id),
       };
     }
@@ -131,8 +133,8 @@
       });
       const base = this.defaults();
       this.place = L.places(this.cards, this.days, saved.place);
-      this.backlog = L.BACKLOG_RULES.includes(saved.backlog) && (saved.backlog !== 'next_day' || this.nextDay)
-        ? saved.backlog : base.backlog;
+      this.later = L.LATER_RULES.includes(saved.later) && (saved.later !== 'next_day' || this.nextDay)
+        ? saved.later : base.later;
       const ids = new Set(this.windows.map((w) => w.id));
       this.deep = Array.isArray(saved.deep) ? saved.deep.filter((id) => ids.has(id)) : base.deep;
       this.note = typeof saved.note === 'string' ? saved.note : this.sentNote;
@@ -148,7 +150,7 @@
     save() {
       const added = this.cards.filter((c) => c.added)
         .map((c) => ({ id: c.id, title: c.title, est: c.est, category: c.category, priority: c.priority }));
-      const state = { gen: this.gen, place: this.place, added, backlog: this.backlog, deep: this.deep, note: this.note,
+      const state = { gen: this.gen, place: this.place, added, later: this.later, deep: this.deep, note: this.note,
         notes: this.notes };
       try { localStorage.setItem(this.key, JSON.stringify(state)); } catch (err) { /* storage unavailable: lasts until reload */ }
     }
@@ -170,10 +172,11 @@
       this.formEl.hidden = true;
       this.backlogEl.head.append(this.addBtn, this.filters());
       this.backlogEl.insertBefore(this.formEl, this.backlogEl.cards);
+      this.laterEl = this.section(L.LATER, 'later', 'Later');
       this.doneEl = this.section(L.DONE, 'done', 'Done');
 
       this.daysEl = el('div', 'days');
-      this.daysEl.style.setProperty('--days', String(this.days.length));
+      this.daysEl.style.setProperty('--days', String(this.days.length + 1));
       this.days.forEach((d) => {
         const ui = { time: el('span', 'time'), fill: el('i'), extra: el('i', 'x'), tick: el('u'), sub: el('p', 'sub') };
         ui.heavy = this.zone(d.date, 'heavy', 'Heavy');
@@ -184,6 +187,7 @@
           d.note ? el('p', 'meet', d.note) : null, ui.heavy, ui.light));
         d.ui = ui;
       });
+      this.daysEl.append(this.laterEl);
 
       this.nodes = new Map();
       this.cards.forEach((c) => this.nodes.set(c.id, this.cardNode(c)));
@@ -194,6 +198,7 @@
       reset.addEventListener('click', () => {
         if (!window.confirm('Put every card back where the page had it?')) return;
         Object.assign(this, this.defaults());
+        this.selected.clear();
         this.renderAnswers();
         this.refresh();
       });
@@ -209,30 +214,63 @@
       this.renderAnswers();
       this.replaceChildren(head, this.backlogEl, this.daysEl, this.doneEl, this.answersEl,
         add(el('footer', 'bottom'), this.sumEl, reset, this.copyBtn));
-      this.addEventListener('click', () => this.select(null));
+      this.selecting();
     }
 
-    // A drop target: a zone of a day, the Backlog or Done.
+    // Selecting cards with a box. It starts at any place without a card or a control; the cards it touches become the
+    // selection. A press without a drag clears the selection, and so does Esc.
+    selecting() {
+      const busy = '.card, a, button, input, select, textarea, label, .bottom';
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && !e.target.closest('input, select, textarea')) this.select([]);
+      });
+      document.addEventListener('mousedown', (e) => {
+        const root = document.documentElement;
+        // Beyond the client area is the scrollbar of the window.
+        if (e.button || e.target.closest(busy) || e.clientX >= root.clientWidth || e.clientY >= root.clientHeight) return;
+        // No text selection while the box is drawn; a field that is being edited still has to lose the focus.
+        e.preventDefault();
+        if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
+        const from = { x: e.pageX, y: e.pageY };
+        let at = { x: e.clientX, y: e.clientY };
+        let box = null;
+        const draw = () => {
+          const x = at.x + window.scrollX;
+          const y = at.y + window.scrollY;
+          if (!box && Math.abs(x - from.x) + Math.abs(y - from.y) < 6) return;
+          if (!box) { box = el('div', 'lasso'); document.body.append(box); }
+          Object.assign(box.style, { left: `${Math.min(x, from.x)}px`, top: `${Math.min(y, from.y)}px`,
+            width: `${Math.abs(x - from.x)}px`, height: `${Math.abs(y - from.y)}px` });
+          const b = box.getBoundingClientRect();
+          this.select([...this.nodes].filter(([, node]) => {
+            const r = node.getBoundingClientRect();
+            return r.left < b.right && r.right > b.left && r.top < b.bottom && r.bottom > b.top;
+          }).map(([id]) => id));
+        };
+        const move = (m) => { at = { x: m.clientX, y: m.clientY }; draw(); };
+        const stop = () => {
+          document.removeEventListener('mousemove', move);
+          document.removeEventListener('scroll', draw);
+          document.removeEventListener('mouseup', stop);
+          window.removeEventListener('blur', stop);
+          if (box) box.remove(); else this.select([]);
+        };
+        document.addEventListener('mousemove', move);
+        document.addEventListener('scroll', draw);
+        document.addEventListener('mouseup', stop);
+        window.addEventListener('blur', stop);
+      });
+    }
+
+    // A drop target: a zone of a day, the Backlog, Later or Done.
     target(node, at, zone) {
-      node.tabIndex = 0;
       node.addEventListener('dragover', (e) => { e.preventDefault(); node.classList.add('over'); });
       node.addEventListener('dragleave', () => node.classList.remove('over'));
       node.addEventListener('drop', (e) => {
         e.preventDefault();
         node.classList.remove('over');
-        const id = this.dragging || (e.dataTransfer && e.dataTransfer.getData('text/plain'));
-        if (id) this.move(id, at, zone);
+        if (this.dragging) this.move(this.dragging, at, zone);
       });
-      const drop = (e) => {
-        if (!this.selected || e.target.closest('.card, .filters, .add, .addform')) return;
-        e.stopPropagation();
-        this.move(this.selected, at, zone);
-      };
-      node.addEventListener('click', drop);
-      node.addEventListener('keydown', (e) => {
-        if (e.target === node && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); drop(e); }
-      });
-      (this.targets = this.targets || []).push(node);
       return node;
     }
 
@@ -245,7 +283,7 @@
       return this.target(node, at, zone);
     }
 
-    // The Backlog and Done: a heading with the number of cards and the cards in a grid.
+    // The Backlog, Later and Done: a heading with the number of cards and the cards in a grid.
     section(at, cls, label) {
       const node = el('section', 'tray ' + cls);
       node.count = el('span', 'count');
@@ -347,7 +385,7 @@
       this.nodes.delete(card.id);
       delete this.place[card.id];
       delete this.notes[card.id];
-      if (this.selected === card.id) this.select(null);
+      this.selected.delete(card.id);
       if (this.editing === card.id) this.editing = null;
       if (this.form && this.form.id === card.id) this.openForm(null);
       this.refresh();
@@ -356,23 +394,27 @@
     cardNode(c) {
       const node = el('article', 'card');
       node.draggable = true;
-      node.tabIndex = 0;
       node.addEventListener('dragstart', (e) => {
-        this.dragging = c.id;
+        // A selected card takes the whole selection along, any other card goes alone.
+        this.dragging = this.selected.has(c.id) ? [...this.selected] : [c.id];
         e.dataTransfer.setData('text/plain', c.id);
         e.dataTransfer.effectAllowed = 'move';
-        node.classList.add('dragging');
+        if (this.dragging.length > 1) {
+          const ghost = el('div', 'ghost', `${this.dragging.length} cards`);
+          document.body.append(ghost);
+          e.dataTransfer.setDragImage(ghost, 10, 10);
+          window.setTimeout(() => ghost.remove());
+        }
+        this.dragging.forEach((id) => this.nodes.get(id).classList.add('dragging'));
       });
-      node.addEventListener('dragend', () => { node.classList.remove('dragging'); this.dragging = null; });
+      node.addEventListener('dragend', () => {
+        this.nodes.forEach((n) => n.classList.remove('dragging'));
+        this.dragging = null;
+      });
+      // A plain click does nothing.
       node.addEventListener('click', (e) => {
-        if (e.target.closest('a, button, textarea')) return;
-        e.stopPropagation();
-        this.select(this.selected === c.id ? null : c.id);
-      });
-      node.addEventListener('keydown', (e) => {
-        if (e.target !== node || (e.key !== 'Enter' && e.key !== ' ')) return;
-        e.preventDefault();
-        this.select(this.selected === c.id ? null : c.id);
+        if (!(e.metaKey || e.ctrlKey) || e.target.closest('a, button, textarea')) return;
+        this.select(this.selected.has(c.id) ? [...this.selected].filter((id) => id !== c.id) : [...this.selected, c.id]);
       });
       return node;
     }
@@ -383,7 +425,7 @@
       const node = this.nodes.get(c.id);
       const editing = this.editing === c.id;
       const note = (this.notes[c.id] || '').trim();
-      node.className = ['card', c.highlight ? 'hl' : '', c.added ? 'added' : '', this.selected === c.id ? 'selected' : '',
+      node.className = ['card', c.highlight ? 'hl' : '', c.added ? 'added' : '', this.selected.has(c.id) ? 'selected' : '',
         note || editing ? 'noted' : ''].filter(Boolean).join(' ');
       // Text cannot be selected inside a draggable element, so the card does not drag while its note is written.
       node.draggable = !editing;
@@ -427,22 +469,25 @@
       this.editing = id;
       if (before && !(this.notes[before] || '').trim()) delete this.notes[before];
       this.cards.filter((c) => c.id === before || c.id === id).forEach((c) => this.fill(c));
-      this.sumEl.textContent = L.summary(this.cards, this.place, this.notes);
+      this.sum();
       this.save();
     }
 
-    select(id) {
-      if (this.selected === id) return;
-      this.selected = id;
-      this.nodes.forEach((node, cardId) => node.classList.toggle('selected', cardId === id));
-      (this.targets || []).forEach((t) => t.classList.toggle('armed', !!id));
+    select(ids) {
+      this.selected = new Set(ids);
+      this.nodes.forEach((node, id) => node.classList.toggle('selected', this.selected.has(id)));
+      this.sum();
     }
 
-    move(id, at, zone) {
-      const p = this.place[id];
-      if (!p) return;
-      this.place[id] = { at, zone: zone || p.zone };
-      this.select(null);
+    // The left side of the bottom bar: the number of selected cards, otherwise the summary of the plan.
+    sum() {
+      const n = this.selected.size;
+      this.sumEl.textContent = n ? `${n} selected` : L.summary(this.cards, this.place, this.notes);
+    }
+
+    move(ids, at, zone) {
+      ids.filter((id) => this.place[id]).forEach((id) => { this.place[id] = { at, zone: zone || this.place[id].zone }; });
+      this.select([]);
       this.refresh();
     }
 
@@ -485,17 +530,17 @@
           z.cards.replaceChildren(...L.cardsAt(cards, place, d.date, zone).map((c) => this.fill(c)));
         });
       });
-      [[this.backlogEl, L.BACKLOG], [this.doneEl, L.DONE]].forEach(([section, at]) => {
+      [[this.backlogEl, L.BACKLOG], [this.laterEl, L.LATER], [this.doneEl, L.DONE]].forEach(([section, at]) => {
         const here = L.cardsAt(cards, place, at);
         section.count.textContent = String(here.length);
         section.cards.replaceChildren(...here.map((c) => this.fill(c)));
       });
       this.applyFilters();
-      this.sumEl.textContent = L.summary(cards, place, this.notes);
+      this.sum();
       this.save();
     }
 
-    // Under the board: what happens to the cards left in the Backlog, the Deep Work windows and the note for the
+    // Under the board: what happens to the cards in Later, the Deep Work windows and the note for the
     // whole plan.
     renderAnswers() {
       const line = (label) => add(el('div', 'line'), el('span', 'k', label));
@@ -504,10 +549,10 @@
         input.addEventListener('change', () => onChange(input.checked));
         return add(el('label'), input, ' ' + text);
       };
-      const rule = line('Cards left in Backlog');
-      L.BACKLOG_RULES.filter((r) => r !== 'next_day' || this.nextDay).forEach((r) => {
-        rule.append(option('radio', 'plan3-backlog', this.backlog === r,
-          r === 'next_day' ? `Reminder on ${this.nextDay}` : RULE_TEXT[r], () => { this.backlog = r; this.save(); }));
+      const rule = line('Cards in Later');
+      L.LATER_RULES.filter((r) => r !== 'next_day' || this.nextDay).forEach((r) => {
+        rule.append(option('radio', 'plan3-later', this.later === r,
+          r === 'next_day' ? `Reminder on ${this.nextDay}` : RULE_TEXT[r], () => { this.later = r; this.save(); }));
       });
       const out = [rule];
       if (this.windows.length) {
@@ -533,7 +578,7 @@
 
     prompt() {
       const note = this.note.trim() === this.sentNote.trim() ? '' : this.note;
-      return L.prompt(this.file, L.lines(this.cards, this.place, this.notes), this.backlog,
+      return L.prompt(this.file, L.lines(this.cards, this.place, this.notes), this.later,
         this.windows.length ? this.deep : null, note);
     }
   }

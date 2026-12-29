@@ -1,6 +1,6 @@
 /*
  * daily-workflow 3-day plan page: pure logic, no DOM.
- * 3-day plan page format 2
+ * 3-day plan page format 3
  *
  * Copied into ~/.ai/worklog/plan-3-days/assets/ by `worklog render-plan-3-days` on every render.
  * Loaded as a classic script (ES modules do not load from file://) and exposed as globalThis.Plan3Logic,
@@ -11,12 +11,13 @@
  * A card added on the page (`added`) has no Notion page yet: its id is a 'new-…' id made by the page, it starts in
  * the Backlog and `failed` holds why the last apply could not create it.
  * A day: {date, name, label, free (🍅 between the meetings), note}.
- * A place: {at: a day's date | 'backlog' | 'done', zone: 'heavy' | 'light'}.
+ * A place: {at: a day's date | 'backlog' (not processed yet) | 'later' (not for these days) | 'done', zone: 'heavy' | 'light'}.
  */
 (() => {
   'use strict';
 
   const BACKLOG = 'backlog';
+  const LATER = 'later';
   const DONE = 'done';
   const ZONES = ['heavy', 'light'];
   const MAX_HEAVY = 2;
@@ -24,7 +25,8 @@
   const LIGHT_LIMIT = [7, 5, 3];
   // Home cards a day holds; they are outside work time.
   const HOME_LIMIT = 2;
-  const BACKLOG_RULES = ['clear', 'next_day', 'keep'];
+  // What happens in Notion to the cards in Later. The cards left in the Backlog do not change.
+  const LATER_RULES = ['clear', 'next_day', 'keep'];
   const PRIORITIES = ['P1', 'P2', 'P3', 'P4'];
   // The estimates a card added on the page can have, in 🍅; 0 is the Notion value "None", the default.
   const ESTIMATES = [0, 0.25, 0.5, 1, 2, 3, 4, 5, 6, 10];
@@ -33,7 +35,7 @@
   const kind = (card) => (card.deep || (card.est || 0) >= 2 ? 'heavy' : 'light');
   // A card with both categories counts as work, as in the day plan.
   const isWork = (card) => card.category !== 'Home';
-  const onDay = (place) => place.at !== BACKLOG && place.at !== DONE;
+  const onDay = (place) => ![BACKLOG, LATER, DONE].includes(place.at);
   // The Notion name of an estimate: "0.5 x 🍅", or "None".
   const estimateName = (est) => (est ? `${fmt(est)} x 🍅` : 'None');
 
@@ -70,7 +72,7 @@
   // Where every card stands: the saved move when it still names a place of this plan, otherwise where the page
   // put the card.
   function places(cards, days, saved) {
-    const valid = new Set(days.map((d) => d.date).concat([BACKLOG, DONE]));
+    const valid = new Set(days.map((d) => d.date).concat([BACKLOG, LATER, DONE]));
     const out = {};
     cards.forEach((c) => {
       const s = (saved || {})[c.id];
@@ -116,13 +118,13 @@
     return { n, over: n > HOME_LIMIT, text: n ? `Home ${n} of ${HOME_LIMIT}` : '' };
   }
 
-  // Deadlines: 'late' when the card is planned on a day after its Due Date, 'not planned' when it is left in the
-  // Backlog although it is due by the day after the plan.
+  // Deadlines: 'late' when the card is planned on a day after its Due Date, 'not planned' when it stands in the
+  // Backlog or in Later although it is due by the day after the plan.
   function dueState(card, place, days) {
     if (!card.due) return '';
     const at = place[card.id].at;
     if (at === DONE) return '';
-    if (at === BACKLOG) return card.due <= addDays(days[days.length - 1].date, 1) ? 'not planned' : '';
+    if (at === BACKLOG || at === LATER) return card.due <= addDays(days[days.length - 1].date, 1) ? 'not planned' : '';
     return at > card.due ? 'late' : '';
   }
 
@@ -194,28 +196,30 @@
     });
   }
 
-  // The prompt: the apply header, the card lines, the rule for the Backlog, the chosen Deep Work windows (only when
+  // The prompt: the apply header, the card lines, the rule for Later, the chosen Deep Work windows (only when
   // the page asks about them) and the note for the whole plan.
-  function prompt(file, cardLines, backlog, windows, note) {
+  function prompt(file, cardLines, later, windows, note) {
     const out = ['/daily-workflow:plan-3-days apply ' + file].concat(cardLines.map((l) => JSON.stringify(l)));
-    out.push(JSON.stringify({ backlog: BACKLOG_RULES.includes(backlog) ? backlog : 'clear' }));
+    out.push(JSON.stringify({ later: LATER_RULES.includes(later) ? later : 'clear' }));
     if (windows) out.push(JSON.stringify({ deep_work: windows }));
     const text = String(note || '').trim();
     if (text) out.push(JSON.stringify({ note: text }));
     return out.join('\n');
   }
 
-  // What the prompt carries beyond where the page put the cards.
+  // The bottom bar: how many cards are not processed yet, then what the prompt carries beyond where the page put the
+  // cards.
   function summary(cards, place, notes) {
     const n = moved(cards, place);
+    const left = cardsAt(cards, place, BACKLOG).length;
     const added = cards.filter((c) => c.added).length;
     const written = cards.filter((c) => String((notes || {})[c.id] || '').trim()).length;
-    return [added ? `${added} new` : '', n ? `${n} moved` : '',
+    return [left ? `${left} left in Backlog` : '', added ? `${added} new` : '', n ? `${n} moved` : '',
       written ? `${written} card ${written === 1 ? 'note' : 'notes'}` : ''].filter(Boolean).join(', ');
   }
 
   globalThis.Plan3Logic = {
-    BACKLOG, DONE, ZONES, MAX_HEAVY, LIGHT_LIMIT, HOME_LIMIT, BACKLOG_RULES, PRIORITIES, ESTIMATES, NO_FILTER,
+    BACKLOG, LATER, DONE, ZONES, MAX_HEAVY, LIGHT_LIMIT, HOME_LIMIT, LATER_RULES, PRIORITIES, ESTIMATES, NO_FILTER,
     fmt, kind, isWork, onDay, estimateName, newCard, addDays, title, places, cardsAt, dayStats, timeBar, homeLine,
     dueState, dueLine, meta, estimate, filtering, matches, moved, lines, prompt, summary,
   };

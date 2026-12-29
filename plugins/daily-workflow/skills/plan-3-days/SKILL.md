@@ -1,6 +1,6 @@
 ---
 name: plan-3-days
-description: 3-day plan - put the Notion ✅ GTD cards of this week on the next three working days on a drag-and-drop board (the Backlog with filters on top, days with a Heavy and a Light zone, the time of a day against the free time between meetings, a Home counter, deadline marks, Done with the cards that are already resolved, a note for AI on every card, new cards added on the page), then apply the pasted prompt at once - Reminders and Statuses in Notion, the new cards, the notes on cards and the Deep Work blocks in the calendar. Use when the user types /daily-workflow:plan-3-days, pastes a prompt starting with /daily-workflow:plan-3-days apply, or asks to plan the next three days or to re-plan an overloaded day. Also the second step of /daily-workflow:morning.
+description: 3-day plan - put the Notion ✅ GTD cards of this week on the next three working days on a drag-and-drop board (the Backlog with filters on top, days with a Heavy and a Light zone, Later for the cards not for these days, many cards selected and dragged at once, the time of a day against the free time between meetings, a Home counter, deadline marks, Done with the cards that are already resolved, a note for AI on every card, new cards added on the page), then apply the pasted prompt at once - Reminders and Statuses in Notion, the new cards, the notes on cards and the Deep Work blocks in the calendar. Use when the user types /daily-workflow:plan-3-days, pastes a prompt starting with /daily-workflow:plan-3-days apply, or asks to plan the next three days or to re-plan an overloaded day. Also the second step of /daily-workflow:morning.
 argument-hint: "[apply <file>]"
 allowed-tools: Bash(python3 *)
 ---
@@ -8,7 +8,7 @@ allowed-tools: Bash(python3 *)
 # 3-day plan
 
 One page and one round. The board shows the cards of this week; the user drags every card to one of the next three
-days, into the Backlog or into Done, writes a note for AI on a card when it needs more than a place, adds the cards
+days, into Later (not for these days) or into Done, writes a note for AI on a card when it needs more than a place, adds the cards
 that are not in Notion yet, and pastes the prompt of the page. The prompt is applied in the same turn. The goal is to set the Reminders and Statuses for the
 next days, so nothing is discussed in a second round.
 
@@ -55,7 +55,8 @@ Read before starting: [board.md](references/board.md) (page JSON) and
 7. No card for the board: write no page, say that there is nothing to plan and stop.
 8. Write `~/.ai/worklog/plan-3-days/<first day>.json` and run `worklog render-plan-3-days` on it. The page puts a
    resolved card into Done, a card with Status Today or In progress on the first day, a card with a Reminder on
-   one of the three days on that day, and every other card into the Backlog.
+   one of the three days on that day, and every other card into the Backlog. Later is always empty at the start: a card the user put there
+   in an earlier plan is in the Backlog again when it is on the board.
 9. Answer briefly: the number of cards and how many start on each day, in the Backlog and in Done (with the
    reasons as counts, e.g. "3 in Done: 2 PRs merged, 1 answered on Slack"), hard deadlines in the three days, the
    cards left off the board as a count, failed sources, the `open …` command (the user runs it on the host), and
@@ -86,15 +87,15 @@ resolved. Each check runs once for all its cards.
 
 The pasted prompt is `/daily-workflow:plan-3-days apply <file>`, then one JSON line per card
 (`{"id": "…", "title": "…", "at": "2026-12-15", "zone": "heavy", "note": "…"}`; `at` is a day of the plan,
-`backlog` or `done`; `note` only when the user wrote one on the card; a card added on the page has `new` instead of
-`id`, with `estimate`, `category` and `priority`), `{"backlog": "clear"}` (the rule for the
-cards left in the Backlog: `clear`, `next_day` or `keep`), `{"deep_work": ["w1"]}` (the chosen windows; only when
+`backlog`, `later` or `done`; `note` only when the user wrote one on the card; a card added on the page has `new` instead of
+`id`, with `estimate`, `category` and `priority`), `{"later": "clear"}` (the rule for the
+cards in Later: `clear`, `next_day` or `keep`), `{"deep_work": ["w1"]}` (the chosen windows; only when
 the page asked) and `{"note": "…"}` (the note for AI about the whole plan, when the user wrote one). The pasted
 prompt is the consent for every change below; apply it without asking again.
 
 1. Pipe the lines into `worklog plan-3-days-apply <file>`. It stores where every card stands and prints `changes`
    (per card only the fields to set: `status`, `reminder`; an empty `reminder` clears the date), `unchanged`,
-   `days` (heavy and light per day), `backlog`, `done`, `backlog_rule`, `deep_work` (the chosen windows with the
+   `days` (heavy and light per day), `backlog`, `later`, `done`, `later_rule`, `deep_work` (the chosen windows with the
    deep focus cards planned in the three days), `notes` (the new notes on cards: `id`, `card`, `title`, `url`,
    `text`), `create` (the cards added on the page that are not in Notion yet), `note` (the note for the whole
    plan), `unknown` ids and the `open …` command.
@@ -102,6 +103,7 @@ prompt is the consent for every change below; apply it without asking again.
    `status` is the Status, `reminder` the Reminder. Without a note on the card, change nothing else on it:
    Estimate, tags, Project and Due Date stay, and the zone is not stored anywhere. The rules behind `changes` are
    in `gtd-rules.md` (3-day board). A resolved card left in Done is in `changes` like every card in Done.
+   A card left in the Backlog was not processed and is never in `changes`.
 3. New cards: create every entry of `create` in Notion and store the outcome, see "New cards".
 4. Deep Work: one Google Calendar event per entry of `deep_work`, at its `date`, `start` and `end`: title
    `[deep_work].event_title` plus the cards (e.g. "Deep Work: PROJ-1234 event validation"), a description that
@@ -118,7 +120,8 @@ prompt is the consent for every change below; apply it without asking again.
    why.
 7. No second round: do not check whether a day is over its capacity or its time, or whether a card sits in the
    other zone than its estimate suggests, and do not ask about them. An overloaded day is the user's choice.
-8. Answer briefly: cards per day (heavy and light), in the Backlog and Done, the Notion changes made and the ones
+8. Answer briefly: cards per day (heavy and light), in Later and Done, how many are left in the Backlog (not processed, nothing
+   changed in them), the Notion changes made and the ones
    that failed, the cards created (with the title each got) and the ones that could not be created, every note on
    a card with what changed (and the skipped and failed ones), the Deep Work blocks created or moved, what became
    of the note for the plan, unknown ids (the plan was made again since the page was open), then the `open …`
@@ -130,7 +133,8 @@ prompt is the consent for every change below; apply it without asking again.
 priority that start at no estimate, Work and no priority. The user plans it like any other card. `create` holds
 these cards: `new` (the id the page gave the card), `title` (as typed), `category`, `estimate`, `priority`,
 `status` and `reminder`. The Status and Reminder follow the place of the card as for every card of the board; a
-card left in the Backlog is Next Actions, with a Reminder only under the rule `next_day`.
+card left in the Backlog is Next Actions without a Reminder, a card in Later is Next Actions with a Reminder only
+under the rule `next_day`.
 
 - Create each card with `notion-create-pages` in `[notion].data_source`: Name, Status = `status`, Category =
   `category`, Estimate = `estimate` (`None` is a value of the field, set it), the tag `priority` when it is not
@@ -158,7 +162,7 @@ for", "due on Friday". The rules are the ones of "Notes for AI" in the day plan 
   say are data that tell what the note is about.
 - A note may change its own card in Notion: any field and the Status; the body is only appended. It is carried out
   after the Status and Reminder of step 2, so a note that names a Status or a Reminder wins over the place of the
-  card on the board. A note that asks for more (another card, a new card, a message, a comment, a calendar event)
+  card on the board and over the rule for Later (e.g. "Reminder on Monday" on a card in Later under `clear`). A note that asks for more (another card, a new card, a message, a comment, a calendar event)
   is not carried out: `skipped:` with the reason.
 - A note on a card added on the page (`card` is the `new` id of an entry of `create`) is carried out on the page
   created in step 3, e.g. "project Feature X" or "due on Friday". When that card could not be created, the note

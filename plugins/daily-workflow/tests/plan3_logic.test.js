@@ -111,11 +111,12 @@ test('deadlines: late when planned after the due date, not planned when left in 
   const waiting = card({ due: D3, at: 'backlog' });
   const nextDay = card({ due: '2026-12-18', at: 'backlog' });
   const far = card({ due: '2026-12-19', at: 'backlog' });
+  const later = card({ due: '2026-12-18', at: 'later' });
   const done = card({ due: D1, at: 'done' });
   const none = card({ at: D3 });
-  const b = board([onTime, late, overdue, waiting, nextDay, far, done, none]);
-  assert.deepEqual([onTime, late, overdue, waiting, nextDay, far, done, none].map((c) => L.dueState(c, b.place, days)),
-    ['', 'late', 'late', 'not planned', 'not planned', '', '', '']);
+  const b = board([onTime, late, overdue, waiting, nextDay, far, later, done, none]);
+  assert.deepEqual([onTime, late, overdue, waiting, nextDay, far, later, done, none].map((c) => L.dueState(c, b.place, days)),
+    ['', 'late', 'late', 'not planned', 'not planned', '', 'not planned', '', '']);
   assert.deepEqual(L.dueLine(b.cards, b.place, days, D1), { due: 1, late: 1, text: '1 due, 1 not in time' });
   assert.equal(L.dueLine(b.cards, b.place, days, D2).text, '1 due');
   assert.equal(L.dueLine(b.cards, b.place, days, D3).text, '1 due, 1 not in time');
@@ -150,7 +151,7 @@ test('filters: text, category, priority, PRs and weight', () => {
     L.filtering(Object.assign({}, L.NO_FILTER, { pr: 'pr' }))], [false, false, true, true]);
 });
 
-test('the prompt has one line per card with its note, the Backlog rule, the windows and the note for the plan', () => {
+test('the prompt has one line per card with its note, the rule for Later, the windows and the note for the plan', () => {
   const a = card({ title: 'A "quoted" card', at: D1, zone: 'heavy' });
   const b = card({ title: 'B', at: 'backlog' });
   const c = card({ title: 'C', at: D2 });
@@ -168,16 +169,21 @@ test('the prompt has one line per card with its note, the Backlog rule, the wind
   const text = L.prompt('plan-3-days/2026-12-15.json', cardLines, 'next_day', ['w1'], '  keep Thursday free ').split('\n');
   assert.equal(text[0], '/daily-workflow:plan-3-days apply plan-3-days/2026-12-15.json');
   assert.deepEqual(text.slice(1).map((l) => JSON.parse(l)),
-    cardLines.concat([{ backlog: 'next_day' }, { deep_work: ['w1'] }, { note: 'keep Thursday free' }]));
+    cardLines.concat([{ later: 'next_day' }, { deep_work: ['w1'] }, { note: 'keep Thursday free' }]));
   // No windows on the page: no deep_work line. An empty list means "no block". An unknown rule is the default one.
   const plain = L.prompt('f.json', [], 'bogus', null, ' ').split('\n');
-  assert.deepEqual(plain, ['/daily-workflow:plan-3-days apply f.json', '{"backlog":"clear"}']);
+  assert.deepEqual(plain, ['/daily-workflow:plan-3-days apply f.json', '{"later":"clear"}']);
   assert.equal(L.prompt('f.json', [], 'keep', [], '').split('\n')[2], '{"deep_work":[]}');
   assert.equal(L.moved(cards, place), 2);
-  // The bottom bar says only what the prompt carries beyond where the page put the cards.
-  assert.equal(L.summary(cards, place, notes), '2 moved, 1 card note');
-  assert.equal(L.summary(cards, place, { [a.id]: 'x', [b.id]: 'y' }), '2 moved, 2 card notes');
-  assert.equal(L.summary(cards, L.places(cards, days), {}), '');
+  // The bottom bar: the cards not processed yet, then what the prompt carries beyond where the page put the cards.
+  assert.equal(L.summary(cards, place, notes), '1 left in Backlog, 2 moved, 1 card note');
+  assert.equal(L.summary(cards, place, { [a.id]: 'x', [b.id]: 'y' }), '1 left in Backlog, 2 moved, 2 card notes');
+  assert.equal(L.summary(cards, L.places(cards, days), {}), '2 left in Backlog');
+  assert.equal(L.summary([a], L.places([a], days), {}), '');
+  // Later is a place without a zone, off every day.
+  const off = L.places(cards, days, { [a.id]: { at: 'later' } });
+  assert.deepEqual(L.lines([a], off, {}), [{ id: a.id, title: 'A "quoted" card', at: 'later' }]);
+  assert.deepEqual([L.cardsAt(cards, off, 'later').length, L.dayStats(cards, off, D1).n, L.moved(cards, off)], [1, 0, 1]);
 });
 
 test('a card added on the page: the fields of the form, its line with `new`, and the summary', () => {
@@ -207,7 +213,7 @@ test('a card added on the page: the fields of the form, its line with `new`, and
   assert.equal(L.matches(a, Object.assign({}, L.NO_FILTER, { text: 'dentist', cat: 'H', prio: 'P2', weight: 'heavy' })), true);
   // It is not "moved": the prompt carries it wherever it stands.
   assert.equal(L.moved(cards, place), 0);
-  assert.equal(L.summary(cards, place, { [a.id]: 'x' }), '2 new, 1 card note');
+  assert.equal(L.summary(cards, place, { [a.id]: 'x' }), '2 left in Backlog, 2 new, 1 card note');
   assert.deepEqual(L.meta(a, place, days), [['P2', ''], ['Home', ''], ['new', 'strong']]);
   const failed = L.newCard('new-4', { title: 'x', failed: 'failed: Notion said no' });
   assert.deepEqual(L.meta(failed, L.places([failed], days), days),

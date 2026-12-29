@@ -15,7 +15,7 @@ Personal Claude Code plugin with six parts that share one local Worklog:
 - **Knowledge**: `/daily-workflow:knowledge` keeps a local knowledge base: md files built from Slack Saved and from
   the followed channels. Run it once to build the base; after that Morning extends it every day.
 - **3-day plan**: `/daily-workflow:plan-3-days` shows the Notion cards of this week on a board with the next three
-  working days. You drag every card to a day, into the Backlog or into Done (cards that are already resolved,
+  working days. You drag every card, or several at once, to a day, into Later or into Done (cards that are already resolved,
   e.g. a merged PR, start there), can write a note for AI on any card and can add cards that are not in Notion
   yet; the pasted prompt sets the Reminders and Statuses in Notion, creates the new cards, carries out the notes
   and creates the Deep Work blocks.
@@ -73,11 +73,14 @@ run the next step by hand with its own command. Every step also works alone.
 
 ### 3-day plan
 
-The board (`open ~/.ai/worklog/plan-3-days/2026-12-15.html`) starts with the Backlog (the cards outside the days),
+The board (`open ~/.ai/worklog/plan-3-days/2026-12-15.html`) starts with the Backlog (the cards not processed yet),
 then has one column per day with a Heavy zone (2 🍅 or more, or a deep focus card: a sprint ticket) and a Light
-zone, and Done below. A card starts on the first day when it is in Today or In progress, on the day of its Reminder
+zone and Later (the cards not for these days) as the last column, and Done below. A card starts on the first day when it is in Today or In progress, on the day of its Reminder
 when that is one of the three days, otherwise in the Backlog; ♻️ Recurring, Agenda, Waiting for and Calendar cards
-are not on the board. Drag a card to a zone, or click it (Enter on the keyboard) and then click the zone.
+are not on the board. Drag a card to a zone, to Later or to Done.
+
+To move several cards at once, draw a box around them with the mouse, starting at any empty place, and drag one of
+them. Cmd/Ctrl+click adds or removes a single card, Esc or a click on an empty place clears the selection.
 
 Cards that are already dealt with start in Done, with the reason on them: the PR is merged or closed, the Jira
 ticket is Done, you already gave the review and nobody asked you again, or you answered the Slack thread or the
@@ -92,7 +95,7 @@ with the priority, `Home`, `deep`, `PR` and the due date. A day holds 2 heavy + 
 zone shows its count against the limit (`4 of 3`), amber at one light card over and red beyond. It is information
 only; an overloaded day is accepted as it is. Next to the name of a day stands its time, the 🍅 of the Work cards
 against the free time between the meetings (`7.5 of 13 🍅`), with a bar under it. Home cards are counted apart,
-with a limit of two a day. A card planned after its Due Date is marked `late`, a card left in the Backlog although
+with a limit of two a day. A card planned after its Due Date is marked `late`, a card in the Backlog or in Later although
 it is due `not planned`, and a day says how many cards are due on it.
 
 Every card can get a note for AI ("add note"), e.g. "change the estimate to 2" or "move to Waiting for". A note may
@@ -103,12 +106,12 @@ default), a category (Work) and a priority. The card starts in the Backlog, is p
 edited and deleted on the page. The pasted prompt creates it in Notion with an action title made from the typed
 one, and with the Status and Reminder of its place; from then on it is a card of the board with its Notion link.
 
-Under the board: what happens to the cards left in the Backlog (by default they lose the Reminder and stay in Next
-Actions, so their priority decides when they come back), which free windows become Deep Work blocks, and a note
+Under the board: what happens to the cards in Later (by default they lose the Reminder and go to Next Actions, so
+their priority decides when they come back; a note on a card wins over this choice), which free windows become Deep Work blocks, and a note
 for AI about the whole plan. "Copy prompt" in the bottom bar copies one line per card; pasting it is the consent,
 and it is applied at once: Status Today and a Reminder for the first day, Next Actions and a Reminder for the other
-days, Done, the new cards, the notes on cards, and the Deep Work events with the marker from `[deep_work]`. The
-moves, the added cards and the notes stay in the browser until then.
+days, Done, the rule for Later, the new cards, the notes on cards, and the Deep Work events with the marker from `[deep_work]`. Cards left in the
+Backlog do not change; the bottom bar shows how many there are. The moves, the added cards and the notes stay in the browser until then.
 
 ### Day plan
 

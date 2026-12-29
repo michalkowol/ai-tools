@@ -311,7 +311,7 @@ def cmd_render_plan3(args) -> int:
 
 def cmd_plan3_apply(args) -> int:
     """Lines pasted from the 3-day board ("Copy prompt") on stdin: store where every card stands, the cards added
-    on the page, the notes written on cards, the rule for the cards left in the Backlog, the chosen Deep Work windows
+    on the page, the notes written on cards, the rule for the cards in Later, the chosen Deep Work windows
     and the note for the whole plan, print the Notion changes, the cards to create and the new notes, and
     re-render."""
     path, label = plan_path(args.path)

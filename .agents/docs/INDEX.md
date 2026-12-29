@@ -4,6 +4,7 @@
 
 | Date | Title | Status | File |
 |------|-------|--------|------|
+| 2026-12-29 | daily-workflow: a Later group and selecting many cards on the 3-day board | implemented | [2026-12-29-plan-3-days-later-and-multi-select.md](specs/2026-12-29-plan-3-days-later-and-multi-select.md) |
 | 2026-12-28 | risk-review: self-review before the push, without the html-review plugin | implemented | [2026-12-28-risk-review-self-review-remove-html-review.md](specs/2026-12-28-risk-review-self-review-remove-html-review.md) |
 | 2026-12-28 | risk-review: a table of next steps, a page without Intent, Evidence and Review record | implemented | [2026-12-28-risk-review-next-steps-lean-page.md](specs/2026-12-28-risk-review-next-steps-lean-page.md) |
 | 2026-12-22 | Automatic updates of the ai-tools plugins | implemented | [2026-12-22-plugin-auto-update.md](specs/2026-12-22-plugin-auto-update.md) |
